@@ -23,8 +23,12 @@ import XCTest
             }
             // Reported for text that scrolls off screen at the largest size; text that truly can't grow says "unsupported".
             if i.compactDescription.contains("partially unsupported") { return true }
+            let at = i.element.map {
+                " at \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))"
+            }
             self.problems.append(
-                "\(name): \(i.compactDescription) [\(label.prefix(60))] type \(i.element?.elementType.rawValue ?? 0)")
+                "\(name): \(i.compactDescription) [\(label.prefix(60))] type \(i.element?.elementType.rawValue ?? 0)\(at ?? "")"
+            )
             return true
         }
     }
@@ -69,6 +73,9 @@ import XCTest
         tab(a, "Settings")
         try audit(a, "Settings")
         a.staticTexts["Manage Hermes"].tap()
+        // Audited once it has arrived: halfway in, the rows sliding out read as text nobody can reach.
+        XCTAssertTrue(a.navigationBars["Manage Hermes"].waitForExistence(timeout: 5))
+        _ = a.staticTexts["Where your data goes"].waitForNonExistence(timeout: 3)
         try audit(a, "Manage")
         for n in ["Abilities", "Plugins", "Connected apps", "Channels"] {
             a.staticTexts[n].firstMatch.tap()
