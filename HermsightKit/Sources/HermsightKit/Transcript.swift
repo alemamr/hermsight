@@ -738,6 +738,7 @@ public struct Transcript: Sendable, Equatable {
         if !final.isEmpty {
             if let id = streamID, let i = items.lastIndex(where: { $0.id == id }) {
                 items[i].content = .assistant(text: final, streaming: false)
+                items[i].date = .now  // when it was finished, so the turn's length includes writing the answer
             } else if let last = answerToLastQuestion, last.trimmingCharacters(in: .whitespacesAndNewlines) == final {
                 // Already shown.
             } else {

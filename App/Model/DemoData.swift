@@ -187,7 +187,7 @@ enum DemoData {
                         "content": "24 results", "tool_call_id": "a",
                     ],
                     [
-                        "role": "tool", "name": "browser_exec", "context": "Opened 9 postings", "content": "ok",
+                        "role": "tool", "name": "browser_exec", "context": "https://jobs.example.com/product", "content": "ok",
                         "tool_call_id": "b",
                     ],
                     [

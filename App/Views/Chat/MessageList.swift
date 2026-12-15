@@ -103,12 +103,14 @@ private struct RowView: View {
 
     var body: some View {
         switch row {
-        case .work(_, let items): WorkRow(items: items, live: live, store: store)
+        case .work(_, let items):
+            WorkRow(items: items, live: live, recent: items.contains { store.latestWork.contains($0.id) }, store: store)
         case .item(let i):
             switch i.content {
             case .user(let t, let a, let d): UserBubble(id: i.id, text: t, attachments: a, delivery: d, store: store)
             case .assistant(let t, let streaming):
-                AssistantMessage(text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date)
+                AssistantMessage(
+                    text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date, worked: store.worked[i.id])
             case .command(let c, let o): CommandAnswer(command: c, output: o)
             case .aside(let title, let t, let symbol): AsideCard(title: title, text: t, symbol: symbol)
             case .notice(let t, let bad):
@@ -192,6 +194,7 @@ private struct UserBubble: View {
 private struct AssistantMessage: View {
     let text: String, blocks: [MarkdownBlock], streaming: Bool
     let date: Date?
+    var worked: Double?
     @State private var reporting = false
     @Environment(AppModel.self) private var app
 
@@ -213,6 +216,11 @@ private struct AssistantMessage: View {
                     if let date {
                         Text(date, format: .dateTime.hour().minute()).font(.caption2).foregroundStyle(.tertiary)
                             .padding(.leading, 6)
+                    }
+                    if let worked {
+                        Text("Worked for \(Timing.short(worked))").font(.caption2).foregroundStyle(.tertiary)
+                            .padding(.leading, 8)
+                            .accessibilityLabel("Worked for \(Elapsed.spoken(worked))")
                     }
                 }
                 .font(.footnote)

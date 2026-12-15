@@ -33,6 +33,10 @@ enum ChatRow: Identifiable, Hashable {
     private(set) var sessionID: String?
     private(set) var transcript = Transcript()
     private(set) var rows: [ChatRow] = []
+    /// How long each finished turn took, under the id of the reply that ended it.
+    private(set) var worked: [String: Double] = [:]
+    /// The steps of the turn being watched, or just watched. These stay open.
+    private(set) var latestWork: Set<String> = []
     private(set) var isLoading = false
     private(set) var loadError: String?
     /// A chat this phone can read but not write to, such as one owned by a messaging platform.
@@ -212,6 +216,8 @@ enum ChatRow: Identifiable, Hashable {
         let items = transcript.items
         hasEarlier = items.count > window
         rows = Self.group(Array(items.suffix(window)))
+        worked = Timing.worked(items, running: transcript.isRunning)
+        latestWork = Timing.latestWork(items)
     }
 
     /// Re-applies only the deltas of the running turn on top of the snapshot.

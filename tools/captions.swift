@@ -4,14 +4,14 @@ import AppKit
 // The order here is the order in the store. The first three are what most people see.
 // 9-lock is taken by hand: allow notifications in the simulator, lock it, then `xcrun simctl push` an approval.
 let shots: [(file: String, text: String)] = [
+    ("1-live", "Your Hermes agent,\nprivate on your iPhone"),
+    ("9-lock", "Approve from\nthe Lock Screen"),
+    ("8-privacy", "Nothing is collected.\nSee for yourself"),
     ("2-board", "A page that keeps\nitself up to date"),
-    ("9-lock", "Know when\nit needs you"),
     ("3-today", "See what needs you"),
-    ("1-live", "Watch each step\nas it happens"),
     ("6-chat", "Start a task\nfrom anywhere"),
     ("4-manage", "Manage Hermes\nwithout a terminal"),
     ("5-brief", "A brief of what changed"),
-    ("8-privacy", "Only you can read it"),
 ]
 let from = URL(fileURLWithPath: CommandLine.arguments[1]), to = URL(fileURLWithPath: CommandLine.arguments[2])
 try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)

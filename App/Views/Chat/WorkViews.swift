@@ -26,6 +26,8 @@ struct WorkGlyph: View {
 struct WorkRow: View {
     let items: [ChatItem]
     let live: Bool
+    /// Part of the turn being watched or just watched. Those stay open; older ones fold to one line.
+    var recent = false
     let store: ChatStore
     @State private var open: Bool?
     @AppStorage(Prefs.toolDetails) private var alwaysOpen = false
@@ -39,7 +41,7 @@ struct WorkRow: View {
     }
 
     var body: some View {
-        let isOpen = open ?? (live || alwaysOpen)
+        let isOpen = open ?? (live || recent || alwaysOpen)
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(still ? nil : .snappy(duration: 0.28)) { open = !isOpen }
@@ -67,8 +69,8 @@ struct WorkRow: View {
     }
 
     @State private var showAll = false
-    /// While working, the latest steps matter; the earlier ones are a tap away.
-    private var hidden: Int { live && !showAll ? max(0, items.count - 5) : 0 }
+    /// Every step shows. Only a very long run keeps its beginning a tap away, so the list stays quick.
+    private var hidden: Int { showAll ? 0 : max(0, items.count - 80) }
     private var shown: [ChatItem] { Array(items.suffix(items.count - hidden)) }
 
     private func summary(_ isOpen: Bool) -> some View {
@@ -77,7 +79,7 @@ struct WorkRow: View {
         return HStack(spacing: 10) {
             GlyphStack(kinds: kinds(runs), thinking: runs.isEmpty)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title(runs))
+                Text(title(runs, open: isOpen))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -103,7 +105,12 @@ struct WorkRow: View {
         return Array(seen.suffix(4))
     }
 
-    private func title(_ r: [ToolRun]) -> String {
+    /// Folded, the line says what happened. Open, the steps under it say that, so it only counts them.
+    private func title(_ r: [ToolRun], open: Bool) -> String {
+        if open {
+            if live { return r.isEmpty ? "Thinking" : "Working" }
+            if !r.isEmpty { return r.count == 1 ? "1 step" : "\(r.count) steps" }
+        }
         if live { return r.last { $0.state == .running }?.headline ?? "Thinking" }
         if r.isEmpty { return "Thought about it" }
         if r.count == 1 { return r[0].headline }
@@ -117,6 +124,8 @@ struct WorkRow: View {
         let seconds = r.compactMap(\.seconds).reduce(0, +)
         if r.count > 1, live { d.append("Step \(r.count)") }
         if !live, seconds >= 1 { d.append(Elapsed.text(seconds)) }
+        let thoughts = items.count - r.count
+        if !live, thoughts > 0, !r.isEmpty { d.append(thoughts == 1 ? "1 thought" : "\(thoughts) thoughts") }
         let files = Set(r.filter { $0.kind == .edit && $0.state == .done }.map(\.detail)).count
         if files > 0 { d.append(files == 1 ? "1 file changed" : "\(files) files changed") }
         if failed > 0 { d.append(failed == 1 ? "1 didn’t work" : "\(failed) didn’t work") }
@@ -147,6 +156,12 @@ enum Elapsed {
     static func text(_ s: Double) -> String {
         let n = max(0, s).rounded().clampedInt
         return n < 60 ? "\(n)s" : n < 3600 ? "\(n / 60)m \(n % 60)s" : "\(n / 3600)h \(n % 3600 / 60)m"
+    }
+
+    /// The same length of time, as VoiceOver should say it.
+    static func spoken(_ s: Double) -> String {
+        if s < 1 { return "\(max(0, s * 1000).rounded().clampedInt) milliseconds" }
+        return Duration.seconds(s.rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 }
 
@@ -200,8 +215,9 @@ private struct StepRow: View {
                             .fontWeight(.medium)
                             .lineLimit(2)
                         Spacer(minLength: 4)
-                        if let s = run.seconds, s >= 0.5 {
-                            Text(Elapsed.text(s)).font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
+                        if let s = run.seconds, run.state != .running {
+                            Text(Timing.short(s)).font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
+                                .accessibilityLabel(Elapsed.spoken(s))
                         }
                     }
                     extras
@@ -280,7 +296,7 @@ struct StepDetail: View {
                             Text(
                                 [
                                     run.name.replacingOccurrences(of: "_", with: " "),
-                                    run.seconds.map(Elapsed.text) ?? "",
+                                    run.seconds.map(Timing.short) ?? "",
                                 ]
                                 .filter { !$0.isEmpty }
                                 .joined(separator: " · ")
@@ -370,9 +386,8 @@ private struct ThoughtRow: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 WorkGlyph(kind: .memory, live: streaming)
-                Text(open ? text : line)
+                Text("\(Text("Thought").fontWeight(.semibold).foregroundStyle(.primary))  \(Text(verbatim: open ? text : line).italic())")
                     .font(.footnote)
-                    .italic()
                     .foregroundStyle(.secondary)
                     .lineLimit(open ? nil : 2)
                     .multilineTextAlignment(.leading)

@@ -98,7 +98,7 @@ struct SettingsView: View {
                             }.tag(t.rawValue)
                         }
                     }
-                    Toggle("Always show steps", isOn: $toolDetails)
+                    Toggle("Keep steps open in older messages", isOn: $toolDetails)
                     Toggle("Haptics", isOn: $haptics)
                     Toggle("Progress and badges", isOn: $progress)
                 }
