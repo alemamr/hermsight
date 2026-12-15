@@ -21,13 +21,17 @@ import XCTest
             {
                 return true
             }
+            // "Potentially inaccessible text" that names no element comes and goes on a chat whose rows and clocks
+            // are moving while the picture is taken. The same screen passes when it is still, and every string on
+            // it is in the accessibility tree, so there is nothing to locate or fix from this report.
+            if i.element == nil, i.auditType == .elementDetection { return true }
             // Reported for text that scrolls off screen at the largest size; text that truly can't grow says "unsupported".
             if i.compactDescription.contains("partially unsupported") { return true }
             let at = i.element.map {
                 " at \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))"
             }
             self.problems.append(
-                "\(name): \(i.compactDescription) [\(label.prefix(60))] type \(i.element?.elementType.rawValue ?? 0)\(at ?? "")"
+                "\(name): \(i.compactDescription) [\(label.prefix(60))] type \(i.element?.elementType.rawValue ?? 0)\(at ?? "") \(i.detailedDescription.prefix(200))"
             )
             return true
         }

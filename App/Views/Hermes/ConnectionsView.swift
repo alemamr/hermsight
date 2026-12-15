@@ -8,6 +8,7 @@ struct ConnectionsView: View {
     @State private var query = ""
     @State private var adding = false
     @State private var setup: ServerOffer?
+    @State private var keyed: ConnectableApp?
     @State private var removing: ServerRow?
     @State private var busy: String?
     @State private var signingIn: SignInFlow?
@@ -24,7 +25,9 @@ struct ConnectionsView: View {
                 Section("Connected") {
                     ForEach(servers) { s in
                         SwitchRow(
-                            title: s.name, text: s.tools > 0 ? "\(s.tools) actions" : s.detail, symbol: "link",
+                            title: ConnectableApp.all.first { $0.id == s.name.lowercased() }?.title
+                                ?? Wording.title(s.name),
+                            text: s.tools > 0 ? "\(s.tools) actions" : s.detail, symbol: "link",
                             tint: .teal, on: s.enabled
                         ) { on in
                             Task {
@@ -43,31 +46,76 @@ struct ConnectionsView: View {
                     }
                 }
             }
-            Section(servers.isEmpty ? "Connect an app" : "More to connect") {
-                ForEach(offers.filter { !$0.installed && fits($0) }) { o in
-                    Button {
-                        if o.keys.isEmpty { Task { await connect(o, [:], reload) } } else { setup = o }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Glyph(symbol: "plus.app.fill", tint: .teal)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(o.name.capitalized).font(.body.weight(.medium))
-                                Text(o.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            let apps = ConnectableApp.missing(from: servers).filter {
+                query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
+                    || $0.summary.localizedCaseInsensitiveContains(query)
+            }
+            if !apps.isEmpty {
+                Section {
+                    ForEach(apps) { a in
+                        Button {
+                            if case .key = a.access { keyed = a } else { Task { await connect(a, key: "", reload) } }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Glyph(symbol: Self.symbol(a), tint: .teal)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.title).font(.body.weight(.medium))
+                                    Text(a.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 4)
+                                if busy == a.id {
+                                    ProgressView()
+                                } else {
+                                    Text(Self.verb(a)).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                                }
                             }
-                            Spacer(minLength: 4)
-                            if busy == o.name {
-                                ProgressView()
-                            } else {
-                                Text(o.signsIn ? "Sign in" : o.keys.isEmpty ? "Add" : "Set up")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.tint)
-                            }
+                            .contentShape(.rect)
                         }
-                        .contentShape(.rect)
+                        .foregroundStyle(.primary)
+                        .disabled(busy != nil || app.api == nil)
                     }
-                    .foregroundStyle(.primary)
-                    .disabled(busy != nil || app.api == nil)
+                } header: {
+                    Text(servers.isEmpty ? "Connect an app" : "More to connect")
+                } footer: {
+                    Text(
+                        "Hermes connects to these from your computer. This iPhone never talks to them. For anything not listed, use the plus."
+                    )
                 }
+            }
+            let listed = offers.filter { !$0.installed && fits($0) }
+            if !listed.isEmpty {
+                Section("From Hermes") {
+                    ForEach(listed) { o in
+                        Button {
+                            if o.keys.isEmpty { Task { await connect(o, [:], reload) } } else { setup = o }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Glyph(symbol: "plus.app.fill", tint: .teal)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(o.name.capitalized).font(.body.weight(.medium))
+                                    Text(o.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 4)
+                                if busy == o.name {
+                                    ProgressView()
+                                } else {
+                                    Text(o.signsIn ? "Sign in" : o.keys.isEmpty ? "Add" : "Set up")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                            .contentShape(.rect)
+                        }
+                        .foregroundStyle(.primary)
+                        .disabled(busy != nil || app.api == nil)
+                    }
+                }
+            }
+        }
+        .sheet(item: $keyed) { a in
+            AppKeySheet(app: a) { key in
+                await connect(a, key: key, {})
+                stamp += 1
             }
         }
         .sheet(item: $setup) { o in
@@ -126,6 +174,37 @@ struct ConnectionsView: View {
         }
         await reload()
         if o.signsIn { await signIn(o.name) }
+        await reload()
+    }
+
+    private static func symbol(_ a: ConnectableApp) -> String {
+        switch a.access {
+        case .open: "book.fill"
+        case .signIn: "person.crop.circle.badge.plus"
+        case .key: "key.fill"
+        }
+    }
+    private static func verb(_ a: ConnectableApp) -> String {
+        switch a.access {
+        case .open: "Add"
+        case .signIn: "Sign in"
+        case .key: "Set up"
+        }
+    }
+
+    /// Adds one of the listed apps, then opens its sign-in page when it has one.
+    private func connect(_ a: ConnectableApp, key: String, _ reload: @escaping () async -> Void) async {
+        guard let api = app.api else { return }
+        busy = a.id
+        defer { busy = nil }
+        var added = false
+        await app.attempt {
+            try await api.addServer(name: a.id, url: a.address, signIn: a.access == .signIn, token: key)
+            added = true
+        }
+        await reload()
+        guard added else { return }
+        if a.access == .signIn { await signIn(a.id) } else { app.toast("\(a.title) is connected") }
         await reload()
     }
 
@@ -223,5 +302,75 @@ private struct AddServerSheet: View {
             token = ""
             dismiss()
         } catch { if !error.isCancellation { problem = error.friendly } }
+    }
+}
+
+/// An app that wants a key: where to make one, a step at a time, and one place to paste it.
+private struct AppKeySheet: View {
+    let app: ConnectableApp
+    let connect: (String) async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var key = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if case .key(let steps, let page) = app.access {
+                    Section("How to get a key") {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { n, line in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("\(n + 1)").font(.footnote.bold().monospacedDigit()).foregroundStyle(.tint)
+                                Text(line).font(.subheadline)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        if let url = URL(string: page) {
+                            Button("Open \(url.host() ?? "the page")", systemImage: "arrow.up.right.square") {
+                                openURL(url)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        SecureField("Paste the key here", text: $key)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if key.isEmpty {
+                            PasteButton(payloadType: String.self) { found in
+                                if let s = found.first { key = s.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonBorderShape(.capsule)
+                        }
+                    }
+                } footer: {
+                    Text("The key goes to your Hermes only. Nothing is kept on this iPhone.")
+                }
+                Section {
+                    if busy {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Button("Connect \(app.title)") {
+                            Task {
+                                busy = true
+                                await connect(key.trimmingCharacters(in: .whitespacesAndNewlines))
+                                key = ""
+                                busy = false
+                                dismiss()
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            .navigationTitle(app.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

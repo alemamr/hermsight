@@ -22,7 +22,9 @@ struct MemoryView: View {
             }
             Section {
             } footer: {
-                Text("Kept on your computer. Changes apply to new chats.")
+                Text(
+                    "Kept on your computer. Tap a note to change it. To forget one, swipe it left or use Edit. Changes apply to new chats."
+                )
             }
         }
         .sheet(item: $editing) { m in
@@ -32,6 +34,7 @@ struct MemoryView: View {
             }
         }
         .searchable(text: $query)
+        .toolbar { EditButton() }
     }
 
     @ViewBuilder private func section(
@@ -54,6 +57,23 @@ struct MemoryView: View {
                             }
                         }
                     }
+                    .contextMenu {
+                        Button("Change", systemImage: "pencil") { editing = m }
+                        Button("Forget", systemImage: "trash", role: .destructive) {
+                            Task {
+                                await app.attempt { try await app.api?.forget(m) }
+                                await reload()
+                            }
+                        }
+                    }
+                }
+                // Edit in the corner shows a delete button on every note.
+                .onDelete { offsets in
+                    let gone = offsets.map { notes[$0] }
+                    Task {
+                        for m in gone { await app.attempt { try await app.api?.forget(m) } }
+                        await reload()
+                    }
                 }
             }
         }
@@ -65,6 +85,7 @@ struct PersonalityView: View {
     @Environment(AppModel.self) private var app
     @State private var editing = false
     @State private var stamp = 0
+    @State private var trying: PersonalityTemplate?
 
     var body: some View {
         Fetched(title: "Personality", sample: DemoData.personality, stamp: stamp) { api in
@@ -78,6 +99,36 @@ struct PersonalityView: View {
                 Text("Every new chat starts with this.")
             }
             Section { Button("Edit", systemImage: "pencil") { editing = true }.disabled(app.api == nil) }
+            Section {
+                ForEach(PersonalityTemplate.all) { t in
+                    Button {
+                        trying = t
+                    } label: {
+                        HStack(spacing: 12) {
+                            Glyph(symbol: t.icon, tint: Color(board: t.accent))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.name).font(.body.weight(.medium))
+                                Text(t.summary).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            if value.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) == t.text {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .accessibilityLabel("In use")
+                            }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text("Ready-made")
+            } footer: {
+                Text("Pick one as it is, or use it as a start and edit it.")
+            }
+        }
+        .sheet(item: $trying) { t in
+            PersonalitySheet(template: t) { stamp += 1 }
         }
         .sheet(isPresented: $editing) {
             TextEditSheet(title: "Personality") {
@@ -89,6 +140,53 @@ struct PersonalityView: View {
                 stamp += 1
             }
         }
+    }
+}
+
+/// One ready-made personality, shown in full before it replaces the current one.
+private struct PersonalitySheet: View {
+    let template: PersonalityTemplate
+    let done: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(template.text).font(.subheadline).textSelection(.enabled)
+                } footer: {
+                    Text("This replaces the personality Hermes has now. New chats start with it.")
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+                Section {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Use this personality", systemImage: "checkmark.circle.fill") { Task { await use() } }
+                            .disabled(app.api == nil)
+                    }
+                }
+            }
+            .navigationTitle(template.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func use() async {
+        guard let api = app.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await api.setPersonality(try await api.currentProfile(), template.text)
+            app.toast("Hermes is now: \(template.name)")
+            done()
+            dismiss()
+        } catch { if !error.isCancellation { problem = error.friendly } }
     }
 }
 

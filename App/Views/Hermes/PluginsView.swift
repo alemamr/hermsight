@@ -29,20 +29,20 @@ struct PluginsView: View {
                 .listRowInsets(EdgeInsets())
             }
             if mine {
-                let added = plugins.filter { $0.source != "bundled" && fits($0.name, $0.summary) }
-                let own = plugins.filter { $0.source == "bundled" && fits($0.name, $0.summary) }
+                let added = useful(plugins.filter { $0.source != "bundled" && fits($0.name, $0.summary) })
+                let own = useful(plugins.filter { $0.source == "bundled" && fits($0.name, $0.summary) })
                 if !added.isEmpty { Section("Added by you") { ForEach(added) { row($0, value, reload) } } }
                 if !own.isEmpty { Section("Comes with Hermes") { ForEach(own) { row($0, value, reload) } } }
             } else {
-                ForEach(offers.filter { fits($0.name, $0.summary) }) { o in
+                ForEach(offers.filter { fits($0.name, $0.summary) }.sorted(by: Self.before)) { o in
                     Button {
                         offer = o
                     } label: {
                         HStack(spacing: 12) {
                             Glyph(symbol: "puzzlepiece.extension.fill", tint: .indigo)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(o.name).font(.body.weight(.medium))
-                                Text(o.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(Wording.title(o.name)).font(.body.weight(.medium))
+                                Text(Wording.oneLine(o.summary)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                             Spacer(minLength: 4)
                             if o.installed {
@@ -76,6 +76,24 @@ struct PluginsView: View {
         }
     }
 
+    /// What is switched on comes first, since that is what the person uses.
+    private func useful(_ rows: [PluginRow]) -> [PluginRow] {
+        rows.sorted { a, b in
+            a.enabled != b.enabled
+                ? a.enabled : Wording.title(a.name).localizedCompare(Wording.title(b.name)) == .orderedAscending
+        }
+    }
+
+    /// In Discover: what isn't installed yet, with Hermes's own and reviewed ones ahead of the community's.
+    private static func before(_ a: PluginOffer, _ b: PluginOffer) -> Bool {
+        func rank(_ o: PluginOffer) -> Int {
+            (o.installed ? 10 : 0)
+                + (["official": 0, "core": 0, "verified": 1, "trusted": 1][o.tier.lowercased()] ?? 2)
+        }
+        return rank(a) != rank(b)
+            ? rank(a) < rank(b) : Wording.title(a.name).localizedCompare(Wording.title(b.name)) == .orderedAscending
+    }
+
     private func fits(_ n: String, _ t: String) -> Bool {
         query.isEmpty || n.localizedCaseInsensitiveContains(query) || t.localizedCaseInsensitiveContains(query)
     }
@@ -84,7 +102,8 @@ struct PluginsView: View {
         _ p: PluginRow, _ value: Binding<([PluginRow], [PluginOffer])>, _ reload: @escaping () async -> Void
     ) -> some View {
         SwitchRow(
-            title: p.name, text: p.summary, symbol: "puzzlepiece.extension.fill", tint: .indigo, on: p.enabled,
+            title: Wording.title(p.name), text: String(Wording.oneLine(p.summary).characters),
+            symbol: "puzzlepiece.extension.fill", tint: .indigo, on: p.enabled,
             note: p.needsSignIn ? "Needs setup on your computer" : nil
         ) { on in
             Task {
@@ -135,7 +154,7 @@ private struct PluginOfferSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { Text(offer.summary).textSelection(.enabled) }
+                Section { DetailText(text: offer.summary) }
                 Section {
                     if !offer.maker.isEmpty { LabeledContent("By", value: offer.maker) }
                     if !offer.category.isEmpty { LabeledContent("Kind", value: offer.category.capitalized) }
@@ -166,7 +185,7 @@ private struct PluginOfferSheet: View {
                     }
                 }
             }
-            .navigationTitle(offer.name)
+            .navigationTitle(Wording.title(offer.name))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

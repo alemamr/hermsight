@@ -18,7 +18,8 @@ none "No shared network session, cookies or caches" "grep -rnE 'URLSession\\.sha
 for f in $(grep -rlE 'URLSession\(configuration' $APP --include=*.swift); do grep -q 'ConnectionLedger' "$f" || fail "Every connection is listed in the app" "$f"; done
 # The project's own website, only where its links are written.
 SITE=$(sed -n 's#.*"site": "\(https://[a-zA-Z0-9.-]*\).*#\1#p' Config/public.json)
-none "Only expected addresses" "grep -roE 'https?://[a-zA-Z0-9.-]+\\.[a-z]+' $APP --include=*.swift | grep -vxF 'App/Support/Links.swift:${SITE:-none}' | sed -E 's#^[^:]*:##' | sort -u | grep -vE '^https://(hermes-agent\\.nousresearch\\.com|apps\\.apple\\.com|ntfy\\.sh|github\\.com|([a-z]+\\.)?example\\.com|your-mac\\.tailnet\\.ts\\.net)\$|^http://127\\.0\\.0\\.1'"
+# Apps.swift lists other apps' servers. The phone hands one of those addresses to Hermes and never opens it.
+none "Only expected addresses" "grep -roE 'https?://[a-zA-Z0-9.-]+\\.[a-z]+' $APP --include=*.swift | grep -v '/HermsightKit/Apps\\.swift:' | grep -vxF 'App/Support/Links.swift:${SITE:-none}' | sed -E 's#^[^:]*:##' | sort -u | grep -vE '^https://(hermes-agent\\.nousresearch\\.com|apps\\.apple\\.com|ntfy\\.sh|github\\.com|([a-z]+\\.)?example\\.com|your-mac\\.tailnet\\.ts\\.net)\$|^http://127\\.0\\.0\\.1'"
 none "Dictation stays on the device" "grep -rn 'requiresOnDeviceRecognition' App --include=*.swift | grep -v '= true'"
 python3 - <<'P' && echo "✓ Privacy manifest: nothing collected, no tracking" || { echo "✗ Privacy manifest"; bad=1; }
 import plistlib,sys

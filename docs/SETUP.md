@@ -63,9 +63,9 @@ The setup above installs the plugin. Hermes loads it straight away; no restart.
 
 One small program, no database. With a free Cloudflare account:
 
-1. In `relay/wrangler.toml`, set `APNS_TOPIC` (your app id), `APNS_TEAM_ID` and `APNS_KEY_ID`.
-2. `cd relay && npx wrangler login`, then `npx wrangler secret put RELAY_SECRET` (40+ random characters) and `npx wrangler secret put APNS_KEY` (paste the `.p8` file).
-3. `npx wrangler deploy`. Put the address it prints in `AlertRelay.deployed` in `App/Services/Push.swift`.
+1. In `relay/wrangler.toml`, set `APNS_TOPIC` to your app id. Your team id and key id go on the command line in the next step, so they stay out of the file.
+2. `cd relay && npx wrangler login`, then `npx wrangler deploy --var APNS_TEAM_ID:<your team id> --var APNS_KEY_ID:<your key id>`. Cloudflare asks you to pick a free `workers.dev` name the first time.
+3. `sh secrets.sh` sets the two secrets: a random `RELAY_SECRET`, made once and never replaced, and `APNS_KEY` from your `.p8` file. Put the address the deploy printed in `AlertRelay.deployed` in `App/Services/Push.swift`.
 
 Or on any Linux host with Node 22+: `RELAY_SECRET=… APNS_KEY_FILE=… APNS_KEY_ID=… APNS_TEAM_ID=… APNS_TOPIC=… node server.mjs`, behind HTTPS, with your web server's access log turned off.
 

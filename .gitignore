@@ -5,3 +5,4 @@ xcuserdata/
 .DS_Store
 *.p8
 Config/Team.xcconfig
+.wrangler/

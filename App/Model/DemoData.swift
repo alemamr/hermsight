@@ -355,6 +355,32 @@ extension DemoData {
             "id": "telegram", "name": "Telegram", "description": "Message Hermes from Telegram", "enabled": true,
             "configured": true, "state": "connected",
         ],
+        [
+            "id": "slack", "name": "Slack", "description": "Message Hermes from Slack",
+            "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/",
+            "env_vars": [
+                [
+                    "key": "SLACK_BOT_TOKEN", "prompt": "Slack Bot Token (xoxb-...)", "required": true,
+                    "is_password": true, "url": "https://slack.example.com",
+                    "help":
+                        "In your Slack app, add the required bot scopes, install the app to the workspace, then copy OAuth & Permissions > Bot User OAuth Token.",
+                ],
+                [
+                    "key": "SLACK_APP_TOKEN", "prompt": "Slack App Token (xapp-...)", "required": true,
+                    "is_password": true, "url": "https://slack.example.com",
+                    "help":
+                        "In your Slack app, enable Socket Mode, then create Basic Information > App-Level Tokens with the connections:write scope.",
+                ],
+                [
+                    "key": "SLACK_ALLOWED_USERS", "prompt": "Allowed Slack member IDs", "is_password": false,
+                    "is_list": true,
+                    "help":
+                        "In Slack, open your profile, choose More or the three-dot menu, then Copy member ID.",
+                ],
+                ["key": "SLACK_HOME_CHANNEL", "prompt": "SLACK_HOME_CHANNEL", "is_password": false],
+            ],
+        ],
+        ["id": "discord", "name": "Discord", "description": "Message Hermes from Discord"],
         ["id": "whatsapp", "name": "WhatsApp", "description": "Message Hermes from WhatsApp"],
         ["id": "email", "name": "Email", "description": "Write to Hermes by email"],
     ].compactMap { ChannelRow($0) }
@@ -363,6 +389,59 @@ extension DemoData {
         .init(id: "memory:1", text: "Looking for a remote product role, not below senior.", aboutYou: true),
         .init(id: "memory:2", text: "The résumé lives in Documents/Career/resume.pdf.", aboutYou: false),
     ]
+    /// A believable month, so the usage screen can be looked at without a computer.
+    static func usage(days: Int) -> JSONValue {
+        let cal = Calendar.current
+        var daily: [JSONValue] = []
+        var totalIn = 0.0
+        var totalOut = 0.0
+        var chats = 0
+        for n in stride(from: days - 1, through: 0, by: -1) {
+            guard let d = cal.date(byAdding: .day, value: -n, to: .now) else { continue }
+            // The same every time: a quiet weekend, a busy midweek, one day off.
+            let w = cal.component(.weekday, from: d)
+            let busy = n % 9 == 4 ? 0.0 : [0.3, 1.0, 1.4, 1.9, 1.2, 0.9, 0.2][w - 1]
+            let i = (busy * 310_000).rounded()
+            let o = (busy * 42_000).rounded()
+            let c = Int((busy * 4).rounded())
+            totalIn += i
+            totalOut += o
+            chats += c
+            daily.append([
+                "day": .string(d.formatted(.iso8601.year().month().day())), "input_tokens": .number(i),
+                "output_tokens": .number(o), "sessions": .number(Double(c)),
+            ])
+        }
+        return [
+            "daily": .array(daily),
+            "totals": [
+                "total_sessions": .number(Double(chats)), "total_input": .number(totalIn),
+                "total_output": .number(totalOut), "total_estimated_cost": 0,
+            ],
+            "tools": [
+                ["tool_name": "read_file", "count": 412], ["tool_name": "terminal", "count": 287],
+                ["tool_name": "web_search", "count": 143], ["tool_name": "browser_exec", "count": 96],
+                ["tool_name": "write_file", "count": 71], ["tool_name": "delegate_task", "count": 18],
+            ],
+            "skills": [
+                "top_skills": [
+                    ["skill": "plan", "total_count": 14], ["skill": "github-pr-workflow", "total_count": 6],
+                    ["skill": "hermsight-boards", "total_count": 5],
+                ]
+            ],
+            "by_model": [
+                [
+                    "model": "local/qwen3-coder", "sessions": 61, "input_tokens": .number(totalIn * 0.8),
+                    "output_tokens": .number(totalOut * 0.8),
+                ],
+                [
+                    "model": "local/gemma-3", "sessions": 14, "input_tokens": .number(totalIn * 0.2),
+                    "output_tokens": .number(totalOut * 0.2),
+                ],
+            ],
+        ]
+    }
+
     static let personality = "Be direct and warm. Short answers for short questions. Say what you checked."
     static let skills: [SkillRow] = [
         ["name": "job-search", "description": "Find roles and prepare applications", "category": "career"],

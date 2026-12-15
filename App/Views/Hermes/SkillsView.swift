@@ -8,34 +8,40 @@ struct SkillsView: View {
     @State private var error: String?
     @State private var loading = true
     @State private var adding = false
-    private var groups: [(String, [SkillRow])] {
-        let f =
-            query.isEmpty
+    /// How often Hermes used each skill in the last 90 days, by its own count.
+    @State private var uses: [String: Int] = [:]
+    private var shown: [SkillRow] {
+        query.isEmpty
             ? skills
             : skills.filter {
                 $0.name.localizedCaseInsensitiveContains(query) || $0.summary.localizedCaseInsensitiveContains(query)
             }
-        return Dictionary(grouping: f, by: \.category)
-            .map { ($0.key, $0.value.sorted { $0.name < $1.name }) }
-            .sorted { $0.0 < $1.0 }
+    }
+    private func used(_ s: SkillRow) -> Int { uses[s.name] ?? 0 }
+    private func before(_ a: SkillRow, _ b: SkillRow) -> Bool {
+        used(a) != used(b) ? used(a) > used(b) : a.enabled != b.enabled ? a.enabled : a.name < b.name
+    }
+    private var mostUsed: [SkillRow] {
+        query.isEmpty ? Array(skills.filter { used($0) > 0 }.sorted(by: before).prefix(5)) : []
+    }
+    /// The kinds Hermes uses most come first, and within a kind the skills it uses most.
+    private var groups: [(String, [SkillRow])] {
+        Dictionary(grouping: shown, by: \.category)
+            .map { ($0.key, $0.value.sorted(by: before)) }
+            .sorted { a, b in
+                let x = a.1.reduce(0) { $0 + used($1) }
+                let y = b.1.reduce(0) { $0 + used($1) }
+                return x != y ? x > y : a.0 < b.0
+            }
     }
 
     var body: some View {
         List {
+            if !mostUsed.isEmpty {
+                Section("Most used") { ForEach(mostUsed) { row($0) } }
+            }
             ForEach(groups, id: \.0) { name, rows in
-                Section(name.replacingOccurrences(of: "-", with: " ").capitalized) {
-                    ForEach(rows) { s in
-                        Toggle(isOn: Binding(get: { s.enabled }, set: { v in Task { await set(s, v) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.name)
-                                Text(s.summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(3)
-                            }
-                        }
-                    }
-                }
+                Section(Wording.title(name)) { ForEach(rows) { row($0) } }
             }
         }
         .overlay {
@@ -57,16 +63,41 @@ struct SkillsView: View {
         .refreshable { await load() }
     }
 
+    private func row(_ s: SkillRow) -> some View {
+        Toggle(isOn: Binding(get: { s.enabled }, set: { v in Task { await set(s, v) } })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Wording.title(s.name))
+                Text(Wording.oneLine(s.summary))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                if used(s) > 0 {
+                    Text(used(s) == 1 ? "Used once lately" : "Used \(used(s)) times lately")
+                        .font(.caption2)
+                        .foregroundStyle(.tint)
+                }
+            }
+        }
+    }
+
     private func load() async {
         defer { loading = false }
         guard let api = app.api else {
             skills = DemoData.skills
+            uses = ["trip-planner": 9, "pdf": 4]
             return
         }
         do {
             skills = try await api.skills()
             error = nil
         } catch { if !error.isCancellation, skills.isEmpty { self.error = error.friendly } }
+        // Without the counts the list still works; it is only sorted by name.
+        if let v = try? await api.usage(days: 90) {
+            uses = Dictionary(
+                (v["skills"]["top_skills"].array ?? []).compactMap { s in
+                    s["skill"].string.map { ($0, s["total_count"].int ?? 0) }
+                }, uniquingKeysWith: +)
+        }
     }
 
     private func set(_ s: SkillRow, _ v: Bool) async {
@@ -97,8 +128,8 @@ private struct FindSkills: View {
                 HStack(spacing: 12) {
                     Glyph(symbol: "wand.and.stars", tint: .purple)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(o.name).font(.body.weight(.medium))
-                        Text(o.summary).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        Text(Wording.title(o.name)).font(.body.weight(.medium))
+                        Text(Wording.oneLine(o.summary)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                         Text(trust(o)).font(.caption2).foregroundStyle(o.trust == "community" ? .orange : .secondary)
                     }
                     Spacer(minLength: 4)

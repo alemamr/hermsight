@@ -86,7 +86,10 @@ public struct ChannelRow: Identifiable, Sendable, Hashable {
             return KeyField(
                 name: k, label: e["prompt"].string.flatMap { $0.isEmpty ? nil : $0 } ?? k,
                 help: e["description"].string ?? "", required: e["required"].bool ?? false,
-                secret: e["is_password"].bool ?? true, isSet: e["is_set"].bool ?? false)
+                secret: e["is_password"].bool ?? true, isSet: e["is_set"].bool ?? false,
+                steps: e["help"].string ?? "",
+                page: e["url"].string.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil },
+                list: e["is_list"].bool ?? false, advanced: e["advanced"].bool ?? false)
         }
     }
 }
@@ -119,6 +122,12 @@ public struct ServerOffer: Identifiable, Sendable, Hashable {
 public struct KeyField: Identifiable, Sendable, Hashable {
     public var id: String { name }
     public var name: String, label: String, help: String, required: Bool, secret: Bool, isSet: Bool
+    /// How to get it, in Hermes's own words, and the page to get it from.
+    public var steps = ""
+    public var page: URL?
+    /// A list of people, and something only a few will ever change.
+    public var list = false
+    public var advanced = false
 }
 
 /// The sign-in page of a connection, and how far it got.

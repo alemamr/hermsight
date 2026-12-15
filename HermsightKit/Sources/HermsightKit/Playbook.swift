@@ -74,6 +74,66 @@ public struct Playbook: Codable, Identifiable, Sendable, Hashable, Syncable {
             steps: [
                 "Look through this week’s chats, boards and automations. Tell me what got done, what is stuck, and the three most useful things for next week."
             ]),
+        .init(
+            id: "starter-debug", title: "Fix this error", icon: "wrench.and.screwdriver.fill", accent: "red",
+            steps: [
+                "Here is an error: {{error}}. Find the cause in my project before changing anything, and tell me what you found.",
+                "Fix it with the smallest change that works, run the tests, and show me what you changed.",
+            ]),
+        .init(
+            id: "starter-explain", title: "Explain it to me", icon: "lightbulb.fill", accent: "yellow",
+            steps: [
+                "Explain {{topic}} to someone smart who is new to it. Start with why it matters, then how it works, then one example. End with three questions that check I understood."
+            ]),
+        .init(
+            id: "starter-reply", title: "Draft a reply", icon: "arrowshape.turn.up.left.fill", accent: "blue",
+            steps: [
+                "Read this message and draft a reply in my voice, short and friendly: {{text}}",
+                "Give me a second version that is firmer. Don’t send anything.",
+            ]),
+        .init(
+            id: "starter-compare", title: "Compare before I buy", icon: "cart.fill", accent: "green",
+            steps: [
+                "I want to buy {{item}} and can spend {{budget}}. Find the three best options, compare them in a table with prices and links, and tell me which one you would buy and why."
+            ]),
+        .init(
+            id: "starter-trip", title: "Plan a trip", icon: "airplane", accent: "teal",
+            steps: [
+                "Plan {{days}} days in {{place}}: a day-by-day outline, where to stay, rough costs, and what to book first.",
+                "Put it on a board I can check on the way. Don’t book anything.",
+            ]),
+        .init(
+            id: "starter-tidy", title: "Tidy a folder", icon: "folder.fill", accent: "orange",
+            steps: [
+                "Look at {{folder}} and propose how to organize it: what to group, what to rename and what to archive. Show me the plan and wait for my OK.",
+                "Carry out the plan. Move and rename only. Never delete.",
+            ]),
+        .init(
+            id: "starter-company", title: "Look into a company", icon: "building.2.fill", accent: "indigo",
+            steps: [
+                "Research {{company}}: what they do, how they make money, recent news and who leads them. One page with sources. Point out anything that looks like a warning sign."
+            ]),
+        .init(
+            id: "starter-plan", title: "Turn notes into a plan", icon: "checklist", accent: "purple",
+            steps: [
+                "Turn these notes into a plan with owners and dates where I gave them, and list what is unclear as questions for me: {{text}}"
+            ]),
+        .init(
+            id: "starter-review", title: "Review my changes", icon: "chevron.left.forwardslash.chevron.right",
+            accent: "gray",
+            steps: [
+                "Review the changes on the current branch of {{project}}. Look for bugs first, then anything confusing. Point at the lines. Don’t change anything."
+            ]),
+        .init(
+            id: "starter-quiz", title: "Quiz me", icon: "graduationcap.fill", accent: "mint",
+            steps: [
+                "Quiz me on {{topic}}, one question at a time. Start easy and get harder. When I get one wrong, explain it before the next question."
+            ]),
+        .init(
+            id: "starter-track", title: "Track this for me", icon: "square.grid.2x2.fill", accent: "pink",
+            steps: [
+                "Make a board that tracks {{what}}. Choose sensible columns, fill in what you can find now, and keep it up to date every day."
+            ]),
     ]
 }
 

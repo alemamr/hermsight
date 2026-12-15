@@ -80,10 +80,7 @@ struct ChannelsView: View {
             }
         }
         .sheet(item: $setup) { c in
-            KeyForm(title: c.name, keys: c.keys, footer: c.summary.isEmpty ? "" : c.summary + " ") { keys in
-                try await app.api?.setChannel(c.id, on: true, keys: keys)
-                stamp += 1
-            }
+            ChannelSetup(channel: c) { stamp += 1 }
         }
         .searchable(text: $query)
     }
@@ -92,11 +89,14 @@ struct ChannelsView: View {
         Button {
             setup = c
         } label: {
+            let guide = ChannelGuide.of(c.id, summary: c.summary)
             HStack(spacing: 12) {
-                Glyph(symbol: "bubble.left.and.bubble.right.fill", tint: c.state == "connected" ? .green : .blue)
+                Glyph(
+                    symbol: UIImage(systemName: guide.symbol) == nil ? "bubble.left.fill" : guide.symbol,
+                    tint: Color(board: guide.accent))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(c.name).font(.body.weight(.medium))
-                    Text(c.problem.isEmpty ? (c.state == "connected" ? "Connected" : c.summary) : c.problem)
+                    Text(c.problem.isEmpty ? (c.state == "connected" ? "Connected" : guide.what) : c.problem)
                         .font(.caption)
                         .foregroundStyle(c.problem.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
                         .lineLimit(2)
@@ -104,6 +104,8 @@ struct ChannelsView: View {
                 Spacer(minLength: 4)
                 if c.state == "connected" {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                } else if !c.configured {
+                    Text("Set up").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                 }
             }
             .contentShape(.rect)

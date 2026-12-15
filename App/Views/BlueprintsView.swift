@@ -5,12 +5,42 @@ import SwiftUI
 struct BlueprintsView: View {
     @Environment(AppModel.self) private var app
     @State private var chosen: Blueprint?
+    @State private var picked: ReadyAutomation?
 
     var body: some View {
         Fetched(title: "Ready-made", sample: DemoData.blueprints) {
             try await $0.blueprints()
         } content: { value, _ in
             let groups = Dictionary(grouping: value.wrappedValue, by: \.category).sorted { $0.key < $1.key }
+            Section {
+                ForEach(ReadyAutomation.all) { r in
+                    Button {
+                        picked = r
+                    } label: {
+                        HStack(spacing: 12) {
+                            Glyph(symbol: r.icon, tint: Color(board: r.accent))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.title).font(.body.weight(.medium))
+                                Text(r.summary).font(.caption).foregroundStyle(.secondary)
+                                Text(r.when).font(.caption).foregroundStyle(.tint)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text("Picked for Hermsight")
+            } footer: {
+                Text("Each one stays silent when it has nothing to tell you.")
+            }
+            if !groups.isEmpty {
+                Section {
+                } header: {
+                    Text("More from Hermes")
+                }
+            }
             ForEach(groups, id: \.key) { name, rows in
                 Section(name.replacingOccurrences(of: "-", with: " ").capitalized) {
                     ForEach(rows) { b in
@@ -36,6 +66,7 @@ struct BlueprintsView: View {
             }
         }
         .sheet(item: $chosen) { BlueprintSheet(blueprint: $0) }
+        .sheet(item: $picked) { ReadySheet(ready: $0) }
     }
 
     static func symbol(_ c: String) -> String {
@@ -138,6 +169,86 @@ private struct BlueprintSheet: View {
             try await api.start(blueprint, values: v)
             await model.refresh()
             app.toast("\(blueprint.title) is set up")
+            dismiss()
+        } catch { if !error.isCancellation { problem = error.friendly } }
+    }
+}
+
+/// One of our own ready-made automations: fill in what it should be about, and it starts.
+private struct ReadySheet: View {
+    let ready: ReadyAutomation
+    @Environment(AppModel.self) private var app
+    @Environment(AutomationsModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var values: [String: String] = [:]
+    @State private var busy = false
+    @State private var problem: String?
+
+    private var filledIn: Bool {
+        ready.blanks.allSatisfy { !(values[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(ready.summary)
+                    Label(ready.when, systemImage: "clock").foregroundStyle(.secondary)
+                }
+                ForEach(ready.blanks, id: \.self) { b in
+                    Section {
+                        TextField(
+                            ReadyAutomation.example(for: b).isEmpty
+                                ? b.prefix(1).uppercased() + b.dropFirst()
+                                : "For example: \(ReadyAutomation.example(for: b))",
+                            text: Binding(get: { values[b] ?? "" }, set: { values[b] = $0 }), axis: .vertical
+                        )
+                        .lineLimit(1...4)
+                    } header: {
+                        Text(b.prefix(1).uppercased() + b.dropFirst()).textCase(nil)
+                    }
+                }
+                Section {
+                    Text(
+                        ready.filled(
+                            values.filter { !$0.value.isEmpty }.merging(
+                                Dictionary(
+                                    uniqueKeysWithValues: ready.blanks.filter { (values[$0] ?? "").isEmpty }.map {
+                                        ($0, "…")
+                                    })
+                            ) { a, _ in a })
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                } header: {
+                    Text("What Hermes is told").textCase(nil)
+                } footer: {
+                    Text("You can change the wording and the time afterwards under Automations.")
+                }
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            .navigationTitle(ready.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Start") { Task { await start() } }.disabled(!filledIn)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func start() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await model.save(id: nil, name: ready.title, prompt: ready.filled(values), schedule: ready.schedule)
+            app.toast("\(ready.title) is set up")
             dismiss()
         } catch { if !error.isCancellation { problem = error.friendly } }
     }

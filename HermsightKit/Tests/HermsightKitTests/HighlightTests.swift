@@ -180,3 +180,137 @@ private func marks(_ code: String, _ language: String) -> [String] {
         #expect(Diagnosis.otherAccount.steps.contains { $0.contains("AdGuard") && $0.contains("Tailscale DNS") })
     }
 }
+
+@Suite struct StarterTests {
+    @Test func readyAutomationsAreDistinctAndFillIn() {
+        let all = ReadyAutomation.all
+        #expect(Set(all.map(\.id)).count == all.count && Set(all.map(\.title)).count == all.count)
+        for a in all {
+            #expect(!a.prompt.isEmpty && !a.schedule.isEmpty && !a.when.isEmpty && !a.summary.isEmpty)
+            let filled = a.filled(Dictionary(uniqueKeysWithValues: a.blanks.map { ($0, "X") }))
+            #expect(!filled.contains("{{") && !filled.contains("}}"))
+        }
+        #expect(all.flatMap(\.blanks).allSatisfy { !ReadyAutomation.example(for: $0).isEmpty })
+        let price = all.first { $0.id == "ready-price" }!
+        #expect(price.blanks == ["item", "price"])
+        #expect(price.filled(["item": "an RTX 4090", "price": "$1,200"]).contains("an RTX 4090"))
+    }
+
+    @Test func startersAndPersonalitiesHaveNoDuplicates() {
+        #expect(Set(Playbook.starters.map(\.id)).count == Playbook.starters.count && Playbook.starters.count >= 15)
+        #expect(Set(PersonalityTemplate.all.map(\.id)).count == PersonalityTemplate.all.count)
+        #expect(PersonalityTemplate.all.allSatisfy { $0.text.count > 60 })
+    }
+
+    @Test func namesAndDescriptionsReadLikeWords() {
+        #expect(Wording.title("advanced-delegation") == "Advanced delegation")
+        #expect(Wording.title("turn_done_notify") == "Turn done notify")
+        #expect(Wording.title("github-pr-workflow") == "GitHub PR workflow")
+        #expect(Wording.title("youtube_content") == "YouTube content" && Wording.title("") == "")
+        #expect(
+            Wording.title("owner/hermes-web-search") == "Hermes web search" && Wording.title("MCP-tools") == "MCP tools"
+        )
+        let p = Wording.paragraphs(
+            "Two extra delegation modes for `delegate_task`, next to the built-in default. Model routes (`delegation.backend: model_map`): the agent picks one. Needs Hermes 0.22.5 or newer."
+        )
+        #expect(p.lead == "Two extra delegation modes for `delegate_task`, next to the built-in default.")
+        #expect(p.rest.count == 2 && p.rest[1] == "Needs Hermes 0.22.5 or newer.")
+        #expect(Wording.paragraphs("").lead.isEmpty && Wording.paragraphs("One line").rest.isEmpty)
+    }
+}
+
+@Suite struct UsageFactsTests {
+    @Test func addsUpWhatHermesReports() {
+        let facts = UsageFacts([
+            "daily": [
+                ["day": "2026-12-10", "input_tokens": 1000, "output_tokens": 500, "sessions": 2],
+                ["day": "2026-12-11", "input_tokens": 4000, "output_tokens": 2000, "sessions": 3],
+                ["day": "2026-12-12", "input_tokens": 0, "output_tokens": 0, "sessions": 0],
+                ["day": "2026-12-13", "input_tokens": 100, "output_tokens": 100, "sessions": 1],
+            ],
+            "totals": ["total_sessions": 6, "total_input": 5100, "total_output": 2600, "total_estimated_cost": 0.42],
+            "tools": [
+                ["tool_name": "read_file", "count": 30], ["tool_name": "terminal", "count": 12],
+                ["tool_name": "search_files", "count": 5],
+            ],
+            "skills": ["top_skills": [["skill": "plan", "total_count": 7]]],
+            "by_model": [["model": "local/qwen3", "sessions": 5], ["model": "", "sessions": 1]],
+        ])
+        #expect(facts.chats == 6 && facts.tokens == 7700 && facts.cost == 0.42)
+        #expect(facts.activeDays == 3 && facts.streak == 2 && facts.busiest?.day == "2026-12-11")
+        #expect(facts.work.first?.count ?? 0 >= 30 && facts.skills == [.init(name: "plan", count: 7)])
+        #expect(facts.models == [.init(name: "qwen3", count: 5)])
+        #expect(facts.pages == 7)  // 2,600 tokens out is about 1,950 words
+    }
+
+    @Test func nothingReportedIsNothing() {
+        let facts = UsageFacts(.null)
+        #expect(
+            facts.tokens == 0 && facts.streak == 0 && facts.busiest == nil && facts.perActiveDay == 0
+                && facts.pages == 0)
+    }
+}
+
+@Suite struct ConnectTests {
+    @Test func everyListedAppIsWellFormed() {
+        let all = ConnectableApp.all
+        #expect(Set(all.map(\.id)).count == all.count && Set(all.map(\.address)).count == all.count)
+        for a in all {
+            #expect(a.id.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" }, "\(a.id)")
+            #expect(URL(string: a.address)?.scheme == "https" && URL(string: a.address)?.host() != nil, "\(a.id)")
+            #expect(!a.summary.isEmpty && a.summary.hasSuffix("."))
+            if case .key(let steps, let page) = a.access {
+                #expect(steps.count >= 2 && URL(string: page)?.scheme == "https")
+            }
+        }
+    }
+
+    @Test func connectedAppsAreNotOfferedAgain() {
+        let servers = [
+            ServerRow(["name": "notion", "url": "https://mcp.notion.com/mcp"]),
+            ServerRow(["name": "issues", "url": "https://mcp.linear.app/sse"]),
+        ].compactMap { $0 }
+        let left = ConnectableApp.missing(from: servers).map(\.id)
+        #expect(!left.contains("notion") && !left.contains("linear") && left.contains("github"))
+        #expect(left.count == ConnectableApp.all.count - 2)
+    }
+
+    @Test func channelFieldsAreSortedForPeople() {
+        let slack = ChannelRow([
+            "id": "slack", "name": "Slack",
+            "env_vars": [
+                [
+                    "key": "SLACK_BOT_TOKEN", "prompt": "Slack Bot Token (xoxb-...)", "required": true,
+                    "help": "Copy it.", "url": "https://api.slack.com/apps",
+                ],
+                ["key": "SLACK_APP_TOKEN", "prompt": "Slack App Token (xapp-...)", "required": true],
+                [
+                    "key": "SLACK_ALLOWED_USERS", "prompt": "Allowed Slack member IDs", "is_list": true,
+                    "is_password": false,
+                ],
+                [
+                    "key": "SLACK_HOME_CHANNEL", "prompt": "SLACK_HOME_CHANNEL", "is_password": false,
+                    "url": "http://insecure.example",
+                ],
+            ],
+        ])!
+        #expect(slack.needed.map(\.name) == ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"])
+        #expect(
+            slack.people.map(\.name) == ["SLACK_ALLOWED_USERS"] && slack.extras.map(\.name) == ["SLACK_HOME_CHANNEL"])
+        #expect(slack.needed[0].steps == "Copy it." && slack.needed[0].page?.host() == "api.slack.com")
+        #expect(slack.extras[0].page == nil)  // only https pages are offered
+        #expect(Wording.field("SLACK_HOME_CHANNEL", channel: "slack") == "Home channel")
+        #expect(Wording.field("NTFY_TOPIC", channel: "ntfy") == "Topic")
+        #expect(Wording.field("BLUEBUBBLES_SERVER_URL", channel: "bluebubbles") == "Server address")
+        #expect(Wording.field("Slack Bot Token (xoxb-...)", channel: "slack") == "Slack Bot Token (xoxb-...)")
+        #expect(ChannelGuide.of("telegram", summary: "").before.count == 3)
+        #expect(ChannelGuide.of("something-new", summary: "From a plugin").what == "From a plugin")
+    }
+
+    @Test func telegramLinkMustBeTelegrams() {
+        #expect(
+            TelegramPairing(["pairing_id": "p1", "deep_link": "https://t.me/HermesSetupBot?start=abc"])?.id == "p1")
+        #expect(TelegramPairing(["pairing_id": "p1", "deep_link": "javascript:alert(1)"]) == nil)
+        #expect(TelegramPairing(["deep_link": "https://t.me/x"]) == nil)
+    }
+}

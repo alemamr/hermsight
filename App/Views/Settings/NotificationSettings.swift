@@ -29,7 +29,7 @@ struct NotificationSettings: View {
             Section {
                 Delivery(title: "While the app is open", detail: "Instant", ok: push.permission == .allowed)
                 Delivery(
-                    title: "Instant push", detail: pushDetail,
+                    title: "Instant alerts", detail: pushDetail,
                     ok: push.bridgeVersion != nil && (push.ntfyEnabled || push.hasApplePush))
                 Delivery(
                     title: "Background check", detail: "iOS decides when, usually a few times a day",
@@ -46,25 +46,37 @@ struct NotificationSettings: View {
                 if push.bridgeVersion == nil {
                     Text("Run  hermes hermsight  on your computer to turn on instant alerts.").font(.subheadline)
                     Button("Check again") { Task { await push.checkBridge() } }
+                } else if push.hasApplePush {
+                    Label("On. Sealed by your computer, opened on this iPhone.", systemImage: "lock.fill")
+                        .foregroundStyle(.green)
+                } else if push.permission != .allowed {
+                    Text("Turn on alerts above and they arrive the moment something happens.").font(.subheadline)
                 } else {
-                    LabeledContent("Bridge", value: "Version \(push.bridgeVersion ?? "")")
-                }
-                Toggle(
-                    push.hasApplePush ? "Also use the ntfy app as a backup" : "Use the free ntfy app",
-                    isOn: $push.ntfyEnabled)
-                if push.ntfyEnabled {
-                    Toggle("Include message contents", isOn: $push.ntfyContents)
-                    LabeledContent("Topic") { Text(push.topic).font(.footnote.monospaced()).textSelection(.enabled) }
-                    Button("Subscribe in ntfy") { push.subscribe() }
+                    Text("Getting this iPhone ready for instant alerts.").font(.subheadline)
                 }
                 Button("Send a test") { Task { await push.sendTest() } }
                 if let r = push.testResult { Text(r).font(.subheadline).foregroundStyle(.secondary) }
             } header: {
-                Text("Instant push")
+                Text("Instant alerts")
+            }
+            Section {
+                DisclosureGroup("Advanced") {
+                    if let v = push.bridgeVersion { LabeledContent("Add-on on your computer", value: "Version \(v)") }
+                    Toggle(
+                        push.hasApplePush ? "Also send through the ntfy app" : "Send through the ntfy app",
+                        isOn: $push.ntfyEnabled)
+                    if push.ntfyEnabled {
+                        Toggle("Include message contents", isOn: $push.ntfyContents)
+                        LabeledContent("Topic") {
+                            Text(push.topic).font(.footnote.monospaced()).textSelection(.enabled)
+                        }
+                        Button("Subscribe in ntfy") { push.subscribe() }
+                    }
+                }
             } footer: {
                 if push.ntfyEnabled {
                     Text(
-                        "ntfy is someone else’s server, so it’s only told that something happened. Including contents lets that server read them."
+                        "ntfy is a separate free app with its own server. It’s only told that something happened. Including contents lets that server read them."
                     )
                 }
             }
@@ -107,7 +119,7 @@ struct NotificationSettings: View {
         push.bridgeVersion == nil
             ? "Not set up yet"
             : push.hasApplePush
-                ? "Through Apple, locked end to end" : push.ntfyEnabled ? "Through ntfy" : "Choose how below"
+                ? "Through Apple, locked end to end" : push.ntfyEnabled ? "Through ntfy" : "Getting ready"
     }
 
     private var hours: some View {
