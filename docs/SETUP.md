@@ -65,7 +65,7 @@ One small program, no database. With a free Cloudflare account:
 
 1. In `relay/wrangler.toml`, set `APNS_TOPIC` to your app id. Your team id and key id go on the command line in the next step, so they stay out of the file.
 2. `cd relay && npx wrangler login`, then `npx wrangler deploy --var APNS_TEAM_ID:<your team id> --var APNS_KEY_ID:<your key id>`. Cloudflare asks you to pick a free `workers.dev` name the first time.
-3. `sh secrets.sh` sets the two secrets: a random `RELAY_SECRET`, made once and never replaced, and `APNS_KEY` from your `.p8` file. Put the address the deploy printed in `AlertRelay.deployed` in `App/Services/Push.swift`.
+3. `sh secrets.sh` sets the two secrets: a random `RELAY_SECRET`, made once and never replaced, and `APNS_KEY` from your `.p8` file. Put the address the deploy printed in `AlertRelay.deployed` in `App/Services/Push.swift`, and allow it in the "Only expected addresses" line of `tools/privacy-check.sh`.
 
 Or on any Linux host with Node 22+: `RELAY_SECRET=… APNS_KEY_FILE=… APNS_KEY_ID=… APNS_TEAM_ID=… APNS_TOPIC=… node server.mjs`, behind HTTPS, with your web server's access log turned off.
 

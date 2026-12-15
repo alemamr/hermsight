@@ -344,9 +344,9 @@ import UserNotifications
     }
 }
 
-/// Where locked alerts go on their way to Apple. Set once the relay is running; without it the app uses ntfy or the person's own key.
+/// Where locked alerts go on their way to Apple. If you build your own copy, put your relay's address here, or nil to use ntfy or your own key.
 enum AlertRelay {
-    private static let deployed: URL? = nil
+    private static let deployed = URL(string: "https://hermsight-relay.hermsight.workers.dev")
     static var url: URL? {
         #if DEBUG
             if let s = ProcessInfo.processInfo.environment["HERMSIGHT_RELAY"] { return URL(string: s) }
