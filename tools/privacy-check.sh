@@ -25,8 +25,10 @@ python3 - <<'P' && echo "✓ Privacy manifest: nothing collected, no tracking" |
 import plistlib,sys
 p=plistlib.load(open("App/PrivacyInfo.xcprivacy","rb")); sys.exit(bool(p["NSPrivacyTracking"] or p["NSPrivacyTrackingDomains"] or p["NSPrivacyCollectedDataTypes"]))
 P
-none "No personal details in the project" "git ls-files -z | xargs -0 grep -lE '/Users/[a-z]+/|@privaterelay|tail[0-9a-f]{6}\\.ts\\.net' 2>/dev/null | grep -v privacy-check"
-none "No keys or secrets in the project" "git ls-files -z | xargs -0 grep -lE 'BEGIN (EC )?PRIVATE KEY-----[A-Za-z0-9]|AuthKey_[A-Z0-9]{10}\\.p8' 2>/dev/null"
+# New files count before they are committed, so a slip shows up on this computer before CI sees it.
+FILES="git ls-files -z --cached --others --exclude-standard"
+none "No personal details in the project" "$FILES | xargs -0 grep -lE '/Users/[a-z]+/|@privaterelay|tail[0-9a-f]{6}\\.ts\\.net' 2>/dev/null | grep -v privacy-check"
+none "No keys or secrets in the project" "$FILES | xargs -0 grep -lE 'BEGIN (EC )?PRIVATE KEY-----[A-Za-z0-9]|AuthKey_[A-Z0-9]{10}\\.p8' 2>/dev/null"
 if [ -n "$1" ]; then # a built Hermsight.app: what it really links
   for b in "$1/Hermsight" "$1"/PlugIns/*.appex/Hermsight*; do [ -f "$b" ] && none "Only Apple frameworks in $(basename "$b")" "otool -L '$b' | grep compatibility | awk '{print \$1}' | grep -vE '^(/System/Library/|/usr/lib/)|^@rpath/Hermsight[A-Za-z]*\\.debug\\.dylib\$'"; done
 fi
