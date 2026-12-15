@@ -11,6 +11,41 @@ public enum MarkdownBlock: Hashable, Sendable {
     case rule
 }
 
+extension MarkdownBlock {
+    /// The block as it should be read aloud: the words, without the marks around them. Code is skipped.
+    public var spoken: String {
+        func words(_ s: String) -> String {
+            s.replacingOccurrences(of: "!?\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1", options: .regularExpression)
+                .replacingOccurrences(of: "https?://\\S+", with: "link", options: .regularExpression)
+                .replacingOccurrences(of: "[#*_`>|~]", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func sentence(_ s: String) -> String {
+            let w = words(s)
+            guard let last = w.last else { return "" }
+            return ".!?:;…".contains(last) ? w : w + "."
+        }
+        switch self {
+        case .heading(_, let t): return sentence(t)
+        case .paragraph(let t), .quote(let t): return words(t)
+        case .list(let items): return items.map { sentence($0.text) }.filter { !$0.isEmpty }.joined(separator: " ")
+        case .table(let header, let rows):
+            return rows.map { r in
+                zip(r.indices, r).compactMap { i, c -> String? in
+                    let cell = words(c)
+                    if cell.isEmpty { return nil }
+                    let name = i < header.count ? words(header[i]) : ""
+                    return i == 0 || name.isEmpty ? sentence(cell) : sentence("\(name): \(cell)")
+                }
+                .joined(separator: " ")
+            }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        case .code, .rule: return ""
+        }
+    }
+}
+
 public enum Markdown {
     public static func parse(_ source: String) -> [MarkdownBlock] {
         var out: [MarkdownBlock] = []

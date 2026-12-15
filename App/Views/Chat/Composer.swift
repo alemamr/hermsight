@@ -212,6 +212,15 @@ struct Composer: View {
             }
             .buttonStyle(IconTap(style: AnyShapeStyle(.red)))
             .font(.title)
+        } else if empty, !dictation.isListening, !dictation.isWorking {
+            // With nothing written, the same place starts a spoken conversation.
+            Button("Talk to Hermes", systemImage: "waveform.circle.fill") {
+                Haptics.tap()
+                focused = false
+                Talk.shared.start(store, app)
+            }
+            .buttonStyle(IconTap())
+            .font(.title)
         } else {
             Button("Send", systemImage: running && !empty ? mode.symbol : "arrow.up.circle.fill") { submit() }
                 .buttonStyle(IconTap())

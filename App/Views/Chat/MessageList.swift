@@ -114,7 +114,7 @@ private struct RowView: View {
             case .user(let t, let a, let d): UserBubble(id: i.id, text: t, attachments: a, delivery: d, store: store)
             case .assistant(let t, let streaming):
                 AssistantMessage(
-                    text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date,
+                    id: i.id, text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date,
                     worked: store.worked[i.id])
             case .command(let c, let o): CommandAnswer(command: c, output: o)
             case .aside(let title, let t, let symbol): AsideCard(title: title, text: t, symbol: symbol)
@@ -197,15 +197,23 @@ private struct UserBubble: View {
 }
 
 private struct AssistantMessage: View {
-    let text: String, blocks: [MarkdownBlock], streaming: Bool
+    let id: String, text: String, blocks: [MarkdownBlock], streaming: Bool
     let date: Date?
     var worked: Double?
     @State private var reporting = false
     @Environment(AppModel.self) private var app
 
+    private var speaker: Speaker { .shared }
+    private var isRead: Bool { speaker.reading == id }
+    private func read(from part: Int = 0) { speaker.read(blocks.map(\.spoken), id: id, from: part, app) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MarkdownView(blocks: blocks)
+            if isRead {
+                MarkdownView(blocks: blocks, reading: speaker.part) { speaker.jump(to: $0) }
+            } else {
+                MarkdownView(blocks: blocks)
+            }
             ForEach(MediaTags.paths(text), id: \.self) { MediaItem(path: $0) }
             if !streaming {
                 HStack(spacing: 0) {
@@ -214,7 +222,15 @@ private struct AssistantMessage: View {
                         Haptics.success()
                         app.toast("Copied")
                     }
-                    action("Read aloud", "speaker.wave.2") { Speaker.shared.speak(text, app) }
+                    if isRead {
+                        action(
+                            speaker.isPaused ? "Carry on reading" : "Pause reading",
+                            speaker.isPaused ? "play.fill" : "pause.fill", .tint
+                        ) { speaker.toggle() }
+                        action("Stop reading", "stop.fill", .tint) { speaker.stop() }
+                    } else {
+                        action("Read aloud", "speaker.wave.2") { read() }
+                    }
                     ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
                         .buttonStyle(IconTap(width: 40, style: AnyShapeStyle(.secondary)))
                         .accessibilityLabel("Share")
@@ -236,16 +252,22 @@ private struct AssistantMessage: View {
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
             ShareLink(item: text)
-            Button("Read aloud", systemImage: "speaker.wave.2") { Speaker.shared.speak(text, app) }
+            if isRead {
+                Button("Stop reading", systemImage: "stop.fill") { speaker.stop() }
+            } else {
+                Button("Read aloud", systemImage: "speaker.wave.2") { read() }
+            }
             Button("Report this reply", systemImage: "exclamationmark.bubble") { reporting = true }
         }
         .sheet(isPresented: $reporting) { ReportView(report: .init(kind: .reply), quote: text) }
         .accessibilityElement(children: .contain)
     }
 
-    private func action(_ name: String, _ symbol: String, _ tap: @escaping () -> Void) -> some View {
+    private func action(
+        _ name: String, _ symbol: String, _ style: some ShapeStyle = .secondary, _ tap: @escaping () -> Void
+    ) -> some View {
         Button(name, systemImage: symbol, action: tap)
-            .buttonStyle(IconTap(width: 40, style: AnyShapeStyle(.secondary)))
+            .buttonStyle(IconTap(width: 40, style: AnyShapeStyle(style)))
     }
 }
 

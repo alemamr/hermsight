@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import Foundation
+import HermsightKit
 import Observation
 import Speech
 
@@ -30,6 +31,18 @@ import Speech
         } else {
             await start()
         }
+    }
+
+    /// Ends the sentence: what was recorded is written down, or the recognizer is told that was all.
+    func finish() async {
+        if recorder != nil { await finishRecording() } else { stop() }
+    }
+
+    /// How loud the room is, in decibels below full, while Hermes does the listening. Nothing otherwise.
+    func loudness() -> Float? {
+        guard let r = recorder else { return nil }
+        r.updateMeters()
+        return r.averagePower(forChannel: 0)
     }
 
     private var recording: URL { Self.recording }
@@ -63,6 +76,7 @@ import Speech
                     AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
                     AVEncoderBitRateKey: 48_000,
                 ])
+            r.isMeteringEnabled = true
             // Ten minutes is a long message, and keeps the upload small.
             guard r.record(forDuration: 600) else {
                 error = "The microphone couldn’t start."
@@ -238,69 +252,180 @@ nonisolated private final class Microphone: @unchecked Sendable {
     }
 }
 
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+/// Reads aloud a part at a time, so it can be paused, stopped, or moved to another paragraph.
+@Observable final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = Speaker()
-    nonisolated(unsafe) private let synth = AVSpeechSynthesizer()
+    /// What is being read, the part it has reached, and whether it's being held there.
+    private(set) var reading: String?
+    private(set) var part = 0
+    private(set) var count = 0
+    private(set) var isPaused = false
+    /// Waiting for Hermes's voice to arrive.
+    private(set) var isLoading = false
+
+    @ObservationIgnored nonisolated(unsafe) private let synth = AVSpeechSynthesizer()
+    @ObservationIgnored private var parts: [String] = []
+    @ObservationIgnored private var sounds: [Int: Task<Data?, Never>] = [:]
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var utterance: AVSpeechUtterance?
+    @ObservationIgnored private var api: HermesAPI?
+    @ObservationIgnored private var run = 0
+    @ObservationIgnored private var interruption: Task<Void, Never>?
 
     override init() {
         super.init()
         synth.delegate = self
     }
 
-    // Music that was turned down while reading comes back up.
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { release() }
-    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { release() }
-    nonisolated private func release() {
-        Task { @MainActor in
-            if !synth.isSpeaking {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
-        }
-    }
+    var isSpeaking: Bool { reading != nil }
+    func has(_ i: Int) -> Bool { parts.indices.contains(i) && !parts[i].isEmpty }
 
-    private var player: AVAudioPlayer?
-    private var fetching: Task<Void, Never>?
-
-    var isSpeaking: Bool { synth.isSpeaking || fetching != nil || player?.isPlaying == true }
+    /// One piece of text, with nothing to jump between.
+    func speak(_ text: String, _ app: AppModel) { read([text], id: "", app) }
 
     /// With the voice set up in Hermes when the person chose it, otherwise with the iPhone's own.
-    @MainActor func speak(_ text: String, _ app: AppModel) {
+    func read(_ texts: [String], id: String, from: Int = 0, _ app: AppModel) {
         stop()
-        let plain = text.replacingOccurrences(of: "[#*_`>|]", with: "", options: .regularExpression)
-        guard UserDefaults.standard.bool(forKey: Prefs.hermesVoice), let api = app.api else { return say(plain) }
-        fetching = Task {
-            defer { fetching = nil }
-            do {
-                guard let sound = try await api.speech(plain), !Task.isCancelled else { return }
-                let p = try AVAudioPlayer(data: sound)
-                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
-                p.delegate = self
-                guard p.play() else { return say(plain) }
-                player = p
-            } catch {
+        parts = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.contains(where: { !$0.isEmpty }) else { return parts = [] }
+        api = UserDefaults.standard.bool(forKey: Prefs.hermesVoice) ? app.api : nil
+        reading = id
+        count = parts.count
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+        // A call or an alarm holds the reading where it was.
+        interruption = Task { [weak self] in
+            let began = NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification)
+                .map { ($0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == 1 }
+            for await b in began where b { self?.pause() }
+        }
+        play(from)
+    }
+
+    private func play(_ from: Int) {
+        halt()
+        var i = max(0, from)
+        while i < parts.count, parts[i].isEmpty { i += 1 }
+        guard i < parts.count else { return stop() }
+        part = i
+        run += 1
+        let mine = run
+        guard let api else { return say(parts[i]) }
+        isLoading = true
+        sounds = sounds.filter { $0.key >= i }
+        let sound = fetch(i, api)
+        // The next part is asked for while this one plays, so there is no gap between them.
+        if let next = (i + 1..<parts.count).first(where: { !parts[$0].isEmpty }) { _ = fetch(next, api) }
+        Task {
+            let d = await sound.value
+            guard run == mine else { return }
+            isLoading = false
+            guard let d, let p = try? AVAudioPlayer(data: d) else {
                 // Hearing it in another voice beats not hearing it.
-                if !Task.isCancelled { say(plain) }
+                self.api = nil
+                if !isPaused { say(parts[i]) }
+                return
+            }
+            p.delegate = self
+            player = p
+            if !isPaused, !p.play() {
+                player = nil
+                self.api = nil
+                say(parts[i])
             }
         }
     }
 
-    private func say(_ plain: String) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
-        synth.speak(AVSpeechUtterance(string: plain))
+    private func fetch(_ i: Int, _ api: HermesAPI) -> Task<Data?, Never> {
+        if let t = sounds[i] { return t }
+        let text = parts[i]
+        let t = Task { try? await api.speech(text) }
+        sounds[i] = t
+        return t
+    }
+
+    private func say(_ text: String) {
+        isLoading = false
+        let u = AVSpeechUtterance(string: text)
+        utterance = u
+        synth.speak(u)
+    }
+
+    /// Silences what is sounding without ending the reading.
+    private func halt() {
+        player?.stop()
+        player = nil
+        utterance = nil
+        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+    }
+
+    func pause() {
+        guard reading != nil, !isPaused else { return }
+        isPaused = true
+        player?.pause()
+        if synth.isSpeaking { synth.pauseSpeaking(at: .immediate) }
+    }
+
+    func resume() {
+        guard reading != nil, isPaused else { return }
+        isPaused = false
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if let player {
+            if !player.play() { play(part) }
+        } else if synth.isPaused {
+            synth.continueSpeaking()
+        } else if !isLoading {
+            play(part)
+        }
+    }
+
+    func toggle() { if isPaused { resume() } else { pause() } }
+
+    /// Carries on from another part.
+    func jump(to i: Int) {
+        guard reading != nil, has(i) else { return }
+        isPaused = false
+        play(i)
+    }
+
+    /// The part before or after the one being read.
+    func skip(_ by: Int) {
+        var i = part + by
+        while parts.indices.contains(i), parts[i].isEmpty { i += by }
+        if i < 0 { jump(to: part) } else if i >= parts.count { stop() } else { jump(to: i) }
     }
 
     func stop() {
-        fetching?.cancel()
-        fetching = nil
-        player?.stop()
-        player = nil
-        synth.stopSpeaking(at: .immediate)
+        run += 1
+        for t in sounds.values { t.cancel() }
+        sounds = [:]
+        halt()
+        interruption?.cancel()
+        interruption = nil
+        let was = reading != nil
+        reading = nil
+        parts = []
+        (part, count, isPaused, isLoading, api) = (0, 0, false, false, nil)
+        // Music that was turned down while reading comes back up.
+        if was { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
+    // The system calls these on its own threads. A sound that was stopped on purpose is no longer the current one, so
+    // only the natural end of the current one moves the reading on.
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        let ended = ObjectIdentifier(u)
+        Task { @MainActor in
+            guard let mine = utterance, ObjectIdentifier(mine) == ended else { return }
+            utterance = nil
+            play(part + 1)
+        }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) {
+        let ended = ObjectIdentifier(p)
         Task { @MainActor in
+            guard let mine = player, ObjectIdentifier(mine) == ended else { return }
             player = nil
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            play(part + 1)
         }
     }
 }

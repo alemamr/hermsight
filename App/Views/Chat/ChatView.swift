@@ -16,8 +16,11 @@ struct ChatView: View {
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBar() }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
+                    if Speaker.shared.isSpeaking, !Talk.shared.isOn(in: store) { ReadingBar() }
                     PromptCards(store: store)
-                    if store.isReadOnly {
+                    if Talk.shared.isOn(in: store) {
+                        TalkBar(store: store)
+                    } else if store.isReadOnly {
                         Text("This chat can be read here, but not continued from this app.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -29,6 +32,8 @@ struct ChatView: View {
                     }
                 }
                 .animation(still ? nil : .snappy(duration: 0.25), value: store.transcript.isRunning)
+                .animation(still ? nil : .snappy(duration: 0.25), value: Speaker.shared.isSpeaking)
+                .animation(still ? nil : .snappy(duration: 0.25), value: Talk.shared.phase == .off)
                 // Over the bars rather than one of them, so showing it doesn't move the conversation.
                 .overlay(alignment: .topTrailing) {
                     if !atBottom && !store.rows.isEmpty {
@@ -73,6 +78,7 @@ struct ChatView: View {
             .onDisappear {
                 if app.visibleChat == store.id { app.visibleChat = nil }
                 router.chatPanel = nil
+                if Speaker.shared.reading?.isEmpty == false { Speaker.shared.stop() }
             }
             .task(id: app.connection) { await store.readSettings() }
     }

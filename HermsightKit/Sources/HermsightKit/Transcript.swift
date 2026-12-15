@@ -194,6 +194,8 @@ public struct Transcript: Sendable, Equatable {
     public private(set) var effort = ""
     public private(set) var allowsAll = false
     public private(set) var fast = false
+    /// "manual", "smart" or "off", as Hermes last said it. The same setting every other Hermes app shows.
+    public private(set) var approvalMode = ""
     /// A standing goal, loop or heartbeat, in a few words each.
     public private(set) var standing: [String] = []
 
@@ -581,6 +583,7 @@ public struct Transcript: Sendable, Equatable {
     private mutating func takeSettings(_ v: JSONValue) {
         if let e = v["reasoning_effort"].string { effort = e }
         if let y = v["yolo"].bool { allowsAll = y }
+        if let m = v["approval_mode"].string, ["manual", "smart", "off"].contains(m) { approvalMode = m }
         if let f = v["fast"].bool { fast = f }
     }
 
@@ -809,5 +812,25 @@ public struct Transcript: Sendable, Equatable {
         if tool.isEmpty { return "Working" }
         let k = WorkKind(tool: tool)
         return k == .other ? "Using " + tool.replacingOccurrences(of: "_", with: " ") : k.now
+    }
+}
+
+extension Array where Element == ChatItem {
+    /// The finished replies to the message that was just said, and nothing from before it. A spoken conversation
+    /// reads these aloud, so an older answer must never be among them.
+    public func replies(to said: String) -> [ChatItem] {
+        let said = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            let asked = lastIndex(where: {
+                if case .user(let t, _, _) = $0.content {
+                    return t.trimmingCharacters(in: .whitespacesAndNewlines) == said
+                }
+                return false
+            })
+        else { return [] }
+        return self[(asked + 1)...].filter {
+            guard case .assistant(let t, let streaming) = $0.content else { return false }
+            return !streaming && !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 }

@@ -190,8 +190,10 @@ struct Permission: Identifiable {
     ]
 
     static func current(_ s: ChatStore) -> String {
+        // With "never ask" Hermes also reports every chat as allowed, so the wider setting is named first.
+        if s.approvals == "off" { return "off" }
         if s.transcript.allowsAll { return "chat" }
-        return ["smart", "off"].contains(s.approvals) ? s.approvals : "manual"
+        return s.approvals == "smart" ? "smart" : "manual"
     }
 
     static func of(_ id: String) -> Permission { all.first { $0.id == id } ?? all[0] }

@@ -230,6 +230,38 @@ private func texts(_ t: Transcript) -> [String] {
     }
 }
 
+@Suite struct TalkTests {
+    private func item(_ id: String, _ c: ChatItem.Content) -> ChatItem { ChatItem(id: id, content: c, date: nil) }
+
+    @Test func onlyAnswersToWhatWasJustSaid() {
+        var items = [
+            item("1", .user(text: "Yes.", attachments: [], delivery: .sent)),
+            item("2", .assistant(text: "An older answer", streaming: false)),
+        ]
+        // Not sent yet: the older answer to the same words is not for reading.
+        #expect(items.replies(to: "How much?").isEmpty)
+        items.append(item("3", .user(text: "Yes. ", attachments: [], delivery: .sending)))
+        #expect(items.replies(to: "Yes.").isEmpty)
+        items += [
+            item("4", .assistant(text: "One moment.", streaming: false)), item("5", .thought("hm", streaming: false)),
+            item("6", .assistant(text: "Still writ", streaming: true)),
+            item("7", .assistant(text: " ", streaming: false)),
+        ]
+        #expect(items.replies(to: " Yes.").map(\.id) == ["4"])
+    }
+
+    @Test func permissionModeFollowsHermes() {
+        var t = Transcript()
+        #expect(t.approvalMode.isEmpty)
+        t.apply(ev("session.info", ["approval_mode": "smart", "yolo": false]))
+        #expect(t.approvalMode == "smart")
+        t.apply(ev("session.info", ["approval_mode": "nonsense"]))
+        #expect(t.approvalMode == "smart")
+        t.apply(ev("session.info", ["approval_mode": "off", "yolo": true]))
+        #expect(t.approvalMode == "off" && t.allowsAll)
+    }
+}
+
 @Suite struct MarkdownTests {
     @Test func blocks() {
         let b = Markdown.parse(
@@ -248,6 +280,24 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(b[4] == .table(header: ["a", "b"], rows: [["1", "x|y"], ["2", ""]]))
         #expect(b[5] == .quote("q"))
         #expect(b[6] == .rule)
+    }
+
+    @Test func readAloud() {
+        #expect(MarkdownBlock.heading(2, "What **life** means").spoken == "What life means.")
+        #expect(
+            MarkdownBlock.paragraph("See [the study](https://x.y/z) and `code`, or https://a.b/c?d=1 now.").spoken
+                == "See the study and code, or link now.")
+        #expect(
+            MarkdownBlock.list([
+                .init(text: "One", level: 0, marker: "•", checked: nil),
+                .init(text: "Two!", level: 0, marker: "•", checked: nil),
+            ]).spoken == "One. Two!")
+        #expect(
+            MarkdownBlock.table(header: ["Do this", "Why"], rows: [["**Share** back", "It works"], ["Listen", ""]])
+                .spoken
+                == "Share back. Why: It works. Listen.")
+        #expect(MarkdownBlock.code(language: "sh", text: "rm -rf /").spoken.isEmpty)
+        #expect(MarkdownBlock.rule.spoken.isEmpty)
     }
 
     @Test func unclosedFenceWhileStreaming() {

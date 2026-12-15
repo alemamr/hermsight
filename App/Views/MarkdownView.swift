@@ -3,11 +3,30 @@ import SwiftUI
 
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
+    /// While this text is being read aloud: the block the voice has reached, and how to move it to another.
+    var reading: Int?
+    var jump: ((Int) -> Void)?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Position is the identity here on purpose: blocks only ever grow at the end while streaming.
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in BlockView(block: b) }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { n, b in
+                if let reading, let jump {
+                    BlockView(block: b)
+                        .background {
+                            if n == reading {
+                                RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.14)).padding(-6)
+                            }
+                        }
+                        .contentShape(.rect)
+                        .onTapGesture { jump(n) }
+                        .accessibilityAction(named: "Read from here") { jump(n) }
+                } else {
+                    BlockView(block: b)
+                }
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: reading)
     }
 }
 
@@ -93,29 +112,77 @@ struct CodeBlock: View {
 
 private struct TableBlock: View {
     let header: [String], rows: [[String]]
-    var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 9) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, c in
-                        Text(Inline.render(c)).font(.subheadline.weight(.semibold))
-                    }
-                }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                    GridRow {
-                        ForEach(Array(r.enumerated()), id: \.offset) { _, c in
-                            Text(Inline.render(c))
-                                .font(.subheadline)
-                                .frame(maxWidth: 240, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            .padding(12)
+    /// About the width of one letter, growing with the reader's text size.
+    @ScaledMetric(relativeTo: .subheadline) private var letter = 7.4
+
+    private var count: Int { max(header.count, rows.map(\.count).max() ?? 0) }
+
+    /// Room for each column: enough for what it holds, within reason.
+    private var widths: [CGFloat] {
+        (0..<count).map { c in
+            let longest = ([header] + rows).map { c < $0.count ? $0[c].count : 0 }.max() ?? 0
+            return min(max(CGFloat(longest) * letter + 4, letter * 9), letter * 34)
         }
-        .scrollIndicators(.hidden)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
+    }
+
+    var body: some View {
+        // Up to three columns share the width of the screen and wrap. Wider tables keep their shape and scroll sideways.
+        if count <= 3 {
+            table(fit: true)
+        } else {
+            ScrollView(.horizontal) { table(fit: false) }.scrollIndicators(.hidden)
+                .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
+        }
+    }
+
+    private func table(fit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            line(header).font(.subheadline.weight(.semibold))
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                Divider()
+                line(r).font(.subheadline)
+            }
+        }
+        .padding(12)
+        .background(fit ? Color(.secondarySystemBackground) : .clear, in: .rect(cornerRadius: 12))
+    }
+
+    private func line(_ cells: [String]) -> some View {
+        Columns(widths: widths, fit: count <= 3) {
+            ForEach(0..<count, id: \.self) { c in
+                Text(Inline.render(c < cells.count ? cells[c] : ""))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// One row of a table: every row gives its columns the same room, so they line up, and text wraps inside it.
+private struct Columns: Layout {
+    var widths: [CGFloat]
+    var fit: Bool
+    private let gap: CGFloat = 16
+
+    private func room(_ width: CGFloat?) -> [CGFloat] {
+        guard fit, let width, width.isFinite, !widths.isEmpty else { return widths }
+        let space = max(width - gap * CGFloat(widths.count - 1), 1)
+        let wanted = widths.reduce(0, +)
+        return widths.map { $0 / max(wanted, 1) * space }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = room(proposal.width)
+        let tall = zip(subviews, w).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: w.reduce(0, +) + gap * CGFloat(max(w.count - 1, 0)), height: tall)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, w) in zip(subviews, room(bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: .init(width: w, height: nil))
+            x += w + gap
+        }
     }
 }
 

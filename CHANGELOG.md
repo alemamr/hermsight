@@ -18,4 +18,9 @@
 - Skills and plugins are listed by how much Hermes uses them, with readable names and descriptions
 - Memory notes can be deleted with Edit, and the usage screen shows what Hermes did with its time
 - Instant alerts come first in the notification settings; ntfy moved under Advanced
-- Plugin 1.7.0
+- Reading aloud can be paused, carried on and stopped, shows the paragraph it has reached, and moves to any paragraph you tap. Hermes's voice starts sooner because it is fetched a paragraph at a time
+- Talk to Hermes: a spoken conversation that sends what you say when you pause and reads the answer back
+- Automations alert the phone whenever a run has something to say or fails, whether a script or the agent ran it. Each automation has its own switch
+- The permission setting follows a change made in another Hermes app straight away
+- Tables with up to three columns fit the screen and wrap; wider ones scroll sideways
+- Plugin 1.8.0

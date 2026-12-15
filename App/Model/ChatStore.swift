@@ -299,6 +299,7 @@ enum ChatRow: Identifiable, Hashable {
         change(&t)
         guard t != transcript else { return }
         let changed = t.version != transcript.version
+        if t.approvalMode != transcript.approvalMode { approvals = t.approvalMode }
         transcript = t
         if changed { regroup() }
     }
