@@ -25,6 +25,10 @@ struct MessageList: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 ForEach(store.rows) { r in RowView(row: r, store: store, live: isLive(r)) }
+                // A step that is running says so on its own line. Between steps, this line does.
+                if store.transcript.isRunning, let l = store.transcript.live, l.kind == nil {
+                    LiveLine(status: l) { app.router.chatPanel = .activity }
+                }
                 if store.transcript.isRunning, !store.transcript.todos.isEmpty {
                     TodoCard(todos: store.transcript.todos)
                 }

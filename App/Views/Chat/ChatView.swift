@@ -16,7 +16,6 @@ struct ChatView: View {
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBar() }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
-                    NowBar(store: store) { router.chatPanel = .activity }
                     PromptCards(store: store)
                     if store.isReadOnly {
                         Text("This chat can be read here, but not continued from this app.")

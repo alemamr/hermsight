@@ -203,12 +203,22 @@ struct Composer: View {
         return m.isEmpty ? "Controls" : m.split(separator: "/").last.map(String.init) ?? m
     }
 
-    private var send: some View {
-        Button("Send", systemImage: running && !empty ? mode.symbol : "arrow.up.circle.fill") { submit() }
-            .buttonStyle(IconTap())
+    /// With nothing written while Hermes works, the same button stops it.
+    @ViewBuilder private var send: some View {
+        if running && empty {
+            Button("Stop", systemImage: "stop.circle.fill") {
+                Haptics.tap()
+                Task { await store.stop() }
+            }
+            .buttonStyle(IconTap(style: AnyShapeStyle(.red)))
             .font(.title)
-            .contentTransition(.symbolEffect(.replace))
-            .disabled(empty)
+        } else {
+            Button("Send", systemImage: running && !empty ? mode.symbol : "arrow.up.circle.fill") { submit() }
+                .buttonStyle(IconTap())
+                .font(.title)
+                .contentTransition(.symbolEffect(.replace))
+                .disabled(empty)
+        }
     }
 
     /// While Hermes works there is more than one way to say something.

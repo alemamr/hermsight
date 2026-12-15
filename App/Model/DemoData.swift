@@ -105,9 +105,15 @@ enum DemoData {
             ("web_search", ["query": "cheap flights to Tokyo April"], "12 results", 1.4),
             ("browser_exec", ["url": "https://flights.example.com/travel/flights"], "ok", 9.2),
             ("browser_exec", ["url": "https://fares.example.com"], "ok", 7.8),
+            ("read_file", ["path": "~/Documents/trip-budget.md"], "Flights: up to $900", 0.015),
+            ("terminal", ["command": "python compare_fares.py"], "3 fares under $900", 2.3),
+            ("terminal", ["command": "sort -n fares.csv | head -3"], "795\n842\n881", 0.088),
             ("write_file", ["path": "~/Documents/tokyo-fares.md"], "{\"bytes_written\": 812}", 0.2),
         ]
         for (n, s) in steps.enumerated() {
+            if n == 3 {
+                event("reasoning.delta", ["text": "Two sites agree on the cheapest dates. Now I’ll check them against the budget."])
+            }
             event("tool.start", ["tool_id": .string("l\(n)"), "name": .string(s.0), "args": s.1])
             var done: [String: JSONValue] = [
                 "tool_id": .string("l\(n)"), "name": .string(s.0), "args": s.1, "result": .string(s.2),

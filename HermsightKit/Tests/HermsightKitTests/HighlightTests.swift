@@ -115,3 +115,45 @@ private func marks(_ code: String, _ language: String) -> [String] {
         #expect(Timing.worked([], running: false).isEmpty && Timing.latestWork([]).isEmpty)
     }
 }
+
+@Suite struct WorkLineTests {
+    private func tool(_ id: String, _ name: String, _ detail: String, _ state: ToolRun.State = .done, _ s: Double? = nil)
+        -> ChatItem
+    {
+        ChatItem(id: id, content: .tool(ToolRun(name: name, detail: detail, state: state, seconds: s)))
+    }
+
+    @Test func commandsInARowBecomeOneLine() {
+        let items = [
+            ChatItem(id: "k1", content: .thought("First look around.", streaming: false)),
+            tool("t1", "read_file", "infosources.py"),
+            tool("t2", "read_file", "daytrader.py"),
+            tool("t3", "terminal", "cat .env.example", .done, 0.088),
+            tool("t4", "terminal", "ls", .done, 0.015),
+            tool("t5", "terminal", "wc -l *.py", .failed, 0.2),
+            ChatItem(id: "k2", content: .thought("Now the tools.", streaming: false)),
+            tool("t6", "terminal", "pwd", .running),
+        ]
+        let lines = WorkLine.lines(items)
+        #expect(lines.map(\.id) == ["k1", "t1", "t2", "ct3", "k2", "t6"])
+        guard case .commands(_, let runs, _) = lines[3] else {
+            Issue.record("three commands in a row should be one line")
+            return
+        }
+        #expect(WorkLine.title(runs) == "Ran cat .env.example + 2 commands")
+        #expect(WorkLine.state(runs) == .failed)
+        #expect(abs((WorkLine.seconds(runs) ?? 0) - 0.303) < 0.0001)
+        // One command alone stays an ordinary step, and so does anything that isn't a command.
+        if case .step = lines[5] {} else { Issue.record("a lone command is a step") }
+        if case .step = lines[1] {} else { Issue.record("reading a file is a step") }
+    }
+
+    @Test func titlesAndStates() {
+        let a = ToolRun(name: "terminal", detail: "make", state: .running)
+        let b = ToolRun(name: "terminal", detail: "", state: .done)
+        #expect(WorkLine.title([a]) == "Ran make" && WorkLine.title([a, b]) == "Ran make + 1 command")
+        #expect(WorkLine.title([b, a]) == "Ran a command + 1 command" && WorkLine.title([]) == "")
+        #expect(WorkLine.state([a, b]) == .running && WorkLine.state([b]) == .done)
+        #expect(WorkLine.seconds([a, b]) == nil && WorkLine.lines([]).isEmpty)
+    }
+}

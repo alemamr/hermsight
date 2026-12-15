@@ -22,16 +22,57 @@ struct WorkGlyph: View {
     }
 }
 
-/// Steps and thoughts between two messages. Open and moving while Hermes works; one quiet line when it's done.
+/// What Hermes did between two messages, one quiet line each: a thought, a file it read, a command it ran. Everything
+/// shows while it works and for the turn just watched. Older turns fold to a single line.
 struct WorkRow: View {
     let items: [ChatItem]
     let live: Bool
-    /// Part of the turn being watched or just watched. Those stay open; older ones fold to one line.
+    /// Part of the turn being watched or just watched.
     var recent = false
     let store: ChatStore
     @State private var open: Bool?
+    @State private var showAll = false
     @AppStorage(Prefs.toolDetails) private var alwaysOpen = false
     @Environment(\.accessibilityReduceMotion) private var still
+
+    private var foldable: Bool { !live && !recent && !alwaysOpen }
+
+    var body: some View {
+        let lines = WorkLine.lines(items)
+        let isOpen = open ?? !foldable
+        // Every line shows. Only a very long run keeps its beginning a tap away, so the list stays quick.
+        let hidden = showAll ? 0 : max(0, lines.count - 80)
+        VStack(alignment: .leading, spacing: 0) {
+            if foldable || open != nil {
+                Button {
+                    withAnimation(still ? nil : .snappy(duration: 0.25)) { open = !isOpen }
+                    Haptics.tap()
+                } label: {
+                    summary(isOpen)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isOpen ? "Hides the steps" : "Shows the steps")
+            }
+            if isOpen {
+                if hidden > 0 {
+                    Button(hidden == 1 ? "Show 1 earlier step" : "Show \(hidden) earlier steps") {
+                        withAnimation { showAll = true }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .frame(minHeight: 44)
+                }
+                ForEach(lines.suffix(lines.count - hidden)) { line in
+                    switch line {
+                    case .thought(_, let text, let streaming): ThoughtLine(text: text, streaming: streaming && live)
+                    case .step(_, let run, let started): StepLine(run: run, started: started)
+                    case .commands(_, let runs, let started): CommandsLine(runs: runs, started: started)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(still ? nil : .snappy(duration: 0.25), value: items.count)
+    }
 
     private var runs: [ToolRun] {
         items.compactMap {
@@ -40,115 +81,75 @@ struct WorkRow: View {
         }
     }
 
-    var body: some View {
-        let isOpen = open ?? (live || recent || alwaysOpen)
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(still ? nil : .snappy(duration: 0.28)) { open = !isOpen }
-                Haptics.tap()
-            } label: {
-                summary(isOpen)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(isOpen ? "Hides the steps" : "Shows the steps")
-            if isOpen {
-                WorkTimeline(items: shown, hidden: hidden, live: live, store: store) {
-                    withAnimation { showAll = true }
-                }
-                .padding(.top, 4)
-                .transition(still ? .opacity : .opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20))
-        .overlay {
-            if live { RoundedRectangle(cornerRadius: 20).strokeBorder(.tint.opacity(0.35), lineWidth: 1) }
-        }
-        .animation(still ? nil : .snappy(duration: 0.3), value: items.count)
-    }
-
-    @State private var showAll = false
-    /// Every step shows. Only a very long run keeps its beginning a tap away, so the list stays quick.
-    private var hidden: Int { showAll ? 0 : max(0, items.count - 80) }
-    private var shown: [ChatItem] { Array(items.suffix(items.count - hidden)) }
-
+    /// The single line an older turn folds to: how much was done, and how it went.
     private func summary(_ isOpen: Bool) -> some View {
-        let runs = runs
-        let failed = runs.filter { $0.state == .failed }.count
-        return HStack(spacing: 10) {
-            GlyphStack(kinds: kinds(runs), thinking: runs.isEmpty)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title(runs, open: isOpen))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                if let d = detail(runs, failed) {
-                    Text(d).font(.caption).foregroundStyle(failed > 0 ? .orange : .secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.down")
-                .font(.caption.weight(.semibold))
+        let r = runs
+        var parts: [String] = []
+        if !r.isEmpty { parts.append(r.count == 1 ? "1 step" : "\(r.count) steps") }
+        let thoughts = items.count - r.count
+        if thoughts > 0 { parts.append(thoughts == 1 ? "1 thought" : "\(thoughts) thoughts") }
+        let seconds = r.compactMap(\.seconds).reduce(0, +)
+        if seconds >= 1 { parts.append(Elapsed.text(seconds)) }
+        let files = Set(r.filter { $0.kind == .edit && $0.state == .done }.map(\.detail)).count
+        if files > 0 { parts.append(files == 1 ? "1 file changed" : "\(files) files changed") }
+        let failed = r.filter { $0.state == .failed }.count
+        if failed > 0 { parts.append(failed == 1 ? "1 didn’t work" : "\(failed) didn’t work") }
+        return WorkLineLabel(symbol: "list.bullet", text: parts.joined(separator: " · ")) {
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
-                .rotationEffect(.degrees(isOpen ? 0 : -90))
+                .rotationEffect(.degrees(isOpen ? 90 : 0))
                 .accessibilityHidden(true)
         }
-        .frame(minHeight: 44)
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-
-    private func kinds(_ r: [ToolRun]) -> [WorkKind] {
-        var seen: [WorkKind] = []
-        for x in r where !seen.contains(x.kind) { seen.append(x.kind) }
-        return Array(seen.suffix(4))
-    }
-
-    /// Folded, the line says what happened. Open, the steps under it say that, so it only counts them.
-    private func title(_ r: [ToolRun], open: Bool) -> String {
-        if open {
-            if live { return r.isEmpty ? "Thinking" : "Working" }
-            if !r.isEmpty { return r.count == 1 ? "1 step" : "\(r.count) steps" }
-        }
-        if live { return r.last { $0.state == .running }?.headline ?? "Thinking" }
-        if r.isEmpty { return "Thought about it" }
-        if r.count == 1 { return r[0].headline }
-        let k = kinds(r)
-        if k.count == 1 { return k[0].past + (r.count > 1 ? " \(r.count) times" : "") }
-        return "\(r.count) steps"
-    }
-
-    private func detail(_ r: [ToolRun], _ failed: Int) -> String? {
-        var d: [String] = []
-        let seconds = r.compactMap(\.seconds).reduce(0, +)
-        if r.count > 1, live { d.append("Step \(r.count)") }
-        if !live, seconds >= 1 { d.append(Elapsed.text(seconds)) }
-        let thoughts = items.count - r.count
-        if !live, thoughts > 0, !r.isEmpty { d.append(thoughts == 1 ? "1 thought" : "\(thoughts) thoughts") }
-        let files = Set(r.filter { $0.kind == .edit && $0.state == .done }.map(\.detail)).count
-        if files > 0 { d.append(files == 1 ? "1 file changed" : "\(files) files changed") }
-        if failed > 0 { d.append(failed == 1 ? "1 didn’t work" : "\(failed) didn’t work") }
-        return d.isEmpty ? nil : d.joined(separator: " · ")
     }
 }
 
-/// Overlapping badges, newest in front.
-private struct GlyphStack: View {
-    let kinds: [WorkKind]
-    let thinking: Bool
+/// The shape every line shares: a small sign, what happened in a few words, and anything that belongs at the end.
+struct WorkLineLabel<Trailing: View>: View {
+    let symbol: String
+    let text: String
+    var state: ToolRun.State = .done
+    var mono = false
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        HStack(spacing: -9) {
-            if thinking {
-                WorkGlyph(kind: .memory)
-            } else {
-                ForEach(kinds, id: \.self) { k in
-                    WorkGlyph(kind: k).background(Color(.secondarySystemBackground), in: .circle)
-                }
-            }
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: state == .failed ? "exclamationmark.triangle.fill" : symbol)
+                .font(.footnote)
+                .foregroundStyle(state == .failed ? AnyShapeStyle(.red) : state == .running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .symbolEffect(.pulse, options: .repeating, isActive: state == .running && !still)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(mono ? .footnote.monospaced() : .subheadline)
+                .foregroundStyle(state == .running ? .primary : .secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 8)
+            trailing
         }
-        .accessibilityHidden(true)
+        .frame(minHeight: 34)
+        .contentShape(.rect)
+    }
+}
+
+/// How long a line took, or a clock while it is still going.
+private struct LineTime: View {
+    let seconds: Double?
+    let started: Date?
+    let running: Bool
+
+    var body: some View {
+        if running, let started {
+            Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                .font(.caption).monospacedDigit().foregroundStyle(.tint).fixedSize()
+        } else if !running, let seconds {
+            Text(Timing.short(seconds))
+                .font(.caption).monospacedDigit().foregroundStyle(.tertiary).fixedSize()
+                .accessibilityLabel(Elapsed.spoken(seconds))
+        }
     }
 }
 
@@ -165,117 +166,119 @@ enum Elapsed {
     }
 }
 
-private struct WorkTimeline: View {
-    let items: [ChatItem]
-    let hidden: Int
-    let live: Bool
-    let store: ChatStore
-    let showAll: () -> Void
+/// One thing Hermes did. Tapping it shows the whole of it.
+private struct StepLine: View {
+    let run: ToolRun
+    let started: Date?
+    var command = false
+    @State private var showing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if hidden > 0 {
-                Button(action: showAll) {
-                    Text(hidden == 1 ? "Show 1 earlier step" : "Show \(hidden) earlier steps")
-                        .font(.footnote.weight(.medium))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                showing = true
+            } label: {
+                WorkLineLabel(
+                    symbol: run.kind.symbol, text: command ? run.detail : run.headline, state: run.state, mono: command
+                ) {
+                    let c = run.changed
+                    if c.added + c.removed > 0 {
+                        HStack(spacing: 6) {
+                            if c.added > 0 { Text("+\(c.added)").foregroundStyle(.green) }
+                            if c.removed > 0 { Text("−\(c.removed)").foregroundStyle(.red) }
+                        }
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .accessibilityLabel("\(c.added) lines added, \(c.removed) removed")
+                    }
+                    LineTime(seconds: run.seconds, started: started, running: run.state == .running)
                 }
             }
-            ForEach(items) { i in
-                switch i.content {
-                case .tool(let r): StepRow(run: r, last: i.id == items.last?.id)
-                case .thought(let t, let streaming): ThoughtRow(text: t, streaming: streaming && live)
-                default: EmptyView()
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Shows what happened")
+            .sheet(isPresented: $showing) { StepDetail(run: run) }
+            if run.state == .running {
+                if let p = run.progress { ProgressView(value: p).padding(.leading, 30) }
+                if !run.note.isEmpty {
+                    Text(run.note).font(.caption).foregroundStyle(.secondary).lineLimit(2).padding(.leading, 30)
+                }
+            }
+            if let r = run.risk {
+                Label("Looks unsafe: \(r)", systemImage: "exclamationmark.shield.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.leading, 30)
+            }
+            if let p = run.imagePath { RemoteImage(path: p).padding(.leading, 30).padding(.vertical, 6) }
+        }
+    }
+}
+
+/// Commands run one after another, as one line. Tapping it lists each of them.
+private struct CommandsLine: View {
+    let runs: [ToolRun]
+    let started: Date?
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let state = WorkLine.state(runs)
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(still ? nil : .snappy(duration: 0.22)) { open.toggle() }
+            } label: {
+                WorkLineLabel(symbol: "terminal", text: WorkLine.title(runs), state: state) {
+                    LineTime(seconds: WorkLine.seconds(runs), started: started, running: state == .running)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(open ? "Hides the commands" : "Shows each command")
+            if open {
+                ForEach(Array(runs.enumerated()), id: \.offset) { _, r in
+                    StepLine(run: r, started: started, command: true).padding(.leading, 30)
                 }
             }
         }
     }
 }
 
-private struct StepRow: View {
-    let run: ToolRun
-    let last: Bool
-    @State private var showing = false
-    @Environment(AppModel.self) private var app
+/// What Hermes is doing this moment, at the end of the list, with a clock that keeps running.
+struct LiveLine: View {
+    let status: LiveStatus
+    let details: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Button {
-            showing = true
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(spacing: 0) {
-                    WorkGlyph(kind: run.kind, live: run.state == .running, failed: run.state == .failed)
-                    if !last { Rectangle().fill(.quaternary).frame(width: 2).frame(maxHeight: .infinity) }
+        Button(action: details) {
+            HStack(spacing: 10) {
+                Image(systemName: "ellipsis")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.tint)
+                    .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !still)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(status.text)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 8)
+                if let s = status.startedAt {
+                    Text(timerInterval: s...Date.distantFuture, countsDown: false)
+                        .font(.caption).monospacedDigit().foregroundStyle(.tint).fixedSize()
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(run.headline)
-                            .font(run.kind == .terminal ? .footnote.monospaced() : .footnote)
-                            .fontWeight(.medium)
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
-                        if let s = run.seconds, run.state != .running {
-                            Text(Timing.short(s)).font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
-                                .accessibilityLabel(Elapsed.spoken(s))
-                        }
-                    }
-                    extras
-                }
-                .padding(.top, 5)
-                .padding(.bottom, last ? 4 : 14)
             }
+            .frame(minHeight: 34)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Shows what happened")
-        .sheet(isPresented: $showing) { StepDetail(run: run) }
-        if let p = run.imagePath { RemoteImage(path: p).padding(.leading, 40).padding(.bottom, 10) }
-    }
-
-    @ViewBuilder private var extras: some View {
-        if let p = run.progress, run.state == .running {
-            ProgressView(value: p).tint(Color(board: run.kind.tint))
-        }
-        if !run.note.isEmpty, run.state == .running {
-            Text(run.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-        }
-        if let r = run.risk {
-            Label("Looks unsafe: \(r)", systemImage: "exclamationmark.shield.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
-        }
-        let c = run.changed
-        if c.added + c.removed > 0 {
-            HStack(spacing: 8) {
-                if c.added > 0 { Text("+\(c.added)").foregroundStyle(.green) }
-                if c.removed > 0 { Text("−\(c.removed)").foregroundStyle(.red) }
-            }
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .accessibilityLabel("\(c.added) lines added, \(c.removed) removed")
-        } else if run.kind == .terminal || run.kind == .code, run.state != .running, let l = preview {
-            Text(l)
-                .font(.caption.monospaced())
-                .foregroundStyle(run.state == .failed ? .red : .secondary)
-                .lineLimit(2)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
-        } else if run.state == .failed {
-            Text("This step didn’t work. Hermes may try another way.").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    /// The last thing the command printed.
-    private var preview: String? {
-        var text = run.output
-        if text.hasPrefix("{"), let v = try? JSONValue.parse(text) {
-            let error = v["error"].string ?? ""
-            text = error.isEmpty ? v["output"].string ?? v["stdout"].string ?? "" : error
-        }
-        return text.split(whereSeparator: \.isNewline).last.map { String($0.prefix(160)) }
+        .accessibilityHint("Shows everything Hermes is doing")
     }
 }
 
@@ -375,25 +378,45 @@ struct DiffBlock: View {
     }
 }
 
-private struct ThoughtRow: View {
+/// Something the model thought. One line until it's tapped.
+private struct ThoughtLine: View {
     let text: String
     let streaming: Bool
     @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Button {
-            withAnimation(.snappy(duration: 0.22)) { open.toggle() }
+            withAnimation(still ? nil : .snappy(duration: 0.22)) { open.toggle() }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                WorkGlyph(kind: .memory, live: streaming)
-                Text("\(Text("Thought").fontWeight(.semibold).foregroundStyle(.primary))  \(Text(verbatim: open ? text : line).italic())")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(open ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 5)
-                    .padding(.bottom, 12)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(streaming ? "Thinking" : "Thought")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(streaming ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    if !open {
+                        Text(verbatim: line)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(streaming ? .head : .tail)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 34)
+                if open {
+                    Text(verbatim: text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 8)
+                }
             }
             .contentShape(.rect)
         }
@@ -404,8 +427,8 @@ private struct ThoughtRow: View {
 
     /// While it streams, what is being thought now; afterwards, where it began.
     private var line: String {
-        if streaming { return String(text.suffix(140)).trimmingCharacters(in: .whitespacesAndNewlines) }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return streaming ? String(flat.suffix(160)) : String(flat.prefix(240))
     }
 }
 
@@ -488,66 +511,3 @@ private struct PictureView: View {
 }
 
 /// Pinned above the message box while Hermes works: what it's doing, for how long, and a way to stop it.
-struct NowBar: View {
-    let store: ChatStore
-    let details: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        if store.transcript.isRunning, let l = store.transcript.live {
-            HStack(spacing: 10) {
-                Button(action: details) {
-                    HStack(spacing: 10) {
-                        WorkGlyph(kind: l.kind ?? .memory, live: true)
-                            .id(l.kind)
-                            .transition(still ? .opacity : .scale.combined(with: .opacity))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(l.text)
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .contentTransition(.opacity)
-                            HStack(spacing: 6) {
-                                if let s = l.startedAt {
-                                    Text(timerInterval: s...Date.distantFuture, countsDown: false)
-                                        .monospacedDigit()
-                                        .fixedSize()
-                                }
-                                if !size.isAccessibilitySize {
-                                    if l.steps > 0 { Text("Step \(l.steps)") }
-                                    if l.planTotal > 0 { Text("\(l.planDone) of \(l.planTotal) done") }
-                                    if l.helpers > 0 {
-                                        Label("\(l.helpers)", systemImage: "person.2.fill").labelIconToTitleSpacing(3)
-                                    }
-                                }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Shows everything Hermes is doing")
-                Button("Stop", systemImage: "stop.fill") {
-                    Haptics.tap()
-                    Task { await store.stop() }
-                }
-                .font(.subheadline)
-                .buttonStyle(IconTap(style: AnyShapeStyle(.red)))
-                .background(.red.opacity(0.14), in: .circle)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 8)
-            .padding(.vertical, 7)
-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
-            .padding(.horizontal, 10)
-            .readable()
-            .animation(still ? nil : .snappy(duration: 0.25), value: l.text)
-            .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}
