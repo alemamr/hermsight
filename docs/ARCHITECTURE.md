@@ -74,4 +74,5 @@ Ephemeral network sessions with no cache or cookies. Caches excluded from backup
 - **In the Simulator**: whole journeys, hundreds of random taps, Apple's accessibility audit.
 - **By hand in the Simulator**: every screen, light and dark, largest text, offline, app killed.
 - **On each system**: a real Hermes on macOS, Windows, Linux and Docker, set up from nothing, sending every kind of alert (`bridge/tests/live.py`, `live_setup.py`).
-- **Not yet**: real iPhone, real Apple push, camera, Face ID, WSL.
+- **On a real iPhone**: a locked alert sent through the relay and Apple's push service, unlocked and shown on the Lock Screen.
+- **Not yet**: answering an approval from the Lock Screen of a real iPhone, camera, Face ID, WSL.
