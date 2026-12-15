@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
-P = pathlib.Path(__file__).parents[1] / "handheld-push"
+P = pathlib.Path(__file__).parents[1] / "hermsight-push"
 pkg = types.ModuleType("tpp")
 pkg.__path__ = [str(P)]
 sys.modules["tpp"] = pkg

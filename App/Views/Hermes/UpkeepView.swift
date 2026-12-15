@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// Keeping Hermes itself in order: new versions, restarting, checking that everything works.

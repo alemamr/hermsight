@@ -1,10 +1,10 @@
 # Privacy policy
 
-Handheld is made by Alemam Alrefaei. In effect since 2026-12-04.
+Hermsight is made by Alemam Alrefaei. In effect since 2026-12-04.
 
-**Handheld collects no data.** There is no account, no analytics, no advertising and no tracking, and the app contains no other company's code.
+**Hermsight collects no data.** There is no account, no analytics, no advertising and no tracking, and the app contains no other company's code.
 
-In short: what you do in Handheld stays between your iPhone and your own computer. We can't see it, and neither can Apple.
+In short: what you do in Hermsight stays between your iPhone and your own computer. We can't see it, and neither can Apple.
 
 ## Your conversations and files
 
@@ -12,7 +12,7 @@ What you write, what Hermes answers, and everything it makes for you travel only
 
 ## Your AI provider
 
-Hermes, on your computer, sends what it needs to the AI provider you chose in Hermes, under that provider's terms. Handheld asks for your agreement before the first connection. If you run a model on your own computer, nothing is sent.
+Hermes, on your computer, sends what it needs to the AI provider you chose in Hermes, under that provider's terms. Hermsight asks for your agreement before the first connection. If you run a model on your own computer, nothing is sent.
 
 ## Alerts
 
@@ -42,6 +42,6 @@ The app sends no reports by itself. A report is text you read in full and send y
 
 ## Children and changes
 
-Handheld is not directed at children under 13. Changes to this policy will be shown in the app before they apply.
+Hermsight is not directed at children under 13. Changes to this policy will be shown in the app before they apply.
 
 Questions: [handheldhermes@gmail.com](mailto:handheldhermes@gmail.com)

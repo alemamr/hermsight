@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 
 nonisolated struct Attachment: Identifiable, Hashable, Codable, Sendable {
@@ -416,7 +416,7 @@ enum ChatRow: Identifiable, Hashable {
         if let sid = sessionID { return sid }
         guard let socket = app.socket, app.connection == .online else { throw HermesError.closed }
         let snap = try await socket.call(
-            "session.create", ["source": "gui", "request_id": .string("handheld-" + id)])
+            "session.create", ["source": "gui", "request_id": .string("hermsight-" + id)])
         if sessionID == nil { await apply(snapshot: snap) }
         app.chats.refreshSoon()
         guard let sid = sessionID else { throw HermesError.closed }

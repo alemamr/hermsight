@@ -7,7 +7,7 @@ body:
     attributes: { label: What happened, and what you expected, description: The exact steps help most. }
     validations: { required: true }
   - type: input
-    attributes: { label: Versions, description: "Handheld (at the bottom of Settings), iOS, Hermes (hermes --version), and the computer's system" }
+    attributes: { label: Versions, description: "Hermsight (at the bottom of Settings), iOS, Hermes (hermes --version), and the computer's system" }
     validations: { required: true }
   - type: textarea
-    attributes: { label: "What `hermes handheld check` says", description: Remove your address first. }
+    attributes: { label: "What `hermes hermsight check` says", description: Remove your address first. }

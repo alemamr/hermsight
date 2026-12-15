@@ -5,7 +5,7 @@ import XCTest
     private func launch(demo: Bool, _ environment: [String: String] = [:]) -> XCUIApplication {
         let a = XCUIApplication()
         a.launchArguments = ["-installed", "YES", "-demo", demo ? "YES" : "NO"] + (demo ? [] : ["-agreed", "NO"])
-        a.launchEnvironment = environment.merging(["HANDHELD_CLEAN": "1"]) { $1 }
+        a.launchEnvironment = environment.merging(["HERMSIGHT_CLEAN": "1"]) { $1 }
         a.launch()
         return a
     }
@@ -156,11 +156,11 @@ import XCTest
         XCTAssertTrue(a.wait(for: .runningForeground, timeout: 10))
     }
 
-    /// Only with a throwaway Hermes: TEST_RUNNER_HANDHELD_AUTOLOGIN="address|name|password".
+    /// Only with a throwaway Hermes: TEST_RUNNER_HERMSIGHT_AUTOLOGIN="address|name|password".
     private func launchConnected() throws -> XCUIApplication {
-        let login = ProcessInfo.processInfo.environment["HANDHELD_AUTOLOGIN"]
+        let login = ProcessInfo.processInfo.environment["HERMSIGHT_AUTOLOGIN"]
         try XCTSkipIf(login == nil)
-        let a = launch(demo: false, ["HANDHELD_AUTOLOGIN": login ?? ""])
+        let a = launch(demo: false, ["HERMSIGHT_AUTOLOGIN": login ?? ""])
         XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 30))
         // The short steps after the first connection.
         let ways = ["Keep them quiet", "Not now", "Continue", "Look around on my own"]

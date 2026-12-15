@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes Handheld.xcodeproj.
+"""Writes Hermsight.xcodeproj.
 
 Folders are synchronized groups, so new source files need no project edit. Run this after changing a target, a build
 setting or a scheme below.
@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECT = ROOT / "Handheld.xcodeproj"
+PROJECT = ROOT / "Hermsight.xcodeproj"
 ALL = 2147483647  # every build action
 APP_ID = "app.handheldforhermes.ios"  # tools/set-id.sh changes this
 objects = {}
@@ -85,13 +85,13 @@ def info(**keys):
 
 APP = {
     "PRODUCT_BUNDLE_IDENTIFIER": APP_ID,
-    "PRODUCT_NAME": "Handheld",
+    "PRODUCT_NAME": "Hermsight",
     "INFOPLIST_FILE": "Config/App-Info.plist",
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
     "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
     **info(
-        CFBundleDisplayName="Handheld",
+        CFBundleDisplayName="Hermsight",
         LSApplicationCategoryType="public.app-category.productivity",
         UIApplicationSceneManifest_Generation="YES",
         UIApplicationSupportsIndirectInputEvents="YES",
@@ -102,7 +102,7 @@ APP = {
         NSMicrophoneUsageDescription="The microphone is used when you dictate a message. What you say becomes text on your iPhone, or on your own computer if you choose that.",
         NSSpeechRecognitionUsageDescription="Your dictation is turned into text for your message.",
         NSCameraUsageDescription="Scan the code on your computer, or take a photo to send to Hermes.",
-        NSLocalNetworkUsageDescription="Handheld connects to Hermes on your own computer.",
+        NSLocalNetworkUsageDescription="Hermsight connects to Hermes on your own computer.",
     ),
 }
 
@@ -110,7 +110,7 @@ APP = {
 def extension(name, **more):
     return {
         "PRODUCT_BUNDLE_IDENTIFIER": f"{APP_ID}.{name.lower()}",
-        "PRODUCT_NAME": f"Handheld{name}",
+        "PRODUCT_NAME": f"Hermsight{name}",
         "INFOPLIST_FILE": f"Config/{name}-Info.plist",
         "SKIP_INSTALL": "YES",
         "CODE_SIGN_ENTITLEMENTS": "Config/Widgets.entitlements",
@@ -118,7 +118,7 @@ def extension(name, **more):
             "$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",
         ],
         "APPLICATION_EXTENSION_API_ONLY": "YES",
-        **info(CFBundleDisplayName="Handheld"),
+        **info(CFBundleDisplayName="Hermsight"),
         **more,
     }
 
@@ -126,8 +126,8 @@ def extension(name, **more):
 NONISOLATED = {"SWIFT_DEFAULT_ACTOR_ISOLATION": "nonisolated"}
 UI_TESTS = {
     "PRODUCT_BUNDLE_IDENTIFIER": APP_ID + ".uitests",
-    "PRODUCT_NAME": "HandheldUITests",
-    "TEST_TARGET_NAME": "Handheld",
+    "PRODUCT_NAME": "HermsightUITests",
+    "TEST_TARGET_NAME": "Hermsight",
     **NONISOLATED,
 }
 
@@ -148,18 +148,18 @@ def configurations(key, settings):
         defaultConfigurationName="Release")
 
 
-# Targets: key, name, product kind, product file, its type, folders, settings, whether it uses HandheldKit
+# Targets: key, name, product kind, product file, its type, folders, settings, whether it uses HermsightKit
 
 KIND = "com.apple.product-type."
 TARGETS = [
-    ("a", "Handheld", "application", "Handheld.app", "wrapper.application", ["App", "Shared"], APP, True),
-    ("w", "HandheldWidgets", "app-extension", "HandheldWidgets.appex", "wrapper.app-extension",
+    ("a", "Hermsight", "application", "Hermsight.app", "wrapper.application", ["App", "Shared"], APP, True),
+    ("w", "HermsightWidgets", "app-extension", "HermsightWidgets.appex", "wrapper.app-extension",
      ["Widgets", "Shared"], extension("Widgets"), False),
-    ("s", "HandheldShare", "app-extension", "HandheldShare.appex", "wrapper.app-extension",
+    ("s", "HermsightShare", "app-extension", "HermsightShare.appex", "wrapper.app-extension",
      ["Share", "Shared"], extension("Share"), True),
-    ("n", "HandheldNotify", "app-extension", "HandheldNotify.appex", "wrapper.app-extension",
+    ("n", "HermsightNotify", "app-extension", "HermsightNotify.appex", "wrapper.app-extension",
      ["Notify", "Shared"], extension("Notify", **NONISOLATED), True),
-    ("u", "HandheldUITests", "bundle.ui-testing", "HandheldUITests.xctest", "wrapper.cfbundle",
+    ("u", "HermsightUITests", "bundle.ui-testing", "HermsightUITests.xctest", "wrapper.cfbundle",
      ["UITests"], UI_TESTS, False),
 ]
 DEPENDENCIES = {"a": ["w", "s", "n"], "u": ["a"]}
@@ -180,8 +180,8 @@ def write_project():
         for f in CONFIG_FILES
     ]
     add("gConfig", "PBXGroup", children=config, path="Config", sourceTree="<group>")
-    add("kitref", "PBXFileReference", lastKnownFileType="wrapper", path="HandheldKit", sourceTree="<group>")
-    add("pkg", "XCLocalSwiftPackageReference", relativePath="HandheldKit")
+    add("kitref", "PBXFileReference", lastKnownFileType="wrapper", path="HermsightKit", sourceTree="<group>")
+    add("pkg", "XCLocalSwiftPackageReference", relativePath="HermsightKit")
 
     embedded = []
     for key, name, kind, product, file_type, folders, settings, uses_kit in TARGETS:
@@ -191,7 +191,7 @@ def write_project():
         frameworks = []
         kit = []
         if uses_kit:
-            kit = [add(key + "dep", "XCSwiftPackageProductDependency", productName="HandheldKit", package=uid("pkg"))]
+            kit = [add(key + "dep", "XCSwiftPackageProductDependency", productName="HermsightKit", package=uid("pkg"))]
             frameworks = [add(key + "kit", "PBXBuildFile", productRef=kit[0])]
         if kind == "app-extension":
             embedded.append(
@@ -242,17 +242,18 @@ def write_project():
         *(f"\t\t{k} = {plist(v)};" for k, v in objects.items()),
         "\t};", f"\trootObject = {uid('proj')};", "}", "",
     ]
+    PROJECT.mkdir(exist_ok=True)
     (PROJECT / "project.pbxproj").write_text("\n".join(lines))
 
 
 def reference(key, product, name):
     return (
         f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{uid(key + "t")}" '
-        f'BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:Handheld.xcodeproj"/>')
+        f'BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:Hermsight.xcodeproj"/>')
 
 
 def write_scheme(name, run, archive, tests=None):
-    app = reference("a", "Handheld.app", "Handheld")
+    app = reference("a", "Hermsight.app", "Hermsight")
     debugger = (
         'selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" '
         'selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB"')
@@ -287,12 +288,13 @@ def write_scheme(name, run, archive, tests=None):
    <ArchiveAction buildConfiguration="{archive}" revealArchiveInOrganizer="YES"/>
 </Scheme>
 """
+    (PROJECT / "xcshareddata/xcschemes").mkdir(parents=True, exist_ok=True)
     (PROJECT / "xcshareddata/xcschemes" / f"{name}.xcscheme").write_text(text)
 
 
 if __name__ == "__main__":
     write_project()
-    write_scheme("Handheld", "Debug", "Release")
-    write_scheme("Handheld Sideload", "Sideload", "Sideload")
-    write_scheme("Handheld UI", "Debug", "Release", tests="u")
-    write_scheme("Handheld TestFlight", "TestFlight", "TestFlight")
+    write_scheme("Hermsight", "Debug", "Release")
+    write_scheme("Hermsight Sideload", "Sideload", "Sideload")
+    write_scheme("Hermsight UI", "Debug", "Release", tests="u")
+    write_scheme("Hermsight TestFlight", "TestFlight", "TestFlight")

@@ -1,16 +1,16 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 import UIKit
 
 /// What the person runs on their computer. Once the project is published, the app teaches the full command.
 enum SetupGuide {
-    static var published: String? { Links.repo.map { $0 + "/bridge/handheld-push" } }
+    static var published: String? { Links.repo.map { $0 + "/bridge/hermsight-push" } }
     static var command: String { command(windows: false) }
 
     /// The PowerShell that comes with Windows doesn’t know “&&”.
     static func command(windows: Bool) -> String {
-        published.map { "hermes plugins install \($0) --enable \(windows ? ";" : "&&") hermes handheld" }
-            ?? "hermes handheld"
+        published.map { "hermes plugins install \($0) --enable \(windows ? ";" : "&&") hermes hermsight" }
+            ?? "hermes hermsight"
     }
     static let getHermes = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
     static let getHermesOnWindows = "iex (irm https://hermes-agent.nousresearch.com/install.ps1)"

@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// Everything Hermes is doing in this chat, and everything it has left running.

@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
 HERMES = shlex.split(os.environ["HERMES"]) if os.environ.get("HERMES") else [shutil.which("hermes") or "hermes"]
-HOME = pathlib.Path(os.environ.get("LIVE_HOME") or tempfile.mkdtemp(prefix="handheld-live-"))
+HOME = pathlib.Path(os.environ.get("LIVE_HOME") or tempfile.mkdtemp(prefix="hermsight-live-"))
 ENV = {**os.environ, "HERMES_HOME": str(HOME), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 PORT, MODEL, SERVER = 9240, 9981, 9982
 BASE = f"http://lab.localhost:{PORT}"
@@ -233,15 +233,15 @@ def write(path, value):
 
 
 def phone(name, **channel):
-    write(HOME / "handheld/devices" / f"{name}.json", {
+    write(HOME / "hermsight/devices" / f"{name}.json", {
         "name": name, "timezone": "America/New_York", "utc_offset": -300, "preview": True, "min_seconds": 0,
         "alert_key": base64.b64encode(KEY).decode(), **channel})
 
 
 def ask_for_test(device):
     i = str(uuid.uuid4())
-    write(HOME / "handheld/requests" / f"{i}.json", {"type": "test", "device": device})
-    p = HOME / "handheld/requests" / f"{i}.result"
+    write(HOME / "hermsight/requests" / f"{i}.json", {"type": "test", "device": device})
+    p = HOME / "hermsight/requests" / f"{i}.result"
     wait("the test's result", p.exists, 40)
     time.sleep(0.3)
     return json.loads(p.read_text("utf-8"))
@@ -254,7 +254,7 @@ def settled(quiet=8, most=90):
     log, seen, calm, end = HOME / "logs/gateway.log", -1, time.time(), time.time() + most
     while time.time() < end and time.time() - calm < quiet:
         try:
-            n = len(re.findall(r"handheld-push \S+ loaded", log.read_text("utf-8", "replace")))
+            n = len(re.findall(r"hermsight-push \S+ loaded", log.read_text("utf-8", "replace")))
         except OSError:
             n = 0
         if n != seen:
@@ -286,16 +286,16 @@ def stop(p):
     else:
         p.kill()
     p.wait(60)
-    wait("the gateway to end", lambda: not sys.modules["handheld_live.pair"].alive(f"http://127.0.0.1:{PORT}"), 30)
+    wait("the gateway to end", lambda: not sys.modules["hermsight_live.pair"].alive(f"http://127.0.0.1:{PORT}"), 30)
 
 
 def load_pair():
-    pkg = types.ModuleType("handheld_live")
-    pkg.__path__ = [str(HERE / "handheld-push")]
-    sys.modules["handheld_live"] = pkg
+    pkg = types.ModuleType("hermsight_live")
+    pkg.__path__ = [str(HERE / "hermsight-push")]
+    sys.modules["hermsight_live"] = pkg
     import importlib
     os.environ["HERMES_HOME"] = str(HOME)
-    return importlib.import_module("handheld_live.pair")
+    return importlib.import_module("hermsight_live.pair")
 
 
 CONFIG = f"""\
@@ -312,7 +312,7 @@ webapp: {{enabled: true, port: {PORT}, public_url: "{BASE}"}}
 approvals: {{mode: manual}}
 memory: {{memory_enabled: false}}
 updates: {{check: false}}
-plugins: {{enabled: [handheld-push]}}
+plugins: {{enabled: [hermsight-push]}}
 """
 
 if __name__ == "__main__":
@@ -320,7 +320,7 @@ if __name__ == "__main__":
         s.reconfigure(encoding="utf-8", errors="replace")
     HOME.mkdir(parents=True, exist_ok=True)
     (HOME / "config.yaml").write_text(CONFIG, "utf-8")
-    shutil.copytree(HERE / "handheld-push", HOME / "plugins/handheld-push", dirs_exist_ok=True,
+    shutil.copytree(HERE / "hermsight-push", HOME / "plugins/hermsight-push", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     pair = load_pair()
     serve(Model, MODEL)
@@ -337,7 +337,7 @@ if __name__ == "__main__":
         assert e["session"], e
 
     def approval():
-        chat.say("RUN rm -rf handheld-live-nothing")
+        chat.say("RUN rm -rf hermsight-live-nothing")
         e = alert("approval")
         chat.call("approval.respond", session_id=chat.sid, execution_generation=e["generation"],
                   prompt_id=e["prompt"], choice="deny")
@@ -351,14 +351,14 @@ if __name__ == "__main__":
     def board():
         b = {"title": "Trip", "updated_at": 1800000000, "widgets": [
             {"id": "k", "type": "stats", "items": [{"label": "Best price", "value": "$1,199"}]}]}
-        write(HOME / "handheld/app.json", {"rules": [
+        write(HOME / "hermsight/app.json", {"rules": [
             {"id": "r", "board": "trip", "kind": "below", "widget": "k", "item": "Best price", "field": "value",
              "number": 1150, "enabled": True}]})
-        write(HOME / "handheld/boards/trip.json", b)
-        wait("the first look", (HOME / "handheld/watch/trip.json").exists, 40)
+        write(HOME / "hermsight/boards/trip.json", b)
+        wait("the first look", (HOME / "hermsight/watch/trip.json").exists, 40)
         b["widgets"][0]["items"][0]["value"], b["updated_at"] = "$1,149", 1800000100
         time.sleep(1.1)
-        write(HOME / "handheld/boards/trip.json", b)
+        write(HOME / "hermsight/boards/trip.json", b)
         alert("board")
 
     def scheduled():
@@ -393,7 +393,7 @@ if __name__ == "__main__":
         """Certificates are checked with what this system trusts: an answer, even a refusal, proves the connection."""
         phone("tls", relay={"url": "https://www.apple.com", "address": "lab"})
         r = ask_for_test("tls")
-        (HOME / "handheld/devices/tls.json").unlink()
+        (HOME / "hermsight/devices/tls.json").unlink()
         assert "HTTP Error 4" in r.get("error", ""), r
 
     def apple():
@@ -402,16 +402,16 @@ if __name__ == "__main__":
         from cryptography.hazmat.primitives.asymmetric import ec
         pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
             s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption())
-        (HOME / "handheld/lab.p8").write_bytes(pem)
-        write(HOME / "handheld/apns.json", {"key_path": os.environ.get("LIVE_INSIDE", str(HOME)) + "/handheld/lab.p8", "key_id": "A" * 10, "team_id": "B" * 10})
+        (HOME / "hermsight/lab.p8").write_bytes(pem)
+        write(HOME / "hermsight/apns.json", {"key_path": os.environ.get("LIVE_INSIDE", str(HOME)) + "/hermsight/lab.p8", "key_id": "A" * 10, "team_id": "B" * 10})
         phone("apple", apns={"token": "ab" * 32, "environment": "sandbox", "topic": "app.handheldforhermes.ios"})
         r = ask_for_test("apple")
-        (HOME / "handheld/apns.json").unlink()
-        (HOME / "handheld/devices/apple.json").unlink()
+        (HOME / "hermsight/apns.json").unlink()
+        (HOME / "hermsight/devices/apple.json").unlink()
         assert "answered 403" in r.get("error", ""), r
 
     def command():
-        code, out = hermes("handheld", "check")
+        code, out = hermes("hermsight", "check")
         assert "Hermes is running" in out and "Instant alerts are running" in out, out
 
     def test_alert():
@@ -427,7 +427,7 @@ if __name__ == "__main__":
                          ("approval, answered", approval), ("question", question), ("a board changed", board),
                          ("a scheduled task", scheduled), ("the relay was down", retried),
                          ("Hermes crashed before it was sent", survives), ("through ntfy", by_ntfy),
-                         ("certificates", secure), ("straight to Apple", apple), ("hermes handheld check", command)):
+                         ("certificates", secure), ("straight to Apple", apple), ("hermes hermsight check", command)):
             check(name, fn)
     finally:
         stop(g)

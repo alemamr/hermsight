@@ -20,7 +20,7 @@ Each message gets an id, is written to the outbox, and is then delivered, oldest
 
 ## Boards
 
-`~/.hermes/handheld/boards/<id>.json` is written by Hermes; `<id>.edits.json` by the phone. Edits are laid over the board by row id and drop out once Hermes has folded them in. Decoding is per widget: one malformed part never hides the rest. The text comes from an agent that reads the open web, so links are limited to web schemes and action buttons show the exact message before sending it.
+`~/.hermes/hermsight/boards/<id>.json` is written by Hermes; `<id>.edits.json` by the phone. Edits are laid over the board by row id and drop out once Hermes has folded them in. Decoding is per widget: one malformed part never hides the rest. The text comes from an agent that reads the open web, so links are limited to web schemes and action buttons show the exact message before sending it.
 
 `BoardFacts` flattens a board into comparable facts. Alerts, history, goals and loose ends all read it, so they can't disagree.
 
@@ -66,7 +66,7 @@ Ephemeral network sessions with no cache or cookies. Caches excluded from backup
 
 ## Testing
 
-- **Pure logic** (`HandheldKit`): transcript reduction, Markdown, boards, alerts, history, goals, encryption, pairing, diagnosis.
+- **Pure logic** (`HermsightKit`): transcript reduction, Markdown, boards, alerts, history, goals, encryption, pairing, diagnosis.
 - **Shared vectors**: alert rules and locked alerts are produced by one language and checked by the other.
 - **End to end** against a sandboxed real Hermes with a fake model: streaming, interruption, approvals, replay, files, schedules, pairing, sharing, alerts from the computer.
 - **Plugin**: retries, reloads mid-task, setup from 16 starting points, what may reach a log.

@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// What Hermes remembers, in its own words, and a way to correct it.

@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// The answer to one of Hermes's own commands.

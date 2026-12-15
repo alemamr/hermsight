@@ -4,7 +4,7 @@ import Foundation
 actor DiskCache {
     static let shared = DiskCache()
     nonisolated static let root: URL = {
-        let u = URL.applicationSupportDirectory.appending(path: "Handheld")
+        let u = URL.applicationSupportDirectory.appending(path: "Hermsight")
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         // Chats and boards live on the person's own computer; a copy in iCloud backup would be one more place they are.
         var v = u

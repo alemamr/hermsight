@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 
 /// Messages the computer has not accepted yet. Survives the app being killed.

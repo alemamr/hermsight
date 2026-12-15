@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// A list that comes from Hermes: waiting, failing, pulling to refresh and sample mode look the same everywhere.

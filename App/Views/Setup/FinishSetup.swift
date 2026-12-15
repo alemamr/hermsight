@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 import UIKit
 
@@ -28,7 +28,7 @@ private struct AlertsStep: View {
             text: allowed ? "" : "When a task finishes, or Hermes needs your OK."
         ) {
             if push.permission == .denied {
-                Text("Alerts are turned off for Handheld in iOS Settings.").foregroundStyle(.secondary)
+                Text("Alerts are turned off for Hermsight in iOS Settings.").foregroundStyle(.secondary)
             } else if !allowed {
                 Row(
                     icon: "checkmark.circle.fill", tint: .green, title: "Already on, quietly",
@@ -62,12 +62,12 @@ private struct AlertsStep: View {
             } else {
                 Row(
                     icon: "checkmark.circle.fill", tint: .green, title: "Alerts are on",
-                    text: "When Handheld is open or refreshes.")
+                    text: "When Hermsight is open or refreshes.")
                 if viaNtfy {
                     Row(
                         icon: push.ntfyEnabled && push.test == .sent ? "checkmark.circle.fill" : "circle",
                         tint: push.ntfyEnabled && push.test == .sent ? .green : .secondary,
-                        title: "Instant alerts, even when Handheld is closed",
+                        title: "Instant alerts, even when Hermsight is closed",
                         text: "Optional. These come through ntfy, a free app.")
                     if push.ntfyEnabled {
                         VStack(alignment: .leading, spacing: 14) {

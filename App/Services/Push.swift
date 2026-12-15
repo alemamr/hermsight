@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 import UIKit
 import UserNotifications
@@ -100,7 +100,7 @@ import UserNotifications
     private static func newTopic() -> String {
         if let d = Secrets.load(.ntfyTopic), let t = String(data: d, encoding: .utf8) { return t }
         let t =
-            "handheld-" + (0..<24).map { _ in String("abcdefghjkmnpqrstuvwxyz23456789".randomElement()!) }.joined()
+            "hermsight-" + (0..<24).map { _ in String("abcdefghjkmnpqrstuvwxyz23456789".randomElement()!) }.joined()
         Secrets.save(.ntfyTopic, Data(t.utf8))
         return t
     }
@@ -207,7 +207,7 @@ import UserNotifications
     private func registerRemote() {
         #if DEBUG
             // The Simulator can't get a real push token.
-            if let t = ProcessInfo.processInfo.environment["HANDHELD_FAKE_TOKEN"] {
+            if let t = ProcessInfo.processInfo.environment["HERMSIGHT_FAKE_TOKEN"] {
                 deviceToken = t
                 return
             }
@@ -227,7 +227,7 @@ import UserNotifications
     }
 
     func checkBridge() async {
-        guard let api = app.api, let t = try? await api.readText("~/.hermes/handheld/bridge.json"),
+        guard let api = app.api, let t = try? await api.readText("~/.hermes/hermsight/bridge.json"),
             let v = try? JSONValue.parse(t)
         else {
             bridgeVersion = nil
@@ -277,11 +277,11 @@ import UserNotifications
         saving = Task {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, app.server != nil, let api = app.api else { return }
-            try? await api.makeDirectory("~/.hermes/handheld")
-            try? await api.makeDirectory("~/.hermes/handheld/devices")
+            try? await api.makeDirectory("~/.hermes/hermsight")
+            try? await api.makeDirectory("~/.hermes/hermsight/devices")
             guard !Task.isCancelled else { return }
             try? await api.writeText(
-                "~/.hermes/handheld/devices/\(fileID).json",
+                "~/.hermes/hermsight/devices/\(fileID).json",
                 String(decoding: document.data(pretty: true), as: UTF8.self)
             )
         }
@@ -298,23 +298,23 @@ import UserNotifications
             testResult = s
         }
         do {
-            try await api.makeDirectory("~/.hermes/handheld")
-            try await api.makeDirectory("~/.hermes/handheld/devices")
+            try await api.makeDirectory("~/.hermes/hermsight")
+            try await api.makeDirectory("~/.hermes/hermsight/devices")
             try await api.writeText(
-                "~/.hermes/handheld/devices/\(fileID).json",
+                "~/.hermes/hermsight/devices/\(fileID).json",
                 String(decoding: document.data(pretty: true), as: UTF8.self)
             )
-            try await api.makeDirectory("~/.hermes/handheld/requests")
+            try await api.makeDirectory("~/.hermes/hermsight/requests")
             try await api.writeText(
-                "~/.hermes/handheld/requests/\(id).json", "{\"type\":\"test\",\"device\":\"\(fileID)\"}")
+                "~/.hermes/hermsight/requests/\(id).json", "{\"type\":\"test\",\"device\":\"\(fileID)\"}")
             var answer: JSONValue?
             for _ in 0..<20 where answer == nil {
                 try await Task.sleep(for: .seconds(1))
-                if let t = try await api.readText("~/.hermes/handheld/requests/\(id).result") {
+                if let t = try await api.readText("~/.hermes/hermsight/requests/\(id).result") {
                     answer = try? JSONValue.parse(t)
                 }
             }
-            guard let answer else { return fail("Your computer didn’t answer. Run  hermes handheld check  there.") }
+            guard let answer else { return fail("Your computer didn’t answer. Run  hermes hermsight check  there.") }
             guard answer["ok"].bool == true else {
                 return fail("Not delivered: \(answer["error"].string ?? "unknown error")")
             }
@@ -349,7 +349,7 @@ enum AlertRelay {
     private static let deployed: URL? = nil
     static var url: URL? {
         #if DEBUG
-            if let s = ProcessInfo.processInfo.environment["HANDHELD_RELAY"] { return URL(string: s) }
+            if let s = ProcessInfo.processInfo.environment["HERMSIGHT_RELAY"] { return URL(string: s) }
         #endif
         return deployed
     }

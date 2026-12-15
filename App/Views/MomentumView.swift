@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// The small card on Today. One line, no pressure, and it goes away entirely if turned off in Settings.

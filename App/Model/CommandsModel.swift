@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 
 /// Hermes's own commands and skills, and the ones this person uses most.

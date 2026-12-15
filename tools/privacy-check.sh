@@ -4,14 +4,14 @@ cd "$(dirname "$0")/.." || exit 1
 bad=0
 fail() { echo "✗ $1"; [ -z "$2" ] || echo "$2" | head -8 | sed 's/^/    /'; bad=1; }
 none() { r=$(eval "$2" 2>/dev/null); [ -z "$r" ] && echo "✓ $1" || fail "$1" "$r"; }
-APP="App Share Notify Shared Widgets HandheldKit/Sources"
+APP="App Share Notify Shared Widgets HermsightKit/Sources"
 
-none "No third-party packages" "grep -nE '\\.package\\(' HandheldKit/Package.swift"
-none "No analytics, crash-reporting or advertising code" "grep -rniE 'firebase|crashlytics|\\bsentry\\b|mixpanel|amplitude|segment\\.(io|com)|appsflyer|adjust\\.com|datadog|bugsnag|posthog|telemetrydeck|AdServices|AppTrackingTransparency|ASIdentifierManager|SKAdNetwork|MXMetricManager' $APP bridge/handheld-push relay/*.mjs | grep -v 'test.mjs'"
+none "No third-party packages" "grep -nE '\\.package\\(' HermsightKit/Package.swift"
+none "No analytics, crash-reporting or advertising code" "grep -rniE 'firebase|crashlytics|\\bsentry\\b|mixpanel|amplitude|segment\\.(io|com)|appsflyer|adjust\\.com|datadog|bugsnag|posthog|telemetrydeck|AdServices|AppTrackingTransparency|ASIdentifierManager|SKAdNetwork|MXMetricManager' $APP bridge/hermsight-push relay/*.mjs | grep -v 'test.mjs'"
 none "No logging in the app" "grep -rnE '(^|[^A-Za-z.])(print|debugPrint|dump|NSLog|os_log)\\(|Logger\\(|OSLog' $APP --include=*.swift"
 none "No logging in the relay" "grep -nE 'console\\.(log|error|warn|info|debug)' relay/core.mjs relay/worker.mjs"
 grep -qE '^enabled = false' relay/wrangler.toml && echo "✓ Relay request logging is off" || fail "Relay request logging is off"
-none "The plugin never logs text or tracebacks" "grep -nE 'exc_info|_LOG\\.[a-z]+\\([^)]*(body|title|answer|command|user_message)' bridge/handheld-push/*.py"
+none "The plugin never logs text or tracebacks" "grep -nE 'exc_info|_LOG\\.[a-z]+\\([^)]*(body|title|answer|command|user_message)' bridge/hermsight-push/*.py"
 none "Nothing to buy: no store code" "grep -rnE 'StoreKit|AppTransaction|SKPayment' $APP --include=*.swift"
 none "No web views or remote images" "grep -rnE 'WKWebView|SFSafariViewController|AsyncImage' $APP --include=*.swift"
 none "No shared network session, cookies or caches" "grep -rnE 'URLSession\\.shared|URLSessionConfiguration\\.default|HTTPCookieStorage' $APP --include=*.swift"
@@ -26,7 +26,7 @@ p=plistlib.load(open("App/PrivacyInfo.xcprivacy","rb")); sys.exit(bool(p["NSPriv
 P
 none "No personal details in the project" "git ls-files -z | xargs -0 grep -lE '/Users/[a-z]+/|@privaterelay|tail[0-9a-f]{6}\\.ts\\.net' 2>/dev/null | grep -v privacy-check"
 none "No keys or secrets in the project" "git ls-files -z | xargs -0 grep -lE 'BEGIN (EC )?PRIVATE KEY-----[A-Za-z0-9]|AuthKey_[A-Z0-9]{10}\\.p8' 2>/dev/null"
-if [ -n "$1" ]; then # a built Handheld.app: what it really links
-  for b in "$1/Handheld" "$1"/PlugIns/*.appex/Handheld*; do [ -f "$b" ] && none "Only Apple frameworks in $(basename "$b")" "otool -L '$b' | grep compatibility | awk '{print \$1}' | grep -vE '^(/System/Library/|/usr/lib/)'"; done
+if [ -n "$1" ]; then # a built Hermsight.app: what it really links
+  for b in "$1/Hermsight" "$1"/PlugIns/*.appex/Hermsight*; do [ -f "$b" ] && none "Only Apple frameworks in $(basename "$b")" "otool -L '$b' | grep compatibility | awk '{print \$1}' | grep -vE '^(/System/Library/|/usr/lib/)|^@rpath/Hermsight[A-Za-z]*\\.debug\\.dylib\$'"; done
 fi
 [ $bad = 0 ] && echo "Privacy check passed." || { echo "Privacy check FAILED."; exit 1; }

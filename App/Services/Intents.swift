@@ -1,5 +1,5 @@
 import AppIntents
-import HandheldKit
+import HermsightKit
 
 struct AskHermesIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Hermes"
@@ -13,7 +13,7 @@ struct AskHermesIntent: AppIntent {
         let app = AppModel.shared
         await app.launch()
         guard app.phase == .ready else {
-            return .result(dialog: "Open Handheld and connect to your Hermes first.")
+            return .result(dialog: "Open Hermsight and connect to your Hermes first.")
         }
         app.newChat(draft: task, send: true, open: false)
         await QuickAction.waitForOutbox()
@@ -103,7 +103,7 @@ struct BriefIntent: AppIntent {
     }
 }
 
-struct HandheldShortcuts: AppShortcutsProvider {
+struct HermsightShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: AskHermesIntent(), phrases: ["Ask \(.applicationName)", "Start a task in \(.applicationName)"],

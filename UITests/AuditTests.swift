@@ -5,7 +5,7 @@ import XCTest
     private func launch(_ extra: [String: String] = [:]) -> XCUIApplication {
         let a = XCUIApplication()
         a.launchArguments = ["-demo", "YES", "-installed", "YES"]
-        a.launchEnvironment = extra.merging(["HANDHELD_CLEAN": "1"]) { $1 }
+        a.launchEnvironment = extra.merging(["HERMSIGHT_CLEAN": "1"]) { $1 }
         a.launch()
         return a
     }
@@ -92,7 +92,7 @@ import XCTest
         measure(metrics: [XCTApplicationLaunchMetric()], options: o) {
             let a = XCUIApplication()
             a.launchArguments = ["-demo", "YES", "-installed", "YES"]
-            a.launchEnvironment = ["HANDHELD_CLEAN": "1"]
+            a.launchEnvironment = ["HERMSIGHT_CLEAN": "1"]
             a.launch()
         }
     }

@@ -7,12 +7,12 @@ import types
 import unittest
 from unittest import mock
 
-P = pathlib.Path(__file__).parents[1] / "handheld-push"
-pkg = types.ModuleType("handheld_phone_test")
+P = pathlib.Path(__file__).parents[1] / "hermsight-push"
+pkg = types.ModuleType("hermsight_phone_test")
 pkg.__path__ = [str(P)]
-sys.modules["handheld_phone_test"] = pkg
-import handheld_phone_test.delivery as D  # noqa: E402
-import handheld_phone_test.phone as F  # noqa: E402
+sys.modules["hermsight_phone_test"] = pkg
+import hermsight_phone_test.delivery as D  # noqa: E402
+import hermsight_phone_test.phone as F  # noqa: E402
 
 BOARD = {"title": "Jobs", "summary": "ok", "widgets": [
     {"id": "t", "type": "table", "columns": [{"key": "c"}, {"key": "s", "kind": "status"}],
@@ -105,7 +105,13 @@ class Phone(unittest.TestCase):
         self.assertTrue(all(p["icon"] == "bolt.fill" for p in F.merged()["playbooks"]))
 
     def test_earlier_folder_moves_over(self):
-        old = self.home / "talaria"
+        for name in D.EARLIER:
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                self._earlier(self.home / name)
+
+    def _earlier(self, old):
         (old / "boards").mkdir(parents=True)
         (old / "boards" / "old.json").write_text(json.dumps(BOARD), "utf-8")
         (old / "boards" / "jobs.json").write_text("older", "utf-8")

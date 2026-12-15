@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers

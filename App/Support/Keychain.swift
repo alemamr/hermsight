@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Security
 
 nonisolated struct ServerProfile: Codable, Identifiable, Hashable, Sendable {

@@ -21,7 +21,7 @@ async function sealKey(secret) {
   if (!secret || secret.length < 32) throw new Error('RELAY_SECRET must be at least 32 characters')
   const k = await crypto.subtle.importKey('raw', enc.encode(secret), 'HKDF', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('handheld'), info: enc.encode('address-1') },
+    { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('hermsight'), info: enc.encode('address-1') },
     k,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -156,7 +156,7 @@ async function push(req, env, send) {
   const payload = JSON.stringify({
     // Shown only if the phone can't unlock the real alert.
     aps: {
-      alert: { title: 'Hermes', body: 'Open Handheld to see what’s new.' },
+      alert: { title: 'Hermes', body: 'Open Hermsight to see what’s new.' },
       sound: 'default',
       'mutable-content': 1,
       'interruption-level': v.urgent === true ? 'time-sensitive' : 'active',
@@ -200,7 +200,7 @@ export async function handle(req, env, send) {
   try {
     const u = new URL(req.url)
     if (req.method === 'GET' && u.pathname === '/')
-      return json(200, { service: 'handheld-relay', version: 1 })
+      return json(200, { service: 'hermsight-relay', version: 1 })
     if (req.method !== 'POST') return json(404, { error: 'not found' })
     if (u.pathname === '/v1/register') return await register(req, env)
     if (u.pathname === '/v1/push') return await push(req, env, send)

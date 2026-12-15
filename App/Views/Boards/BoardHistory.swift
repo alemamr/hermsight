@@ -1,5 +1,5 @@
 import Charts
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct HistoryView: View {
@@ -61,7 +61,7 @@ struct HistoryView: View {
             }
             Section {
             } footer: {
-                Text("Kept on this iPhone, from each update Handheld sees.")
+                Text("Kept on this iPhone, from each update Hermsight sees.")
             }
         }
         .navigationTitle("History").navigationBarTitleDisplayMode(.inline)

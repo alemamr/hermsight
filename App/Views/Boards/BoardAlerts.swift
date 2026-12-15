@@ -1,5 +1,5 @@
 import Charts
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct AlertsView: View {
@@ -44,7 +44,7 @@ struct AlertsView: View {
                         "Your computer checks every few seconds and sends the alert, even while this iPhone is asleep.")
                 } else {
                     Text(
-                        "Checked whenever Handheld refreshes. With the push add-on on your computer (Settings, Notifications) alerts are instant."
+                        "Checked whenever Hermsight refreshes. With the push add-on on your computer (Settings, Notifications) alerts are instant."
                     )
                 }
             }

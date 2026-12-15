@@ -13,7 +13,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-PLUGIN = pathlib.Path(__file__).parents[1] / "handheld-push"
+PLUGIN = pathlib.Path(__file__).parents[1] / "hermsight-push"
 
 
 def load_without_fcntl(home):
@@ -50,15 +50,15 @@ class Portable(unittest.TestCase):
     def test_records_without_fcntl(self):
         e = self.d.record({"kind": "done", "title": "Fertig ✓ 完了", "body": "😀", "session_id": "s"})
         self.msvcrt.held.clear()
-        log = (pathlib.Path(self.home) / "handheld" / "inbox.jsonl").read_text("utf-8")
+        log = (pathlib.Path(self.home) / "hermsight" / "inbox.jsonl").read_text("utf-8")
         self.assertEqual(json.loads(log)["title"], "Fertig ✓ 完了")
-        self.assertTrue((pathlib.Path(self.home) / "handheld" / "spool" / f"{e['id']}.json").exists())
+        self.assertTrue((pathlib.Path(self.home) / "hermsight" / "spool" / f"{e['id']}.json").exists())
 
     def test_tidies_without_fcntl(self):
         self.d.record({"kind": "done", "title": "a", "body": "", "session_id": "s"})
         self.msvcrt.held.clear()
         self.d.tidy(time.time() + 20 * 86400)
-        self.assertEqual((pathlib.Path(self.home) / "handheld" / "inbox.jsonl").read_text("utf-8"), "")
+        self.assertEqual((pathlib.Path(self.home) / "hermsight" / "inbox.jsonl").read_text("utf-8"), "")
 
     def test_only_one_worker(self):
         with open(pathlib.Path(self.home) / "lock", "w") as a:

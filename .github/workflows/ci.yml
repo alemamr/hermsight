@@ -10,9 +10,9 @@ jobs:
       - name: Nothing can track, log or phone home
         run: tools/privacy-check.sh
       - name: Logic
-        run: swift test --package-path HandheldKit
+        run: swift test --package-path HermsightKit
       - name: Style
-        run: xcrun swift-format lint --strict -r --configuration .swift-format App Notify Share Shared HandheldKit UITests Widgets
+        run: xcrun swift-format lint --strict -r --configuration .swift-format App Notify Share Shared HermsightKit UITests Widgets
   plugin:
     strategy:
       fail-fast: false
@@ -40,8 +40,8 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - run: python3 tools/genproj.py && git diff --exit-code Handheld.xcodeproj
-      - run: xcodebuild -project Handheld.xcodeproj -scheme Handheld -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+      - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
+      - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
       - name: One more of everything opens
         run: |
           # The runner's simulators change with each image, so take the newest iPhone it has.
@@ -50,9 +50,9 @@ jobs:
           # A simulator that is still starting times out before the test begins, so start it first.
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b > /dev/null
-          xcodebuild test -project Handheld.xcodeproj -scheme "Handheld UI" -destination "id=$id" \
+          xcodebuild test -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$id" \
             -retry-tests-on-failure -test-iterations 2 -resultBundlePath build/ui.xcresult \
-            -only-testing:HandheldUITests/FlowTests/testNothingIsHeldBack
+            -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack
       - name: Screens from a failed app check
         if: failure()
         uses: actions/upload-artifact@v7

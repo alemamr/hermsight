@@ -1,6 +1,6 @@
 import ActivityKit
 import Foundation
-import HandheldKit
+import HermsightKit
 
 /// Shows a running task on the Lock Screen and Dynamic Island.
 final class RunActivity {

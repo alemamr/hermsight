@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -71,7 +71,7 @@ final class ShareViewController: UIViewController {
         var seen = Set<String>()
         shared = String(texts.filter { seen.insert($0).inserted }.joined(separator: "\n").prefix(20_000))
         phase =
-            shared.isEmpty && files.isEmpty ? .failed("There was nothing here that Handheld can send.") : .ready
+            shared.isEmpty && files.isEmpty ? .failed("There was nothing here that Hermsight can send.") : .ready
     }
 
     /// Extensions get little memory, so nothing is loaded before its size is known: photos are shrunk from disk and
@@ -116,7 +116,7 @@ final class ShareViewController: UIViewController {
         if s.first?.isEmpty ?? true { s = ["Take a look at this."] }
         let c = Capture(steps: s, files: files, title: picked?.title ?? "")
         guard let box = CaptureBox.folder(c.id) else {
-            phase = .failed("Open Handheld and connect to your Hermes first.")
+            phase = .failed("Open Hermsight and connect to your Hermes first.")
             return
         }
         do {
@@ -218,7 +218,7 @@ private struct ShareView: View {
                 case .saved:
                     ContentUnavailableView(
                         "Saved", systemImage: "tray.and.arrow.down.fill",
-                        description: Text("It sends when you next open Handheld."))
+                        description: Text("It sends when you next open Hermsight."))
                 case .failed(let why):
                     ContentUnavailableView("Not sent", systemImage: "exclamationmark.triangle", description: Text(why))
                 case .ready: form

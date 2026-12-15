@@ -1,5 +1,5 @@
 import Charts
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct GoalsView: View {
@@ -106,7 +106,7 @@ private struct GoalEditor: View {
                     Text(
                         goal.period == .total
                             ? "Compares the number on the board with your target."
-                            : "Counts how much the number grows, starting from the first update Handheld sees in the period."
+                            : "Counts how much the number grows, starting from the first update Hermsight sees in the period."
                     )
                 }
                 if pro.goals.contains(where: { $0.id == goal.id }) {

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-P = pathlib.Path(__file__).parents[1] / "handheld-push"
+P = pathlib.Path(__file__).parents[1] / "hermsight-push"
 def load(n):
     s = importlib.util.spec_from_file_location(n, P / f"{n}.py")
     m = importlib.util.module_from_spec(s)
@@ -81,7 +81,7 @@ class T(unittest.TestCase):
     def test_ntfy_opens_the_board(self):
         sent = []
         D._post = lambda u, d, h: sent.append(json.loads(d)) or 200
-        D.send_ntfy({"ntfy": {"topic": "handheld-abcdefgh1234", "contents": True}}, {"id": "1", "kind": "board", "title": "Jobs", "body": "x", "board_id": "job-search"})
+        D.send_ntfy({"ntfy": {"topic": "hermsight-abcdefgh1234", "contents": True}}, {"id": "1", "kind": "board", "title": "Jobs", "body": "x", "board_id": "job-search"})
         self.assertEqual(sent[0]["click"], "handheldforhermes://board/job-search")
 
 

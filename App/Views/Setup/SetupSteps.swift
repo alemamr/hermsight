@@ -1,5 +1,5 @@
 import AVFoundation
-import HandheldKit
+import HermsightKit
 import SwiftUI
 import UIKit
 
@@ -13,7 +13,7 @@ struct ConsentStep: View {
                 Point(
                     icon: "desktopcomputer", title: "To your computer",
                     text:
-                        "Messages, photos and files go straight to the Hermes on it. Handheld has no servers in between."
+                        "Messages, photos and files go straight to the Hermes on it. Hermsight has no servers in between."
                 )
                 Point(
                     icon: "brain", title: "From there, to your AI model",
@@ -23,7 +23,7 @@ struct ConsentStep: View {
                 Point(
                     icon: "hand.raised", title: "Not to us",
                     text:
-                        "The makers of Handheld receive none of it. You can erase everything on this iPhone in Settings."
+                        "The makers of Hermsight receive none of it. You can erase everything on this iPhone in Settings."
                 )
                 Point(
                     icon: "checkmark.shield", title: "AI makes mistakes",
@@ -92,9 +92,9 @@ struct ComputerStep: View {
                             "Hermes isn’t on that computer, or the Terminal window was open before Hermes was installed. Open a new window and try again."
                     )
                     Help(
-                        says: "“invalid choice: handheld”",
+                        says: "“invalid choice: hermsight”",
                         means: SetupGuide.published == nil
-                            ? "The Handheld add-on isn’t there yet. Double-click “Set up Handheld” in the bridge folder that came with the app."
+                            ? "The Hermsight add-on isn’t there yet. Double-click “Set up Hermsight” in the bridge folder that came with the app."
                             : "Copy the whole line above. It installs the add-on first.")
                     Help(
                         says: "It asks for a password",
@@ -124,7 +124,7 @@ struct InstallStep: View {
     var body: some View {
         StepPage(
             number: nil, title: "Get Hermes first",
-            text: "Hermes is a free AI agent that runs on your own computer. Handheld is the remote for it."
+            text: "Hermes is a free AI agent that runs on your own computer. Hermsight is the remote for it."
         ) {
             Numbered(items: [
                 kind == "win" ? "Open **Start**, type **PowerShell**, and press **Enter**." : "Open **Terminal**.",
@@ -209,7 +209,7 @@ struct ScanStep: View {
                     VStack(spacing: 12) {
                         Image(systemName: "qrcode.viewfinder").font(.system(size: 56)).foregroundStyle(.secondary)
                         if hasCamera && camera == .denied {
-                            Text("Handheld can’t use the camera.").font(.headline)
+                            Text("Hermsight can’t use the camera.").font(.headline)
                             Button("Open Settings") {
                                 if let u = URL(string: UIApplication.openSettingsURLString) {
                                     UIApplication.shared.open(u)
@@ -254,7 +254,7 @@ struct ScanStep: View {
     private func read(_ s: String) {
         guard !found else { return }
         guard let l = PairLink(s) else {
-            problem = "That isn’t a Handheld code. Look for the one on the “Connect your iPhone” page."
+            problem = "That isn’t a Hermsight code. Look for the one on the “Connect your iPhone” page."
             return
         }
         found = true

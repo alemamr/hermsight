@@ -1,10 +1,10 @@
-# Handheld for Hermes Agent
+# Hermsight
 
 **A private, native iPhone app for [Hermes Agent](https://hermes-agent.nousresearch.com), the AI agent that runs on your own computer.**
 
-Give it work, watch every step, approve what it does, and keep its results on live boards, from anywhere. No account, no analytics, no server that can read your data.
+Give it work, watch every step, approve what it does, and keep its results on live boards, from anywhere. No account, no analytics, no server that can read your data. The name is Hermes and sight: you keep your agent in sight, and see every step it takes.
 
-![Handheld](docs/screens.png)
+![Hermsight](docs/screens.png)
 
 ## Why it exists
 
@@ -12,9 +12,9 @@ An agent that works on your computer for an hour is only useful if you find out 
 
 ## What it fixes
 
-Handheld is free, with no purchases and no ads.
+Hermsight is free, with no purchases and no ads.
 
-| Hermes in a phone's browser | With Handheld |
+| Hermes in a phone's browser | With Hermsight |
 |---|---|
 | You walk away and don't know it finished, failed or is waiting for you | An alert for each, and Approve or Deny from the Lock Screen |
 | A browser tab loses its place when you lock the phone or lose signal | The chat catches up from where it was, and what you wrote offline goes out once, in order |
@@ -26,7 +26,7 @@ Handheld is free, with no purchases and no ads.
 
 ## Where Hermes can run
 
-Handheld doesn't care what your computer is. [These tests](.github/workflows/systems.yml) install a real Hermes on each system, run real tasks with a stand-in model, and check that every kind of alert leaves the computer, encrypted, also when the connection fails or Hermes crashes first. The last step, from Apple to a phone, isn't part of them.
+Hermsight doesn't care what your computer is. [These tests](.github/workflows/systems.yml) install a real Hermes on each system, run real tasks with a stand-in model, and check that every kind of alert leaves the computer, encrypted, also when the connection fails or Hermes crashes first. The last step, from Apple to a phone, isn't part of them.
 
 | | |
 |---|---|
@@ -35,19 +35,19 @@ Handheld doesn't care what your computer is. [These tests](.github/workflows/sys
 | **Linux** | Ubuntu (Intel/AMD and ARM), Debian, Fedora, Arch |
 | **Docker** | The official image, Intel/AMD and ARM |
 
-[![Systems](https://github.com/alemamr/handheld-for-hermes/actions/workflows/systems.yml/badge.svg?branch=main)](https://github.com/alemamr/handheld-for-hermes/actions/workflows/systems.yml) WSL, servers without a screen and NAS boxes: see [setting up](docs/SETUP.md#other-places).
+[![Systems](https://github.com/alemamr/hermsight/actions/workflows/systems.yml/badge.svg?branch=main)](https://github.com/alemamr/hermsight/actions/workflows/systems.yml) WSL, servers without a screen and NAS boxes: see [setting up](docs/SETUP.md#other-places).
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
     subgraph phone [iPhone]
-        App[Handheld app]
+        App[Hermsight app]
         NSE[Alert unlocker]
     end
     subgraph computer [Your computer]
         Hermes[Hermes gateway]
-        Plugin[handheld-push plugin]
+        Plugin[hermsight-push plugin]
         Files[(Boards and settings)]
     end
     App <-- "HTTPS + WebSocket over Tailscale" --> Hermes
@@ -64,21 +64,21 @@ The app talks only to your Hermes. Alerts are encrypted by your computer and ope
 
 | Part | How | Where |
 |---|---|---|
-| Connection | Sequence-numbered replay after a drop, a full snapshot when replay is cut short, heartbeat, backoff with jitter | [Socket](HandheldKit/Sources/HandheldKit/Socket.swift), [Transcript](HandheldKit/Sources/HandheldKit/Transcript.swift) |
+| Connection | Sequence-numbered replay after a drop, a full snapshot when replay is cut short, heartbeat, backoff with jitter | [Socket](HermsightKit/Sources/HermsightKit/Socket.swift), [Transcript](HermsightKit/Sources/HermsightKit/Transcript.swift) |
 | Sending | Outbox on disk, ids fixed at creation, one message at a time, de-duplicated by Hermes | [ChatStore](App/Model/ChatStore.swift) |
-| Alerts | Encrypted end to end and padded. The relay is stateless: the address a phone gets is its own push token, encrypted | [relay](relay/core.mjs), [Alerts](HandheldKit/Sources/HandheldKit/Alerts.swift) |
-| Pairing | The QR code holds a one-time PKCE code that lasts two minutes, never a password | [pair.py](bridge/handheld-push/pair.py), [Pairing](HandheldKit/Sources/HandheldKit/Pairing.swift) |
-| Live work | Gateway events become steps, plans, helpers and thoughts in one value type, fuzzed with random events | [Transcript](HandheldKit/Sources/HandheldKit/Transcript.swift), [Work](HandheldKit/Sources/HandheldKit/Work.swift) |
-| Shared data | One writer per file. Edits are laid over a board by row | [phone.py](bridge/handheld-push/phone.py), [Board](HandheldKit/Sources/HandheldKit/Board.swift) |
-| Board rules | Written in Swift and Python, kept the same by one set of test cases | [Watch.swift](HandheldKit/Sources/HandheldKit/Watch.swift), [watch.py](bridge/handheld-push/watch.py), [vectors](bridge/tests/watch_vectors.json) |
+| Alerts | Encrypted end to end and padded. The relay is stateless: the address a phone gets is its own push token, encrypted | [relay](relay/core.mjs), [Alerts](HermsightKit/Sources/HermsightKit/Alerts.swift) |
+| Pairing | The QR code holds a one-time PKCE code that lasts two minutes, never a password | [pair.py](bridge/hermsight-push/pair.py), [Pairing](HermsightKit/Sources/HermsightKit/Pairing.swift) |
+| Live work | Gateway events become steps, plans, helpers and thoughts in one value type, fuzzed with random events | [Transcript](HermsightKit/Sources/HermsightKit/Transcript.swift), [Work](HermsightKit/Sources/HermsightKit/Work.swift) |
+| Shared data | One writer per file. Edits are laid over a board by row | [phone.py](bridge/hermsight-push/phone.py), [Board](HermsightKit/Sources/HermsightKit/Board.swift) |
+| Board rules | Written in Swift and Python, kept the same by one set of test cases | [Watch.swift](HermsightKit/Sources/HermsightKit/Watch.swift), [watch.py](bridge/hermsight-push/watch.py), [vectors](bridge/tests/watch_vectors.json) |
 | Privacy | A check that fails the build if tracking, logging or an unknown address appears | [privacy-check](tools/privacy-check.sh), [PrivacyView](App/Views/Settings/PrivacyView.swift) |
-| Speed | A 1,500-row board went from 1.4 s on the main thread to 37 ms off it. The tests hold it there | [SpeedTests](HandheldKit/Tests/HandheldKitTests/SpeedTests.swift) |
+| Speed | A 1,500-row board went from 1.4 s on the main thread to 37 ms off it. The tests hold it there | [SpeedTests](HermsightKit/Tests/HermsightKitTests/SpeedTests.swift) |
 
 ## What's in here
 
 - **`App/`** SwiftUI, iOS 26+, Swift 6 strict concurrency, no third-party code. Widgets, Live Activity, Siri and Shortcuts, share sheet.
-- **`HandheldKit/`** the logic, as a package with no user interface.
-- **`bridge/`** the Hermes plugin (Python, standard library): durable alerts, board rules, and the `hermes handheld` setup command.
+- **`HermsightKit/`** the logic, as a package with no user interface.
+- **`bridge/`** the Hermes plugin (Python, standard library): durable alerts, board rules, and the `hermes hermsight` setup command.
 - **`relay/`** the alert relay (about 110 lines, no dependencies). Runs on Cloudflare Workers or any Node host.
 
 ## Checks
@@ -91,7 +91,7 @@ tools/uitest.sh            UI flows, random taps and Apple's accessibility audit
 tools/build.sh             the app, with no warnings
 ```
 
-The logic tests also run end to end against a throwaway Hermes gateway when `HANDHELD_LAB` points at one.
+The logic tests also run end to end against a throwaway Hermes gateway when `HERMSIGHT_LAB` points at one.
 
 **Not covered by automation:** camera, Face ID, real push delivery, and widgets on a Lock Screen. See [testing notes](docs/ARCHITECTURE.md#testing).
 
@@ -101,4 +101,4 @@ The logic tests also run end to end against a throwaway Hermes gateway when `HAN
 
 [Mozilla Public License 2.0](LICENSE): use it, read it, change it, and publish your changes to these files if you distribute them. The name and icon are [not included](TRADEMARKS.md).
 
-Made by [Alemam Alrefaei](https://github.com/alemamr). Handheld is independent and not affiliated with Nous Research.
+Made by [Alemam Alrefaei](https://github.com/alemamr). Hermsight is independent and not affiliated with Nous Research.

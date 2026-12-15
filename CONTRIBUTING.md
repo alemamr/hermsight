@@ -4,7 +4,7 @@ Bug reports, fixes and ideas are welcome. For anything large, open an issue firs
 
 ## Get it running
 
-You need a Mac with Xcode 27 or later. Open `Handheld.xcodeproj`, choose the **Handheld** scheme and a simulator, and press Run. Tap **Look around with sample data** to use the whole app without a Hermes. Before building for your own iPhone, give it your own id: `tools/set-id.sh com.yourname.handheld`.
+You need a Mac with Xcode 27 or later. Open `Hermsight.xcodeproj`, choose the **Hermsight** scheme and a simulator, and press Run. Tap **Look around with sample data** to use the whole app without a Hermes. Before building for your own iPhone, give it your own id: `tools/set-id.sh com.yourname.hermsight`.
 
 ## Promises a change has to keep
 
@@ -17,10 +17,10 @@ You need a Mac with Xcode 27 or later. Open `Handheld.xcodeproj`, choose the **H
 ## Before you send it
 
 ```
-xcrun swift-format lint --strict -r --configuration .swift-format App Notify Share Shared HandheldKit UITests Widgets
+xcrun swift-format lint --strict -r --configuration .swift-format App Notify Share Shared HermsightKit UITests Widgets
 tools/privacy-check.sh && tools/test.sh && node --test relay/*.test.mjs && tools/build.sh
 ```
 
-Add a test that fails without your change. The Xcode project is generated: change `tools/genproj.py`, not the project file. Never point `HANDHELD_LAB` at a Hermes you use.
+Add a test that fails without your change. The Xcode project is generated: change `tools/genproj.py`, not the project file. Never point `HERMSIGHT_LAB` at a Hermes you use.
 
 By contributing you agree that your work is licensed under the [Mozilla Public License 2.0](LICENSE), and you confirm that you have the right to license it. Sign your commits off with `git commit -s` ([Developer Certificate of Origin](https://developercertificate.org)).

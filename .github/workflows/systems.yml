@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo loginctl enable-linger "$USER"; export XDG_RUNTIME_DIR="/run/user/$(id -u)"; fi
-          LIVE_HOME="$HOME/handheld-live" python bridge/tests/live_setup.py service
+          LIVE_HOME="$HOME/hermsight-live" python bridge/tests/live_setup.py service
   distributions:
     strategy:
       fail-fast: false

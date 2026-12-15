@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// What's installed in Hermes, what could be, and a way to add one from anywhere.

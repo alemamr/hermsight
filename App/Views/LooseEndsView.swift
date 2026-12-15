@@ -1,5 +1,5 @@
 import AVFoundation
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct LooseEndsSection: View {
@@ -104,7 +104,7 @@ struct LooseEndsList: View {
                 ContentUnavailableView(
                     "Nothing is slipping", systemImage: "checkmark.circle",
                     description: Text(
-                        "Handheld looks for dates coming up, replies that never came, and results you haven’t read."
+                        "Hermsight looks for dates coming up, replies that never came, and results you haven’t read."
                     ))
             }
         }
@@ -187,7 +187,7 @@ struct BriefSettings: View {
                             }), displayedComponents: .hourAndMinute)
                 }
             } footer: {
-                Text("It’s put together on your iPhone from the last time Handheld checked your computer.")
+                Text("It’s put together on your iPhone from the last time Hermsight checked your computer.")
             }
             Section {
                 Toggle("Remind me about dates on boards", isOn: $reminders)

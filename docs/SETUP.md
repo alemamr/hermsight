@@ -1,28 +1,28 @@
-# Setting up and building Handheld
+# Setting up and building Hermsight
 
 A native iPhone app for the Hermes Agent running on your own computer. No accounts and no server in between.
 
-In the App Store it is "Handheld for Hermes Agent", and Handheld under the icon. Hermes Agent belongs to Nous Research, so their name only says what the app works with.
+The name is Hermes and sight: you keep your agent in sight. Hermes Agent belongs to Nous Research, and their name appears only to say what the app works with.
 
 ## Put it on your iPhone with TestFlight (Apple Developer Program, no cable)
 
 1. Join the Apple Developer Program ($99 a year): in the Apple Developer app on the iPhone, Account, Enroll Now.
 2. In Xcode: Settings, Apple Accounts, add the same Apple Account.
-3. Once: `tools/set-id.sh TEAMID` (on developer.apple.com/account, Membership details). It is kept on this Mac, out of git. Building your own version? Add an id of your own: `tools/set-id.sh com.yourname.handheld TEAMID`.
+3. Once: `tools/set-id.sh TEAMID` (on developer.apple.com/account, Membership details). It is kept on this Mac, out of git. Building your own version? Add an id of your own: `tools/set-id.sh com.yourname.hermsight TEAMID`.
 4. On appstoreconnect.apple.com: Apps, +, New App. Platform iOS, the id from step 3, and a name. If the name is taken, pick another.
 5. `tools/testflight.sh`. It builds and uploads; run it again for every update.
 6. In App Store Connect, TestFlight, make an internal group and add yourself. Then install Apple's TestFlight app on the iPhone and accept.
 
 TestFlight builds have Apple push turned on. They stop after 90 days; upload again before then.
 
-To use your own Apple push key: Certificates, Identifiers & Profiles, Keys, +, Apple Push Notifications service. Save the downloaded file in `~/.hermes/handheld/` and write `apns.json` as described under Instant alerts.
+To use your own Apple push key: Certificates, Identifiers & Profiles, Keys, +, Apple Push Notifications service. Save the downloaded file in `~/.hermes/hermsight/` and write `apns.json` as described under Instant alerts.
 
 ## Or with a cable (free)
 
 1. In Xcode: Settings, Apple Accounts, add your Apple Account.
-2. Give the app its own id. Any reverse domain works, for example `tools/set-id.sh com.yourname.handheld`.
+2. Give the app its own id. Any reverse domain works, for example `tools/set-id.sh com.yourname.hermsight`.
 3. Plug in the iPhone, trust the Mac, and turn on Developer Mode (iPhone Settings, Privacy & Security).
-4. Open `Handheld.xcodeproj`, choose the **Handheld Sideload** scheme and your iPhone, pick your team under Signing for the app, widget and share targets, and press Run.
+4. Open `Hermsight.xcodeproj`, choose the **Hermsight Sideload** scheme and your iPhone, pick your team under Signing for the app, widget and share targets, and press Run.
 5. On the iPhone: Settings, General, VPN & Device Management, trust your certificate.
 
 A free Apple Account has limits Apple sets: the app stops opening after 7 days until you press Run again, and Apple push isn't available.
@@ -31,21 +31,21 @@ A free Apple Account has limits Apple sets: the app stops opening after 7 days u
 
 On the computer that runs Hermes, on any system:
 
-    hermes plugins install alemamr/handheld-for-hermes/bridge/handheld-push --enable
-    hermes handheld
+    hermes plugins install alemamr/hermsight/bridge/hermsight-push --enable
+    hermes hermsight
 
 From a copy of this project on a Mac or Linux, `bridge/install.sh` does the first step.
 
 It checks everything first and changes only what's missing: the plugin, Hermes's web connection, a sign-in, Tailscale and a private address. It never replaces an existing Tailscale share, refuses a public one, and asks before restarting a busy Hermes. Then it shows a QR code, in the browser or, without a screen, in the terminal. In the app: Get started, and scan.
 
-The code holds a one-time sign-in from Hermes itself, good for two minutes and one use. It never contains your password. `hermes handheld check` says what works and what doesn't. Without Tailscale, use your own https address: `hermes handheld --address https://…`.
+The code holds a one-time sign-in from Hermes itself, good for two minutes and one use. It never contains your password. `hermes hermsight check` says what works and what doesn't. Without Tailscale, use your own https address: `hermes hermsight --address https://…`.
 
 When something is wrong later, the app's "Fix" names the problem (offline, Tailscale off, different Tailscale account, computer asleep, Hermes stopped…), says what to do, and reconnects by itself.
 
 ### Other places
 
 - **A server, over SSH, or a NAS:** the code appears in the terminal. Links to open appear as text; open them anywhere.
-- **Docker:** Tailscale belongs on the computer around the container. Run the container with `--network host` (or publish port 9120 to 127.0.0.1 and set `webapp.host` to `0.0.0.0`). There, `tailscale serve --bg 9120`. Then, with the address it prints: `docker exec -it hermes hermes handheld --address https://…`.
+- **Docker:** Tailscale belongs on the computer around the container. Run the container with `--network host` (or publish port 9120 to 127.0.0.1 and set `webapp.host` to `0.0.0.0`). There, `tailscale serve --bg 9120`. Then, with the address it prints: `docker exec -it hermes hermes hermsight --address https://…`.
 - **WSL:** works like Linux. If Tailscale is only on Windows, that one is used. Not covered by the tests.
 - **Hermes in a terminal window:** it can't restart itself, so setup asks you to start it again and carries on. `hermes gateway install` makes it start by itself, so alerts also come after a reboot.
 
@@ -54,8 +54,8 @@ When something is wrong later, the app's "Fix" names the problem (offline, Tails
 The setup above installs the plugin. Hermes loads it straight away; no restart.
 
 - **Without a paid Apple Developer account:** the app walks you through ntfy. Alerts pass through ntfy's public server under a random topic. Turn off previews to keep the contents out.
-- **With a paid Apple Developer account:** create an APNs key and save `~/.hermes/handheld/apns.json`:
-  `{"key_path": "~/.hermes/handheld/AuthKey_XXXX.p8", "key_id": "XXXX", "team_id": "YYYY"}`. Use the normal **Handheld** scheme. Approve and Deny then work from the lock screen.
+- **With a paid Apple Developer account:** create an APNs key and save `~/.hermes/hermsight/apns.json`:
+  `{"key_path": "~/.hermes/hermsight/AuthKey_XXXX.p8", "key_id": "XXXX", "team_id": "YYYY"}`. Use the normal **Hermsight** scheme. Approve and Deny then work from the lock screen.
 
 `bridge/uninstall.sh` removes everything and keeps your boards.
 
@@ -73,12 +73,12 @@ The Cloudflare version has not been run against real Apple push yet. If Workers 
 
 ## What is kept on the computer
 
-Alerts, goals, playbooks and progress are kept in `~/.hermes/handheld/app.json` on the computer, so they survive reinstalling.
+Alerts, goals, playbooks and progress are kept in `~/.hermes/hermsight/app.json` on the computer, so they survive reinstalling.
 
 ## Develop
 
 - `tools/genproj.py` writes the Xcode project; new files in `App`, `Widgets` or `Shared` need no project edit.
-- `xcrun swift-format format -i -r App HandheldKit …` formats the code; the rules are in `.swift-format`.
-- `swift test --package-path HandheldKit` runs the logic tests. `HANDHELD_LAB=<url>` also runs them against a throwaway gateway. Never point it at a real one.
+- `xcrun swift-format format -i -r App HermsightKit …` formats the code; the rules are in `.swift-format`.
+- `swift test --package-path HermsightKit` runs the logic tests. `HERMSIGHT_LAB=<url>` also runs them against a throwaway gateway. Never point it at a real one.
 - `tools/test.sh` runs the logic and push plugin tests, `tools/uitest.sh` whole journeys in the Simulator.
-- Board alerts are worked out twice, in `Watch.swift` and `bridge/handheld-push/watch.py`. `bridge/tests/watch_vectors.json` is run by both and keeps them the same.
+- Board alerts are worked out twice, in `Watch.swift` and `bridge/hermsight-push/watch.py`. `bridge/tests/watch_vectors.json` is run by both and keeps them the same.

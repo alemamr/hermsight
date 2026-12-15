@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 import UIKit
 
@@ -166,7 +166,7 @@ struct PairConfirm: View {
                 StepPage(number: nil, title: "Connect to this computer?", text: "") {
                     Label(link.hostName, systemImage: "desktopcomputer").font(.headline)
                     Text(
-                        "Only continue if you just ran  hermes handheld  on your own computer. Everything you send goes to it, and Hermes there passes what it needs to the AI provider you chose in Hermes."
+                        "Only continue if you just ran  hermes hermsight  on your own computer. Everything you send goes to it, and Hermes there passes what it needs to the AI provider you chose in Hermes."
                     )
                     .foregroundStyle(.secondary)
                     if let s = app.server, s.url != link.base {

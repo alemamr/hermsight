@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// Ready-made automations from Hermes: pick one, fill in a blank or two, done.

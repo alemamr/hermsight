@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct WelcomeView: View {
@@ -10,9 +10,9 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 12) {
                     AppMark()
-                    Text("Your Hermes agent,\nin your hand").font(.largeTitle.bold())
+                    Text("Your Hermes agent,\nprivate on your iPhone").font(.largeTitle.bold())
                     Text(
-                        "Handheld connects straight to the Hermes running on your own computer. There’s no account and nothing in between."
+                        "Hermsight connects straight to the Hermes running on your own computer. There’s no account and nothing in between."
                     )
                     .font(.body).foregroundStyle(.secondary)
                 }

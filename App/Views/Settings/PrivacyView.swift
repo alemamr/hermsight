@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// Every claim here is one the person can check: the list of connections is the app's own, and the source is readable.
@@ -19,7 +19,7 @@ struct PrivacyView: View {
                 Fact(
                     icon: "person.crop.circle.badge.xmark", title: "No account with us",
                     text:
-                        "There is nothing to sign up for, and nothing you type or make reaches the people who make Handheld."
+                        "There is nothing to sign up for, and nothing you type or make reaches the people who make Hermsight."
                 )
                 Fact(
                     icon: "doc.text.magnifyingglass", title: "No logs",

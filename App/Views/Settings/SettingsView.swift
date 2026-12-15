@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -144,7 +144,7 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text(
-                        "Handheld is an independent app for Hermes Agent and isn’t affiliated with Nous Research.")
+                        "Hermsight is an independent app for Hermes Agent and isn’t affiliated with Nous Research.")
                 }
             }
             .navigationTitle("Settings")

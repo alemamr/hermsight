@@ -11,7 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
-P = pathlib.Path(__file__).parents[1] / "handheld-push"
+P = pathlib.Path(__file__).parents[1] / "hermsight-push"
 got, crashed = [], []
 threading.excepthook = lambda a: crashed.append(a.exc_value)
 
@@ -65,14 +65,14 @@ def load():
 
 
 def workers():
-    return sum(t.name == "handheld-push" for t in threading.enumerate())
+    return sum(t.name == "hermsight-push" for t in threading.enumerate())
 
 
 class T(unittest.TestCase):
     def test_reload_in_the_middle_of_a_task(self):
         sys.argv = ["hermes", "gateway", "run", "--external-supervisor"]
         m, c = load()
-        (m.delivery.root() / "devices" / "p.json").write_text(json.dumps({"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "handheld-abcdefgh1234", "contents": True}}))
+        (m.delivery.root() / "devices" / "p.json").write_text(json.dumps({"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}}))
         c.hooks["pre_llm_call"](session_id="s", turn_id="t", user_message="Find jobs")
         for _ in range(4):
             c.unload()
@@ -94,26 +94,26 @@ class T(unittest.TestCase):
         self.assertEqual(crashed, [])
 
     def test_short_commands_never_send(self):
-        for argv in (["hermes", "handheld"], ["hermes", "gateway", "status"], ["hermes", "plugins", "list"], ["hermes", "chat"]):
+        for argv in (["hermes", "hermsight"], ["hermes", "gateway", "status"], ["hermes", "plugins", "list"], ["hermes", "chat"]):
             sys.argv = argv
             n = workers()
             _, c = load()
             self.assertEqual(workers(), n, argv)
-            self.assertIn("handheld", c.cli)
+            self.assertIn("hermsight", c.cli)
 
     def test_brings_the_board_skill(self):
         sys.argv = ["hermes", "chat"]
         m, c = load()
-        p, d = c.skills["handheld-boards"]
+        p, d = c.skills["hermsight-boards"]
         self.assertTrue(p.exists())
         self.assertIn("dashboard", d)
-        old = m.delivery.home() / "skills/productivity/handheld-boards"
+        old = m.delivery.home() / "skills/productivity/hermsight-boards"
         old.mkdir(parents=True)
         (old / "SKILL.md").write_text("x")
         self.assertEqual(load()[1].skills, {}, "not listed twice")
         Ctx.register_skill, keep = None, Ctx.register_skill
         (old / "SKILL.md").unlink()
-        self.assertIn("handheld", load()[1].cli, "an older Hermes still works")
+        self.assertIn("hermsight", load()[1].cli, "an older Hermes still works")
         Ctx.register_skill = keep
 
 

@@ -1,5 +1,5 @@
 name: An idea
-description: Something Handheld should do
+description: Something Hermsight should do
 body:
   - type: textarea
     attributes: { label: What are you trying to get done? }

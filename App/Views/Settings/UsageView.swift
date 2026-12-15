@@ -1,5 +1,5 @@
 import Charts
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct UsageView: View {

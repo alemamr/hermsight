@@ -7,7 +7,7 @@ import subprocess
 import threading
 import unittest
 
-spec = importlib.util.spec_from_file_location("h2", pathlib.Path(__file__).parents[1] / "handheld-push/h2.py")
+spec = importlib.util.spec_from_file_location("h2", pathlib.Path(__file__).parents[1] / "hermsight-push/h2.py")
 h2 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(h2)
 

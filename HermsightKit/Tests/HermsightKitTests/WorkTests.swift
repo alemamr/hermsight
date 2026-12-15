@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+
+@testable import HermsightKit
+
+private func ev(_ type: String, _ p: JSONValue = [:], _ seq: Int? = nil) -> GatewayEvent {
+    GatewayEvent(type: type, sessionID: "s", payload: p, seq: seq, epoch: nil, generation: nil)
+}
+private func thoughts(_ t: Transcript) -> [String] {
+    t.items.compactMap { if case .thought(let s, _) = $0.content { s } else { nil } }
+}
+private func tool(_ t: Transcript) -> ToolRun? {
+    t.items.reversed().lazy.compactMap { if case .tool(let r) = $0.content { r } else { nil } }.first
+}
+
+@Suite struct WorkTests {
+    @Test func thinkingIsShownOnce() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("reasoning.delta", ["text": "One "]))
+        t.apply(ev("reasoning.delta", ["text": "two"]))
+        t.apply(ev("message.delta", ["text": "Hi", "offset": 0]))
+        t.apply(ev("reasoning.available", ["text": "One two"]))
+        #expect(thoughts(t) == ["One two"])
+        t.apply(ev("message.complete", ["text": "Hi"]))
+        t.apply(ev("reasoning.available", ["text": "One two"]))
+        #expect(!t.isRunning && thoughts(t) == ["One two"], "a late copy must not make the chat look busy")
+    }
+
+    @Test func wholeThoughtsArriveToo() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("reasoning.available", ["text": "A"]))
+        t.apply(ev("tool.start", ["tool_id": "1", "name": "terminal", "args": ["command": "ls"]]))
+        t.apply(ev("tool.complete", ["tool_id": "1", "name": "terminal", "result_text": "ok"]))
+        t.apply(ev("reasoning.available", ["text": "B"]))
+        #expect(thoughts(t) == ["A", "B"])
+    }
+
+    @Test func saysWhatIsHappening() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("tool.start", ["tool_id": "1", "name": "browser_navigate", "args": ["url": "https://ana.co.jp/x"]]))
+        #expect(tool(t)?.kind == .browser && tool(t)?.detail == "ana.co.jp")
+        #expect(t.live?.kind == .browser && t.live!.text.contains("ana.co.jp"))
+        t.apply(ev("tool.progress", ["tool_id": "1", "percent": 250, "message": "Loading"]))
+        #expect(tool(t)?.progress == 1)
+        t.apply(
+            ev("tool.complete", ["tool_id": "1", "name": "browser_navigate", "result_text": "\u{1B}[31mred\u{1B}[0m"]))
+        #expect(tool(t)?.output == "red" && tool(t)?.progress == nil)
+        #expect(t.steps.count == 1)
+    }
+
+    @Test func helpersDoNotComeBack() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("subagent.start", ["subagent_id": "a", "goal": "Look"]))
+        t.apply(ev("subagent.complete", ["subagent_id": "a", "status": "completed", "summary": "Found"]))
+        t.apply(ev("subagent.tool", ["subagent_id": "a", "tool_name": "web_search"]))
+        #expect(t.agents.count == 1 && t.agents[0].state == .done && t.agents[0].summary == "Found")
+        for i in 0..<500 { t.apply(ev("subagent.start", ["subagent_id": .string("h\(i)"), "goal": "x"])) }
+        #expect(t.agents.count == 64)
+        t.apply(ev("message.start"))
+        #expect(!t.agents.contains { $0.state == .done })
+    }
+
+    @Test func aFloodStaysFast() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        let start = ContinuousClock.now
+        for i in 0..<5000 {
+            let id = JSONValue.string("\(i)")
+            t.apply(ev("tool.start", ["tool_id": id, "name": "terminal", "args": ["command": "ls"]]))
+            t.apply(ev("tool.complete", ["tool_id": id, "name": "terminal", "result_text": "ok"]))
+        }
+        for _ in 0..<20_000 { t.apply(ev("reasoning.delta", ["text": "word "])) }
+        #expect(t.steps.count == 5000)
+        #expect(ContinuousClock.now - start < .seconds(20))
+        #expect(thoughts(t).last!.count <= 40_000)
+    }
+
+    @Test func hoursOfOutputFitInMemory() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        let out = JSONValue.string(String(repeating: "x", count: 50_000))
+        for i in 0..<2000 {
+            let id = JSONValue.string("\(i)")
+            t.apply(ev("tool.start", ["tool_id": id, "name": "terminal"]))
+            t.apply(ev("tool.complete", ["tool_id": id, "name": "terminal", "result_text": out]))
+        }
+        let total = t.steps.reduce(0) { $0 + $1.output.utf8.count }
+        #expect(total < 7_000_000, "\(total)")
+        #expect(t.steps.last!.output.count == 20_000)
+    }
+
+    @Test func hugeOutputIsCut() {
+        var t = Transcript()
+        let big = String(repeating: "\u{1B}[1mx\u{1B}[0m", count: 300_000)
+        t.apply(ev("message.start"))
+        let start = ContinuousClock.now
+        t.apply(ev("tool.complete", ["tool_id": "1", "name": "terminal", "result_text": .string(big)]))
+        #expect(tool(t)!.output.count <= 20_000)
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
+}
+
+@Suite struct CommandTests {
+    let known = SlashCommand.parse([
+        "categories": [
+            ["name": "Session", "pairs": [["/plan", "Plan first (usage: /plan <text>)"], ["/skin", "x"]]]
+        ],
+        "skills": ["/trip": "x"], "pairs": [["/trip", "Plan a trip"], ["/plan", "again"]],
+    ])
+
+    @Test func catalog() {
+        #expect(known.map(\.name) == ["/plan", "/trip"])
+        #expect(known[0].usage == "/plan <text>" && known[0].needsText && known[1].isSkill)
+        #expect(SlashCommand.matches(known, "/tr").map(\.name) == ["/trip"])
+        #expect(SlashCommand.matches(known, "FIRST").map(\.name) == ["/plan"])
+    }
+
+    @Test(arguments: [
+        ("/home/me/file.txt is broken", CommandRoute.message), ("// comment", .message), ("hello /plan", .message),
+        ("/plan a trip", .run("/plan a trip")), ("/PLAN x", .run("/PLAN x")), ("/nope", .message), ("/", .message),
+        ("/undo 3", .undo(3)), ("/undo -5", .undo(1)), ("/undo 999999999999999999999", .undo(1)), ("/bg", .help),
+        ("/bg  clean up\nnow ", .background("clean up\nnow")), ("/clear", .newChat("")), ("/yolo", .run("/yolo")),
+        ("/title", .run("/title")), ("/title New name", .rename("New name")), ("/q later", .queue("later")),
+    ]) func routes(_ text: String, _ want: CommandRoute) { #expect(CommandRoute.of(text, known: known) == want) }
+
+    @Test func answers() {
+        #expect(CommandResult(["output": "\u{1B}[32mok\u{1B}[0m"], command: "/x") == .output("ok"))
+        #expect(CommandResult([:], command: "/x") == .output("Done."))
+        #expect(CommandResult(["type": "alias", "target": "/y"], command: "/x") == .again("/y"))
+        #expect(CommandResult(["type": "skill", "message": "m"], command: "/x") == .submit("m", shown: "/x"))
+    }
+}
+
+@Suite struct ManageTests {
+    @Test func memoryIsPairedWithItsText() {
+        let v: JSONValue = [
+            "nodes": [
+                ["id": "s", "kind": "skill"], ["id": "memory:user:0", "kind": "memory", "label": "Likes…"],
+                ["id": "memory:memory:0", "kind": "memory", "label": "Uses…"],
+            ],
+            "memory": [["body": "Likes tea", "source": "profile"], ["body": "Uses git", "source": "memory"]],
+        ]
+        let m = MemoryNote.all(v)
+        #expect(m.map(\.text) == ["Likes tea", "Uses git"] && m.map(\.aboutYou) == [true, false])
+        #expect(m.map(\.id) == ["memory:user:0", "memory:memory:0"])
+    }
+
+    @Test func onlySafePagesAreOpened() {
+        #expect(SignInFlow(["flow_id": "a", "authorization_url": "https://x.com/a"])?.page != nil)
+        #expect(SignInFlow(["flow_id": "a", "authorization_url": "javascript:alert(1)"])?.page == nil)
+        #expect(ChannelRow(["id": "a", "docs_url": "file:///etc/passwd"])?.help == nil)
+    }
+
+    @Test func keysAreSecretUnlessHermesSaysOtherwise() {
+        let c = ChannelRow([
+            "id": "t", "env_vars": [["key": "A"], ["key": "B", "is_password": false, "is_set": true]],
+        ])!
+        #expect(c.keys.map(\.secret) == [true, false] && c.keys.map(\.isSet) == [false, true])
+    }
+
+    @Test func actionsEnd() {
+        let a = LongAction(["running": false, "exit_code": 1, "lines": ["\u{1B}[1mbad\u{1B}[0m"]])
+        #expect(!a.running && a.code == 1 && a.lines == ["bad"])
+    }
+}

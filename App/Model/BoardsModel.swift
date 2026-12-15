@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 
 @Observable final class BoardsModel {
@@ -225,7 +225,7 @@ import Observation
             return id
         }
         guard let api = app.api else { throw HermesError.closed }
-        try await api.makeDirectory("~/.hermes/handheld")
+        try await api.makeDirectory("~/.hermes/hermsight")
         try await api.makeDirectory(BoardPrompts.directory)
         if !schedule.isEmpty {
             try await api.createCron(

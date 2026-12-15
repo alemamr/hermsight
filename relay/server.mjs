@@ -123,5 +123,5 @@ if (
     PUSH_LIMIT: limiter(60, 60),
   }
   await serve(env, http2Sender(), Number(process.env.PORT || 8787), process.env.HOST || '0.0.0.0')
-  console.log('handheld-relay is listening')
+  console.log('hermsight-relay is listening')
 }

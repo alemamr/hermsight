@@ -4,7 +4,7 @@ import json
 import pathlib
 import random
 import unittest
-P = pathlib.Path(__file__).parents[1] / "handheld-push"
+P = pathlib.Path(__file__).parents[1] / "hermsight-push"
 def load(n):
     s = importlib.util.spec_from_file_location("h" + n, P / f"{n}.py")
     m = importlib.util.module_from_spec(s)

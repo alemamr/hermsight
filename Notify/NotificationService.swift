@@ -1,7 +1,7 @@
-import HandheldKit
+import HermsightKit
 import UserNotifications
 
-/// Unlocks an alert on the phone, before it's shown. If it can't, the plain "Open Handheld" stays.
+/// Unlocks an alert on the phone, before it's shown. If it can't, the plain "Open Hermsight" stays.
 final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?

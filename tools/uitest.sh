@@ -3,8 +3,8 @@
 # One class or test: tools/uitest.sh FlowTests/testReportsAProblem. DEVICE names another simulator.
 cd "$(dirname "$0")/.." || exit 1
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-set -- ${1:+-only-testing:HandheldUITests/$1}
-perl -e 'alarm 1500; exec @ARGV' nice -n 15 xcodebuild test -project Handheld.xcodeproj -scheme "Handheld UI" \
+set -- ${1:+-only-testing:HermsightUITests/$1}
+perl -e 'alarm 1500; exec @ARGV' nice -n 15 xcodebuild test -project Hermsight.xcodeproj -scheme "Hermsight UI" \
     -destination 'platform=iOS Simulator,name='"${DEVICE:-iPhone 17 Pro Max}" -derivedDataPath build/dd "$@" \
     > build/uitest.log 2>&1 || true
 grep -E "error:|Test Case.*(passed|failed|skipped)|TEST (SUCC|FAIL)|measured" build/uitest.log | sed "s#$PWD/##" | cut -c1-260

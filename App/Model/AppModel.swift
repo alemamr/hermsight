@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Network
 import Observation
 import SwiftUI
@@ -96,7 +96,7 @@ struct Banner: Identifiable, Hashable {
 
     private func start() async {
         #if DEBUG
-            if ProcessInfo.processInfo.environment["HANDHELD_CLEAN"] != nil {
+            if ProcessInfo.processInfo.environment["HERMSIGHT_CLEAN"] != nil {
                 Secrets.wipe()
                 await DiskCache.shared.wipe()
             }
@@ -123,7 +123,7 @@ struct Banner: Identifiable, Hashable {
         }
         #if DEBUG
             // UI tests pass "url|user|password" for a throwaway gateway.
-            if server == nil, !isDemo, let t = ProcessInfo.processInfo.environment["HANDHELD_AUTOLOGIN"] {
+            if server == nil, !isDemo, let t = ProcessInfo.processInfo.environment["HERMSIGHT_AUTOLOGIN"] {
                 let p = t.split(separator: "|").map(String.init)
                 if p.count == 3, let u = ServerAddress.normalize(p[0]) {
                     try? await signIn(url: u, username: p[1], password: p[2])
@@ -255,7 +255,7 @@ struct Banner: Identifiable, Hashable {
         push.stopSaving()
         let file = push.fileID
         let work = Task {
-            try? await api.deleteFile("~/.hermes/handheld/devices/\(file).json")
+            try? await api.deleteFile("~/.hermes/hermsight/devices/\(file).json")
             _ = try? await api.call("POST", "/auth/logout", timeout: 5)
         }
         let limit = Task {

@@ -1,4 +1,4 @@
-"""Connects a phone to a Hermes that was never set up for one: `hermes handheld`, from nothing to connected.
+"""Connects a phone to a Hermes that was never set up for one: `hermes hermsight`, from nothing to connected.
 
 Needs lab.localhost in the hosts file. Like live.py, it uses a throwaway HERMES_HOME and starts its own Hermes.
 """
@@ -23,7 +23,7 @@ if __name__ == "__main__":
     assert "public_url" not in CONFIG
     HOME.mkdir(parents=True, exist_ok=True)
     (HOME / "config.yaml").write_text(CONFIG, "utf-8")
-    shutil.copytree(HERE / "handheld-push", HOME / "plugins/handheld-push", dirs_exist_ok=True,
+    shutil.copytree(HERE / "hermsight-push", HOME / "plugins/hermsight-push", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     pair = live.load_pair()
     live.serve(live.Model, live.MODEL)
@@ -43,8 +43,8 @@ if __name__ == "__main__":
     said, ok, g = [], False, None
     try:
         g = gateway()
-        wait("the worker", (HOME / "handheld/bridge.json").exists, 600)
-        p = subprocess.Popen([*HERMES, "handheld", "--address", ADDRESS, "--terminal"], env=live.ENV, text=True,
+        wait("the worker", (HOME / "hermsight/bridge.json").exists, 600)
+        p = subprocess.Popen([*HERMES, "hermsight", "--address", ADDRESS, "--terminal"], env=live.ENV, text=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              encoding="utf-8", errors="replace")
 
@@ -63,7 +63,7 @@ if __name__ == "__main__":
         live.phone("iphone")  # what the app does once it has signed in
         wait("the end of setup", lambda: p.poll() is not None, 60)
         assert p.returncode == 0 and any("connected" in x for x in said)
-        code, text = hermes("handheld", "check")
+        code, text = hermes("hermsight", "check")
         assert code == 0 and "The address works" in text, text
         ok = True
         print(f"ok    set up from nothing ({time.time() - t:.0f} s)", flush=True)

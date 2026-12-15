@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 struct NotificationSettings: View {
@@ -44,7 +44,7 @@ struct NotificationSettings: View {
 
             Section {
                 if push.bridgeVersion == nil {
-                    Text("Run  hermes handheld  on your computer to turn on instant alerts.").font(.subheadline)
+                    Text("Run  hermes hermsight  on your computer to turn on instant alerts.").font(.subheadline)
                     Button("Check again") { Task { await push.checkBridge() } }
                 } else {
                     LabeledContent("Bridge", value: "Version \(push.bridgeVersion ?? "")")

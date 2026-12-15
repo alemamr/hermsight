@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
-spec = importlib.util.spec_from_file_location("delivery", pathlib.Path(__file__).parents[1] / "handheld-push/delivery.py")
+spec = importlib.util.spec_from_file_location("delivery", pathlib.Path(__file__).parents[1] / "hermsight-push/delivery.py")
 D = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(D)
 D.home = lambda: pathlib.Path(os.environ["HERMES_HOME"])
@@ -39,7 +39,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
 def device(**k):
-    return {"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "handheld-abcdefgh1234", "contents": True}, "kinds": {}, "preview": True, "timezone": "UTC", **k}
+    return {"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}, "kinds": {}, "preview": True, "timezone": "UTC", **k}
 
 
 class T(unittest.TestCase):
@@ -102,14 +102,14 @@ class T(unittest.TestCase):
 
     def test_one_broken_device_does_not_resend_to_the_other(self):
         self.add("a")
-        self.add("b", ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "handheld-abcdefgh1234"})
+        self.add("b", ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "hermsight-abcdefgh1234"})
         D.record({"kind": "done", "title": "T", "body": "B"})
         D.process_spool()
         D.process_spool(time.time() + 100)
         self.assertEqual(len(got), 1)
 
     def test_stale_approvals_are_dropped(self):
-        self.add(ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "handheld-abcdefgh1234"})
+        self.add(ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "hermsight-abcdefgh1234"})
         D.record({"kind": "approval", "title": "T", "body": "B"})
         D.process_spool()
         D.process_spool(time.time() + 700)
@@ -142,7 +142,7 @@ class T(unittest.TestCase):
         self.assertNotIn("private", json.dumps(got))
 
     def test_refuses_plain_http_and_bad_topics(self):
-        for n in ({"enabled": True, "server": "http://example.com", "topic": "handheld-abcdefgh1234"}, {"enabled": True, "server": "https://ntfy.sh", "topic": "../x"}):
+        for n in ({"enabled": True, "server": "http://example.com", "topic": "hermsight-abcdefgh1234"}, {"enabled": True, "server": "https://ntfy.sh", "topic": "../x"}):
             with self.assertRaises(ValueError):
                 D.send_ntfy(device(ntfy=n), {"kind": "test", "id": "1"})
 
@@ -269,8 +269,8 @@ class T(unittest.TestCase):
         self.assertPrivate(D.root() / "inbox.jsonl")
 
     def test_nothing_personal_reaches_the_log(self):
-        self.add(relay=self.relay(url="http://127.0.0.1:1/SECRET"), ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "handheld-SECRETSECRET"})
-        with self.assertLogs("hermes_plugins.handheld_push", "DEBUG") as c:
+        self.add(relay=self.relay(url="http://127.0.0.1:1/SECRET"), ntfy={"enabled": True, "server": "http://127.0.0.1:1", "topic": "hermsight-SECRETSECRET"})
+        with self.assertLogs("hermes_plugins.hermsight_push", "DEBUG") as c:
             D.record({"kind": "done", "title": "SECRET", "body": "SECRET", "session_id": "SECRET"})
             D.process_spool()
         self.assertNotIn("SECRET", "\n".join(c.output))

@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 
 /// Results that arrived while you were elsewhere, so they are never buried in a chat list.
@@ -90,12 +90,12 @@ import Observation
         guard let api = app.api else { return }
         // The list says whether the log changed, so it's only fetched when there's something new.
         guard
-            let file = try? await api.list("~/.hermes/handheld")
+            let file = try? await api.list("~/.hermes/hermsight")
                 .first(where: { $0.name == "inbox.jsonl" })
         else { return }
         let mark = "\(file.size)|\(file.modified?.timeIntervalSince1970 ?? 0)"
         if mark == seenLog { return }
-        guard let text = try? await api.readText("~/.hermes/handheld/inbox.jsonl") else { return }
+        guard let text = try? await api.readText("~/.hermes/hermsight/inbox.jsonl") else { return }
         guard app.api === api else { return }
         bridgeSeen = true
         seenLog = mark

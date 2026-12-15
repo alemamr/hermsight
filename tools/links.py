@@ -94,12 +94,12 @@ The [threat model](docs/THREAT_MODEL.md) says what is and isn't protected.
 """)
 (ROOT / "docs/PRIVACY.md").write_text(text("privacy").rstrip() + "\n")
 page = (ROOT / "site/page.html").read_text()
-for name, title, body in (("index", "Handheld for Hermes Agent", (ROOT / "site/home.html").read_text()),
+for name, title, body in (("index", "Hermsight", (ROOT / "site/home.html").read_text()),
                           ("privacy", "Privacy policy", "<article>" + markdown(text("privacy")) + "</article>"),
                           ("support", "Support", "<article>" + markdown(text("support")) + "</article>"),
                           ("404", "Not here", "<article><h1>Not here</h1><p>That page doesn’t exist. "
                            "Try <a href=\"{{site}}/\">the start</a>.</p></article>")):
-    t = page.replace("[[title]]", title if name == "index" else f"{title} · Handheld").replace("[[body]]", body).replace("[[page]]", name)
+    t = page.replace("[[title]]", title if name == "index" else f"{title} · Hermsight").replace("[[body]]", body).replace("[[page]]", name)
     if name == "404":  # it can be shown for any address, so what it needs is named in full
         t = re.sub(r'href="(?=[a-z0-9]+\.(?:html|css|png))', 'href="{{site}}/', t)
     (OUT / f"{name}.html").write_text(fill(t))

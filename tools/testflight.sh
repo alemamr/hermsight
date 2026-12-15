@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Handheld for TestFlight (Apple push on, for your own testers) and uploads it.
+# Builds Hermsight for TestFlight (Apple push on, for your own testers) and uploads it.
 #   tools/testflight.sh            build and upload
 #   tools/testflight.sh --check    build only, unsigned, to see that everything is in order
 # Needs the Apple Account added in Xcode's settings, an app made in App Store Connect, and your team set once: tools/set-id.sh TEAMID
@@ -18,7 +18,7 @@ if [ "${1:-}" != "--check" ]; then
 fi
 rm -rf "$OUT"; mkdir -p "$OUT"
 echo "Building $ID, build $BUILD…"
-xcodebuild archive -project Handheld.xcodeproj -scheme "Handheld TestFlight" -destination 'generic/platform=iOS' -archivePath "$OUT/Handheld.xcarchive" -derivedDataPath build/tf CURRENT_PROJECT_VERSION="$BUILD" $SIGN > "$OUT/build.log" 2>&1 || { grep -E "error:|error " "$OUT/build.log" | sort -u | head; echo "The build failed. Details: $OUT/build.log"; exit 1; }
+xcodebuild archive -project Hermsight.xcodeproj -scheme "Hermsight TestFlight" -destination 'generic/platform=iOS' -archivePath "$OUT/Hermsight.xcarchive" -derivedDataPath build/tf CURRENT_PROJECT_VERSION="$BUILD" $SIGN > "$OUT/build.log" 2>&1 || { grep -E "error:|error " "$OUT/build.log" | sort -u | head; echo "The build failed. Details: $OUT/build.log"; exit 1; }
 echo "Built."
 [ "${1:-}" = "--check" ] && exit 0
 cat > "$OUT/options.plist" <<P
@@ -26,5 +26,5 @@ cat > "$OUT/options.plist" <<P
 <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string><key>uploadSymbols</key><true/><key>testFlightInternalTestingOnly</key><true/></dict></plist>
 P
 echo "Uploading to Apple…"
-xcodebuild -exportArchive -archivePath "$OUT/Handheld.xcarchive" -exportOptionsPlist "$OUT/options.plist" -exportPath "$OUT/export" -allowProvisioningUpdates > "$OUT/upload.log" 2>&1 || { grep -E "error:" "$OUT/upload.log" | sort -u | head; echo "The upload failed. Details: $OUT/upload.log"; exit 1; }
+xcodebuild -exportArchive -archivePath "$OUT/Hermsight.xcarchive" -exportOptionsPlist "$OUT/options.plist" -exportPath "$OUT/export" -allowProvisioningUpdates > "$OUT/upload.log" 2>&1 || { grep -E "error:" "$OUT/upload.log" | sort -u | head; echo "The upload failed. Details: $OUT/upload.log"; exit 1; }
 echo "Uploaded. It shows up in TestFlight after Apple processes it."

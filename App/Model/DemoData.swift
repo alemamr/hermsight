@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 
 /// A self-contained tour. It is also what App Review uses, since the real app needs the reviewer's own Hermes.
 enum DemoData {
@@ -41,7 +41,7 @@ enum DemoData {
         app.automations.set(
             [
                 [
-                    "id": "j1", "name": "Board: Job search", "prompt": "~/.hermes/handheld/boards/job-search.json",
+                    "id": "j1", "name": "Board: Job search", "prompt": "~/.hermes/hermsight/boards/job-search.json",
                     "schedule_display": "every 3h", "enabled": true, "next_run_at": ago(-1.5), "last_run_at": ago(1.5),
                     "last_status": "ok",
                 ],
@@ -311,7 +311,7 @@ enum DemoData {
 extension DemoData {
     static let plugins: ([PluginRow], [PluginOffer]) = (
         [
-            ["name": "handheld-push", "description": "Alerts and phone features", "source": "git", "enabled": true],
+            ["name": "hermsight-push", "description": "Alerts and phone features", "source": "git", "enabled": true],
             ["name": "browser-browserbase", "description": "Cloud browser for tricky sites", "source": "bundled"],
             ["name": "image-tools", "description": "Make and edit pictures", "source": "bundled", "enabled": true],
         ].compactMap { PluginRow($0) },

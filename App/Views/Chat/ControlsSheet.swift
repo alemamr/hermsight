@@ -1,4 +1,4 @@
-import HandheldKit
+import HermsightKit
 import SwiftUI
 
 /// How this chat thinks, what it may do without asking, and which model answers.

@@ -1,0 +1,305 @@
+import ActivityKit
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+@main struct HermsightWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        BoardWidgetView()
+        StatusWidget()
+        RunLiveActivity()
+        AskControl()
+    }
+}
+
+struct BoardChoice: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Board"
+    static let defaultQuery = BoardQuery()
+    var id: String
+    var title: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+}
+
+struct BoardQuery: EntityQuery {
+    func entities(for ids: [String]) async throws -> [BoardChoice] {
+        WidgetSnapshot.load().boards.filter { ids.contains($0.id) }.map { BoardChoice(id: $0.id, title: $0.title) }
+    }
+
+    func suggestedEntities() async throws -> [BoardChoice] {
+        WidgetSnapshot.load().boards.map { BoardChoice(id: $0.id, title: $0.title) }
+    }
+
+    func defaultResult() async -> BoardChoice? {
+        WidgetSnapshot.load().boards.first.map { BoardChoice(id: $0.id, title: $0.title) }
+    }
+}
+
+struct PickBoard: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Board"
+    @Parameter(title: "Board") var board: BoardChoice?
+}
+
+nonisolated struct BoardEntry: TimelineEntry {
+    var date: Date
+    var card: WidgetSnapshot.BoardCard?
+}
+
+struct BoardProvider: AppIntentTimelineProvider {
+    func pick(_ c: PickBoard) -> WidgetSnapshot.BoardCard? {
+        let b = WidgetSnapshot.load().boards
+        return b.first { $0.id == c.board?.id } ?? b.first
+    }
+
+    func placeholder(in context: Context) -> BoardEntry {
+        BoardEntry(
+            date: .now,
+            card: .init(
+                id: "x", title: "Job search", icon: "briefcase.fill", accent: "blue", summary: "", updatedAt: .now,
+                stats: [
+                    .init(label: "Applied", value: "27", delta: "+4", trend: "up"),
+                    .init(label: "Interviews", value: "3", delta: "", trend: ""),
+                ]))
+    }
+
+    func snapshot(for c: PickBoard, in context: Context) async -> BoardEntry {
+        context.isPreview && pick(c) == nil ? placeholder(in: context) : BoardEntry(date: .now, card: pick(c))
+    }
+
+    func timeline(for c: PickBoard, in context: Context) async -> Timeline<BoardEntry> {
+        Timeline(entries: [BoardEntry(date: .now, card: pick(c))], policy: .after(.now.addingTimeInterval(1800)))
+    }
+}
+
+struct BoardWidgetView: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "board", intent: PickBoard.self, provider: BoardProvider()) {
+            BoardWidgetBody(entry: $0)
+        }
+        .configurationDisplayName("Board").description("Keep a board on your Home Screen.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+    }
+}
+
+private func boardTint(_ name: String) -> Color {
+    switch name {
+    case "green": .green
+    case "orange": .orange
+    case "red": .red
+    case "purple": .purple
+    case "pink": .pink
+    case "mint": .mint
+    case "indigo": .indigo
+    case "teal": .teal
+    default: .blue
+    }
+}
+
+struct BoardWidgetBody: View {
+    let entry: BoardEntry
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        Group {
+            if let c = entry.card {
+                if family == .accessoryRectangular {
+                    VStack(alignment: .leading) {
+                        Label(c.title, systemImage: c.icon)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if let s = c.stats.first { Text("\(s.value) \(s.label)").lineLimit(1) }
+                        if c.stats.count > 1 {
+                            Text("\(c.stats[1].value) \(c.stats[1].label)")
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(c.title, systemImage: c.icon)
+                            .font(.headline)
+                            .foregroundStyle(boardTint(c.accent))
+                            .lineLimit(1)
+                        let n = family == .systemSmall ? 2 : family == .systemMedium ? 3 : 6
+                        if c.stats.isEmpty {
+                            Text(c.summary).font(.subheadline).foregroundStyle(.secondary)
+                        } else if family == .systemSmall {
+                            ForEach(c.stats.prefix(n), id: \.label) { stat($0) }
+                        } else {
+                            LazyVGrid(
+                                columns: Array(
+                                    repeating: GridItem(.flexible(), alignment: .topLeading),
+                                    count: family == .systemMedium ? 3 : 2), alignment: .leading, spacing: 12
+                            ) { ForEach(c.stats.prefix(n), id: \.label) { stat($0) } }
+                        }
+                        Spacer(minLength: 0)
+                        if family != .systemSmall, !c.stats.isEmpty, !c.summary.isEmpty {
+                            Text(c.summary)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(family == .systemLarge ? 4 : 2)
+                        }
+                        if let u = c.updatedAt, family != .systemSmall {
+                            Text("Updated \(u, style: .relative) ago")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: "square.grid.2x2")
+                        .foregroundStyle(.tint)
+                    Text("No boards yet")
+                        .font(.headline)
+                    Text("Make one in the app.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .privacySensitive()
+        .widgetURL(entry.card.map { DeepLink.board($0.id) } ?? DeepLink.boards)
+        .containerBackground(.background, for: .widget)
+    }
+
+    private func stat(_ s: WidgetSnapshot.BoardCard.Stat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(s.value)
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                if !s.delta.isEmpty {
+                    Text(s.delta)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(s.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+nonisolated struct StatusEntry: TimelineEntry {
+    var date: Date
+    var s: WidgetSnapshot
+}
+
+nonisolated struct StatusProvider: TimelineProvider {
+    func placeholder(in context: Context) -> StatusEntry { StatusEntry(date: .now, s: WidgetSnapshot()) }
+    func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
+        completion(StatusEntry(date: .now, s: .load()))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
+        completion(
+            Timeline(entries: [StatusEntry(date: .now, s: .load())], policy: .after(.now.addingTimeInterval(1800))))
+    }
+}
+
+struct StatusWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "status", provider: StatusProvider()) { e in StatusBody(s: e.s) }
+            .configurationDisplayName("Hermes").description("What’s running and what’s new.")
+            .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryInline])
+    }
+}
+
+struct StatusBody: View {
+    let s: WidgetSnapshot
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        Group {
+            switch family {
+            case .accessoryInline:
+                Text(s.waiting > 0 ? "Hermes needs you" : s.running.isEmpty ? "\(s.unread) new" : "Hermes is working")
+            case .accessoryCircular:
+                ZStack {
+                    AccessoryWidgetBackground()
+                    VStack(spacing: 0) {
+                        Image(systemName: s.waiting > 0 ? "hand.raised.fill" : "bolt.fill")
+                        Text("\(s.unread)").font(.headline)
+                    }
+                }
+            default:
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Hermes", systemImage: "bolt.fill").font(.headline).foregroundStyle(.tint)
+                    if s.waiting > 0 { Label("Needs you", systemImage: "hand.raised.fill").foregroundStyle(.orange) }
+                    Text(s.running.isEmpty ? "Nothing running" : s.running[0]).font(.subheadline).lineLimit(2)
+                    Text(s.unread == 0 ? "All caught up" : "\(s.unread) new result\(s.unread == 1 ? "" : "s")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Link(destination: DeepLink.newChat) {
+                        Label("New chat", systemImage: "square.and.pencil").font(.footnote.weight(.semibold))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .containerBackground(.background, for: .widget)
+        .widgetURL(URL(string: "handheldforhermes://today"))
+    }
+}
+
+struct RunLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: RunActivityAttributes.self) { c in
+            HStack(spacing: 14) {
+                Image(systemName: icon(c.state))
+                    .font(.title2)
+                    .foregroundStyle(c.state.waiting ? .orange : c.state.finished ? .green : .accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.attributes.title).font(.headline).lineLimit(1)
+                    Text(
+                        c.isStale
+                            ? "Open the app for the latest" : c.state.waiting ? "Needs your answer" : c.state.status
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                Spacer()
+                if !c.state.finished {
+                    Text(c.attributes.startedAt, style: .timer)
+                        .font(.subheadline.monospacedDigit())
+                        .frame(width: 56, alignment: .trailing)
+                }
+            }
+            .padding(16).widgetURL(DeepLink.session(c.attributes.sessionID))
+        } dynamicIsland: { c in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: icon(c.state)).font(.title2) }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if !c.state.finished {
+                        Text(c.attributes.startedAt, style: .timer)
+                            .monospacedDigit()
+                            .frame(width: 56)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading) {
+                        Text(c.attributes.title)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Text(c.state.waiting ? "Needs your answer" : c.state.status)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } compactLeading: {
+                Image(systemName: icon(c.state))
+            } compactTrailing: {
+                Text("\(c.state.step)").monospacedDigit()
+            } minimal: {
+                Image(systemName: icon(c.state))
+            }
+            .widgetURL(DeepLink.session(c.attributes.sessionID))
+        }
+    }
+
+    private func icon(_ s: RunActivityAttributes.ContentState) -> String {
+        s.waiting ? "hand.raised.fill" : s.finished ? "checkmark.circle.fill" : "bolt.fill"
+    }
+}

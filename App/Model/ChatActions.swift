@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 
 /// Everything a chat can be told to do besides answering: commands, how to send, and its settings.
 extension ChatStore {

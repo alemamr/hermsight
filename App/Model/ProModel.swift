@@ -1,5 +1,5 @@
 import Foundation
-import HandheldKit
+import HermsightKit
 import Observation
 import UserNotifications
 
@@ -96,17 +96,17 @@ import UserNotifications
 
     private func syncOnce() async {
         guard let api = app.api else { return }
-        let path = "~/.hermes/handheld/app.json"
+        let path = "~/.hermes/hermsight/app.json"
         do {
             let text = try await api.readText(path)
             guard app.api === api else { return }
             if let t = text, ProState.decode(t) == nil {
                 // Not something this version can read. It is kept aside rather than written over.
-                let name = "~/.hermes/handheld/app-unreadable-\(Int(Date.now.timeIntervalSince1970)).json"
+                let name = "~/.hermes/hermsight/app-unreadable-\(Int(Date.now.timeIntervalSince1970)).json"
                 try await api.writeText(name, t)
             }
             // What Hermes added or changed lives in a file of its own, so neither side writes over the other.
-            let theirs = try await api.readText("~/.hermes/handheld/from-hermes.json").flatMap(ProState.decode)
+            let theirs = try await api.readText("~/.hermes/hermsight/from-hermes.json").flatMap(ProState.decode)
             guard app.api === api else { return }
             let remote = [text.flatMap(ProState.decode), theirs].compactMap(\.self)
             if !remote.isEmpty {
@@ -128,7 +128,7 @@ import UserNotifications
             if text == nil, state.rules.isEmpty, state.goals.isEmpty, state.playbooks.isEmpty, state.ledger.isEmpty {
                 return
             }
-            try await api.makeDirectory("~/.hermes/handheld")
+            try await api.makeDirectory("~/.hermes/hermsight")
             try await api.writeText(path, String(decoding: out.data(), as: UTF8.self))
             synced = true
             await tellHermes(api)
@@ -149,7 +149,7 @@ import UserNotifications
         doc["at"] = .string(Date.now.formatted(.iso8601))
         do {
             try await api.writeText(
-                "~/.hermes/handheld/phone.json", String(decoding: JSONValue.object(doc).data(), as: UTF8.self))
+                "~/.hermes/hermsight/phone.json", String(decoding: JSONValue.object(doc).data(), as: UTF8.self))
             told = now
         } catch {}
     }
