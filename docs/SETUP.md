@@ -69,8 +69,6 @@ One small program, no database. With a free Cloudflare account:
 
 Or on any Linux host with Node 22+: `RELAY_SECRET=… APNS_KEY_FILE=… APNS_KEY_ID=… APNS_TEAM_ID=… APNS_TOPIC=… node server.mjs`, behind HTTPS, with your web server's access log turned off.
 
-The Cloudflare version has not been run against real Apple push yet. If Workers can't reach Apple over HTTP/2, use the Node version; the code is the same.
-
 ## What is kept on the computer
 
 Alerts, goals, playbooks and progress are kept in `~/.hermes/hermsight/app.json` on the computer, so they survive reinstalling.
