@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75  # Windows on ARM passes every step but needs about 45 minutes to install Hermes
+    timeout-minutes: 75  # Windows on ARM passes every step but takes about 45 minutes in all
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
