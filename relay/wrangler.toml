@@ -3,7 +3,7 @@ main = "worker.mjs"
 compatibility_date = "2026-11-01"
 
 [vars]
-APNS_TOPIC = "app.handheldforhermes.ios"   # your app id
+APNS_TOPIC = "app.hermsight.ios"   # your app id
 APNS_TEAM_ID = ""                # your Apple Team ID
 APNS_KEY_ID = ""                 # the id of your Apple push key
 

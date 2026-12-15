@@ -268,15 +268,15 @@ class T(unittest.TestCase):
         s.username = "a b"
         u = urllib.parse.urlsplit(s.link("c+/=", "k"))
         q = dict(urllib.parse.parse_qsl(u.query))
-        self.assertEqual((u.scheme, u.netloc, q), ("handheldforhermes", "pair", {"u": s.address, "c": "c+/=", "k": "k", "n": "a b"}))
+        self.assertEqual((u.scheme, u.netloc, q), ("hermsight", "pair", {"u": s.address, "c": "c+/=", "k": "k", "n": "a b"}))
         self.assertLessEqual(len(qr.encode(s.link("x" * 43, "y" * 64))), 73)
 
     def test_page_is_local_and_secret(self):
         p = pair.Page()
         try:
-            p.show("handheldforhermes://pair?u=1")
+            p.show("hermsight://pair?u=1")
             s = json.load(urllib.request.urlopen(p.url + "/state"))
-            self.assertEqual(s["link"], "handheldforhermes://pair?u=1")
+            self.assertEqual(s["link"], "hermsight://pair?u=1")
             self.assertIn("<svg", s["svg"])
             for r in (urllib.request.Request(p.url.rsplit("/", 1)[0] + "/"), urllib.request.Request(p.url, headers={"Host": "evil.test"})):
                 with self.assertRaises(urllib.error.HTTPError):

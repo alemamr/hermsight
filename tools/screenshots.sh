@@ -17,7 +17,7 @@ xcrun simctl install "$D" build/shots/Build/Products/Debug-iphonesimulator/Herms
 xcrun simctl spawn "$D" defaults write "$ID" demo -bool YES; xcrun simctl spawn "$D" defaults write "$ID" installed -bool YES
 mkdir -p "$OUT"; rm -f "$OUT"/[1-8]-*.png
 shot() { # name, place in the app
-    SIMCTL_CHILD_HERMSIGHT_SHOW="handheldforhermes://$2" xcrun simctl launch --terminate-running-process "$D" "$ID" >/dev/null
+    SIMCTL_CHILD_HERMSIGHT_SHOW="hermsight://$2" xcrun simctl launch --terminate-running-process "$D" "$ID" >/dev/null
     sleep "${WAIT:-9}"
     xcrun simctl io "$D" screenshot "$OUT/$1.png" >/dev/null 2>&1; echo "$1"
 }

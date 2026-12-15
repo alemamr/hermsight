@@ -404,7 +404,7 @@ if __name__ == "__main__":
             s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption())
         (HOME / "hermsight/lab.p8").write_bytes(pem)
         write(HOME / "hermsight/apns.json", {"key_path": os.environ.get("LIVE_INSIDE", str(HOME)) + "/hermsight/lab.p8", "key_id": "A" * 10, "team_id": "B" * 10})
-        phone("apple", apns={"token": "ab" * 32, "environment": "sandbox", "topic": "app.handheldforhermes.ios"})
+        phone("apple", apns={"token": "ab" * 32, "environment": "sandbox", "topic": "app.hermsight.ios"})
         r = ask_for_test("apple")
         (HOME / "hermsight/apns.json").unlink()
         (HOME / "hermsight/devices/apple.json").unlink()

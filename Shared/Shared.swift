@@ -13,7 +13,7 @@ nonisolated struct WidgetSnapshot: Codable, Sendable, Equatable {
     var unread = 0
     var updatedAt = Date.distantPast
 
-    static let group = "group.app.handheldforhermes.ios"
+    static let group = "group.app.hermsight.ios"
     private static var url: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: "widgets.json")
     }
@@ -37,20 +37,20 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
 }
 
 nonisolated enum DeepLink {
-    static let scheme = "handheldforhermes"
+    static let scheme = "hermsight"
     static func session(_ id: String) -> URL {
         URL(
             string:
-                "handheldforhermes://session/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)")
+                "hermsight://session/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)")
             ?? newChat
     }
 
     static func board(_ id: String) -> URL {
         URL(
-            string: "handheldforhermes://board/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)"
+            string: "hermsight://board/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)"
         )
             ?? boards
     }
-    static let newChat = URL(string: "handheldforhermes://new")!
-    static let boards = URL(string: "handheldforhermes://boards")!
+    static let newChat = URL(string: "hermsight://new")!
+    static let boards = URL(string: "hermsight://boards")!
 }

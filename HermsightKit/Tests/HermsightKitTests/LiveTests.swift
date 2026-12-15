@@ -402,7 +402,7 @@ private actor SharedLogin {
             $0.name == "code"
         }!.value!
         let link = try #require(
-            PairLink("handheldforhermes://pair?u=\(lab!.absoluteString)&c=\(code)&k=\(verifier)&n=tester"))
+            PairLink("hermsight://pair?u=\(lab!.absoluteString)&c=\(code)&k=\(verifier)&n=tester"))
         let t = try await flow.redeem(link)
         #expect(!t.refreshToken.isEmpty)
         let api = HermesAPI(base: lab!, store: MemoryTokenStore(t))

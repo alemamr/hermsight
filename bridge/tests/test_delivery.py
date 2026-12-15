@@ -83,7 +83,7 @@ class T(unittest.TestCase):
         D.process_spool()
         D.process_spool()
         self.assertEqual(len(got), 1)
-        self.assertEqual(got[0]["click"], "handheldforhermes://session/local-1%2F2")
+        self.assertEqual(got[0]["click"], "hermsight://session/local-1%2F2")
         self.assertFalse(self.spool())
 
     def test_retries_until_it_works(self):
@@ -157,7 +157,7 @@ class T(unittest.TestCase):
 
     def test_apns_request(self):
         (D.root() / "apns.json").write_text(json.dumps({"key_path": "x", "key_id": "K", "team_id": "T"}))
-        d = device(apns={"token": "ab" * 32, "environment": "sandbox", "topic": "app.handheldforhermes.ios"})
+        d = device(apns={"token": "ab" * 32, "environment": "sandbox", "topic": "app.hermsight.ios"})
         e = {"id": "e1", "kind": "approval", "title": 'say "hi"', "body": "a\nb", "session_id": "s", "prompt_id": "p", "generation": 3}
         http2 = mock.Mock()
         with mock.patch.object(D, "_apns_token", return_value="JWT"), mock.patch.object(D, "h2", http2):

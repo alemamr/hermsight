@@ -99,7 +99,7 @@ class Portable(unittest.TestCase):
         script = (
             "import sys, types, pathlib; p = types.ModuleType('t'); p.__path__ = [sys.argv[1]]; sys.modules['t'] = p\n"
             "from t import pair\n"
-            "pair.check = lambda: (pair.done('✓ ready'), pair.say(pair.qr.terminal(pair.qr.encode('handheldforhermes://pair'))), 0)[2]\n"
+            "pair.check = lambda: (pair.done('✓ ready'), pair.say(pair.qr.terminal(pair.qr.encode('hermsight://pair'))), 0)[2]\n"
             "raise SystemExit(pair.main(types.SimpleNamespace(action='check')))\n")
         env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1", "HERMES_HOME": self.home}
         r = subprocess.run([sys.executable, "-c", script, str(PLUGIN)], env=env, capture_output=True, timeout=30)

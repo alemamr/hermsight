@@ -19,7 +19,7 @@ actor KeychainTokenStore: TokenStore {
 
     private var query: [String: Any] {
         [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.handheldforhermes.tokens",
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.hermsight.tokens",
             kSecAttrAccount as String: account,
         ]
     }

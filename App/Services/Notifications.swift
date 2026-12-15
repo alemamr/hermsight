@@ -111,7 +111,7 @@ enum QuickAction {
 
 /// The backstop: even if a push is lost, iOS wakes the app now and then and it checks the computer itself.
 enum BackgroundRefresh {
-    static let id = "app.handheldforhermes.refresh"
+    static let id = "app.hermsight.refresh"
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
             nonisolated(unsafe) let task = task

@@ -398,7 +398,7 @@ class Setup:
 
     def link(self, code, verifier):
         fields = {"u": self.address, "c": code, "k": verifier, "n": self.username}
-        return "handheldforhermes://pair?" + urllib.parse.urlencode(fields)
+        return "hermsight://pair?" + urllib.parse.urlencode(fields)
 
 
 # Tailscale

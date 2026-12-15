@@ -272,7 +272,7 @@ def _post(url: str, data: bytes, headers: dict) -> int:
 
 
 def _link(place: str, name: str) -> str:
-    return f"handheldforhermes://{place}/" + urllib.parse.quote(name, safe="")
+    return f"hermsight://{place}/" + urllib.parse.quote(name, safe="")
 
 
 def send_ntfy(d: dict, e: dict) -> None:

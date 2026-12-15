@@ -192,7 +192,7 @@ import Speech
 /// Starting audio can take seconds when the system is busy, so it happens on its own queue and never holds up the screen.
 nonisolated private final class Microphone: @unchecked Sendable {
     private struct Unavailable: Error {}
-    private let queue = DispatchQueue(label: "app.handheldforhermes.microphone")
+    private let queue = DispatchQueue(label: "app.hermsight.microphone")
     private var engine: AVAudioEngine?
 
     func start(into request: SFSpeechAudioBufferRecognitionRequest) async throws {

@@ -12,7 +12,7 @@ const env = () => ({
   APNS_KEY: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
   APNS_KEY_ID: 'KEY1234567',
   APNS_TEAM_ID: 'TEAM123456',
-  APNS_TOPIC: 'app.handheldforhermes.ios',
+  APNS_TOPIC: 'app.hermsight.ios',
   ALLOW_SANDBOX: '1',
 })
 const token = 'ab'.repeat(32)
@@ -117,7 +117,7 @@ test('passes the locked alert on, unread', async () => {
     v = JSON.parse(p)
   assert.equal(host, 'api.push.apple.com')
   assert.equal(t, token)
-  assert.equal(h['apns-topic'], 'app.handheldforhermes.ios')
+  assert.equal(h['apns-topic'], 'app.hermsight.ios')
   assert.equal(h['apns-collapse-id'], id)
   assert.equal(h['apns-priority'], '10')
   assert.ok(Math.abs(Number(h['apns-expiration']) - Date.now() / 1000 - 600) < 5)

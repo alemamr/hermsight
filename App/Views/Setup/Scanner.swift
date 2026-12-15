@@ -12,7 +12,7 @@ struct Scanner: UIViewControllerRepresentable {
 final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let found: (String) -> Void
     private nonisolated(unsafe) let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "app.handheldforhermes.scanner")
+    private let queue = DispatchQueue(label: "app.hermsight.scanner")
     private var preview: AVCaptureVideoPreviewLayer?
     private var last = ""
     init(found: @escaping (String) -> Void) {

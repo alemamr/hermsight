@@ -82,7 +82,7 @@ class T(unittest.TestCase):
         sent = []
         D._post = lambda u, d, h: sent.append(json.loads(d)) or 200
         D.send_ntfy({"ntfy": {"topic": "hermsight-abcdefgh1234", "contents": True}}, {"id": "1", "kind": "board", "title": "Jobs", "body": "x", "board_id": "job-search"})
-        self.assertEqual(sent[0]["click"], "handheldforhermes://board/job-search")
+        self.assertEqual(sent[0]["click"], "hermsight://board/job-search")
 
 
 unittest.main()

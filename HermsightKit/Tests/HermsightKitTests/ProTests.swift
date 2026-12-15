@@ -377,19 +377,19 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
     @Test func reads() throws {
         let l = try #require(
             PairLink(
-                " handheldforhermes://pair?u=https%3A%2F%2Fmac.tail1.ts.net%3A44300&c=\(code)&k=\(key)&n=sam%20b\n"))
+                " hermsight://pair?u=https%3A%2F%2Fmac.tail1.ts.net%3A44300&c=\(code)&k=\(key)&n=sam%20b\n"))
         #expect(l.base.absoluteString == "https://mac.tail1.ts.net:44300")
         #expect(l.username == "sam b")
         #expect(l.hostName == "mac.tail1.ts.net")
-        #expect(PairLink("HANDHELDFORHERMES://PAIR?u=https://a.b&c=\(code)&k=\(key)")?.username == "hermes")
+        #expect(PairLink("HERMSIGHT://PAIR?u=https://a.b&c=\(code)&k=\(key)")?.username == "hermes")
     }
     @Test(arguments: [
-        "", "https://example.com", "handheldforhermes://new?text=hi", "handheldforhermes://pair",
-        "handheldforhermes://pair?u=https://a.b",
-        "handheldforhermes://pair?u=http://evil.example&c=CODE&k=KEY",
-        "handheldforhermes://pair?u=https://a:b@c.d&c=CODE&k=KEY",
-        "handheldforhermes://pair?u=ftp://x&c=CODE&k=KEY", "handheldforhermes://pair?u=a.b&c=CODE&k=KEY",
-        "handheldforhermes://pair?u=https://a.b&c=x&k=KEY",
+        "", "https://example.com", "hermsight://new?text=hi", "hermsight://pair",
+        "hermsight://pair?u=https://a.b",
+        "hermsight://pair?u=http://evil.example&c=CODE&k=KEY",
+        "hermsight://pair?u=https://a:b@c.d&c=CODE&k=KEY",
+        "hermsight://pair?u=ftp://x&c=CODE&k=KEY", "hermsight://pair?u=a.b&c=CODE&k=KEY",
+        "hermsight://pair?u=https://a.b&c=x&k=KEY",
     ])
     func refuses(_ s: String) {
         #expect(

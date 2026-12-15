@@ -9,7 +9,7 @@ public struct PairLink: Sendable, Hashable, Identifiable {
 
     public init?(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let c = URLComponents(string: t), c.scheme?.lowercased() == "handheldforhermes",
+        guard let c = URLComponents(string: t), c.scheme?.lowercased() == "hermsight",
             c.host?.lowercased() == "pair"
         else { return nil }
         func q(_ n: String) -> String { c.queryItems?.first { $0.name == n }?.value ?? "" }

@@ -6,7 +6,7 @@ nonisolated enum Secrets {
     enum Name: String { case sharePass, alertKey, relay, server, ntfyTopic }
     private static func query(_ n: Name) -> [String: Any] {
         [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.handheldforhermes.secrets",
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.hermsight.secrets",
             kSecAttrAccount as String: n.rawValue, kSecAttrAccessGroup as String: WidgetSnapshot.group,
         ]
     }
@@ -32,11 +32,11 @@ nonisolated enum Secrets {
         SecItemDelete(
             [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "app.handheldforhermes.secrets",
+                kSecAttrService as String: "app.hermsight.secrets",
                 kSecAttrAccessGroup as String: WidgetSnapshot.group,
             ] as CFDictionary)
         SecItemDelete(
-            [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.handheldforhermes.tokens"]
+            [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.hermsight.tokens"]
                 as CFDictionary)
     }
 }

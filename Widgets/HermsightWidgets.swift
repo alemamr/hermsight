@@ -239,7 +239,7 @@ struct StatusBody: View {
             }
         }
         .containerBackground(.background, for: .widget)
-        .widgetURL(URL(string: "handheldforhermes://today"))
+        .widgetURL(URL(string: "hermsight://today"))
     }
 }
 

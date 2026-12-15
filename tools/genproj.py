@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "Hermsight.xcodeproj"
 ALL = 2147483647  # every build action
-APP_ID = "app.handheldforhermes.ios"  # tools/set-id.sh changes this
+APP_ID = "app.hermsight.ios"  # tools/set-id.sh changes this
 objects = {}
 
 
