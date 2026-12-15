@@ -4,7 +4,7 @@ import AppKit
 // The order here is the order in the store. The first three are what most people see.
 // 9-lock is taken by hand: allow notifications in the simulator, lock it, then `xcrun simctl push` an approval.
 let shots: [(file: String, text: String)] = [
-    ("1-live", "Your Hermes agent,\nprivate on your iPhone"),
+    ("1-live", "See every step your\nHermes agent takes"),
     ("9-lock", "Approve from\nthe Lock Screen"),
     ("8-privacy", "Nothing is collected.\nSee for yourself"),
     ("2-board", "A page that keeps\nitself up to date"),
