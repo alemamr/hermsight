@@ -247,6 +247,22 @@ def ask_for_test(device):
     return json.loads(p.read_text("utf-8"))
 
 
+def settled(quiet=8, most=90):
+    """While it starts, Hermes loads every plugin again as its own installs land, and for that moment nothing a
+    plugin listens for reaches it. An alert lost there is lost inside Hermes, so the first turn waits until Hermes
+    has left the plugin alone for a while. Returns how often it was loaded."""
+    log, seen, calm, end = HOME / "logs/gateway.log", -1, time.time(), time.time() + most
+    while time.time() < end and time.time() - calm < quiet:
+        try:
+            n = len(re.findall(r"handheld-push \S+ loaded", log.read_text("utf-8", "replace")))
+        except OSError:
+            n = 0
+        if n != seen:
+            seen, calm = n, time.time()
+        time.sleep(0.5)
+    return seen
+
+
 def gateway():
     out = open(HOME / "gateway.out", "ab")
     p = subprocess.Popen([*(shlex.split(os.environ["LIVE_GATEWAY"]) if os.environ.get("LIVE_GATEWAY") else HERMES), "gateway", "run"], env=ENV, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
@@ -256,6 +272,7 @@ def gateway():
             raise AssertionError(f"the gateway ended with {p.returncode}")
         return pair.alive(f"http://127.0.0.1:{PORT}")
     wait("the gateway", up, 180)
+    print(f"      Hermes has loaded the plugin {settled()} time(s)", flush=True)
     return p
 
 
