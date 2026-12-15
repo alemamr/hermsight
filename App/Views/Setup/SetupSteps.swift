@@ -61,6 +61,7 @@ struct ComputerStep: View {
     @State private var reporting = false
     var body: some View {
         StepPage(number: 1, title: "On your computer", text: "The one Hermes runs on. This takes about a minute.") {
+            SetupRoadmap()
             Picker("Computer", selection: $kind) {
                 Text("Mac").tag("mac")
                 Text("Windows").tag("win")
@@ -80,7 +81,7 @@ struct ComputerStep: View {
                         ] : ["Open a **terminal** window.", "Type this and press **Enter**:"])
             CommandCard(command: SetupGuide.command(windows: kind == "win"))
             Text(
-                "It sets up anything that’s missing, then shows a square code. On a server, the code appears in the terminal."
+                "It sets up what’s missing on the computer, Tailscale included, then shows a square code. On a server, the code appears in the terminal."
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -116,6 +117,38 @@ struct ComputerStep: View {
             Button("I don’t have Hermes yet") { path.append(.install) }.controlSize(.large)
         }
         .sheet(isPresented: $reporting) { ReportView(report: .init(kind: .bug)) }
+    }
+}
+
+/// The whole setup at a glance, before anything is typed, so nothing later comes as a surprise.
+struct SetupRoadmap: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("The whole setup").font(.headline)
+            row("desktopcomputer", "Run one line on your computer", nil)
+            row(
+                "point.3.connected.trianglepath.dotted", "Turn on Tailscale on this iPhone",
+                "A free app that links your phone and computer privately. The next screen walks you through it.")
+            row("qrcode.viewfinder", "Scan the code your computer shows", nil)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+    }
+
+    private func row(_ symbol: String, _ title: String, _ text: String?) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                if let text { Text(text).font(.subheadline).foregroundStyle(.secondary) }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
