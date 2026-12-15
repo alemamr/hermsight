@@ -114,7 +114,8 @@ private struct RowView: View {
             case .user(let t, let a, let d): UserBubble(id: i.id, text: t, attachments: a, delivery: d, store: store)
             case .assistant(let t, let streaming):
                 AssistantMessage(
-                    text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date, worked: store.worked[i.id])
+                    text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date,
+                    worked: store.worked[i.id])
             case .command(let c, let o): CommandAnswer(command: c, output: o)
             case .aside(let title, let t, let symbol): AsideCard(title: title, text: t, symbol: symbol)
             case .notice(let t, let bad):

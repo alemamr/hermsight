@@ -9,7 +9,8 @@ enum SetupGuide {
 
     /// The PowerShell that comes with Windows doesn’t know “&&”.
     static func command(windows: Bool) -> String {
-        published.map { "hermes plugins install \($0) --enable \(windows ? ";" : "&&") hermes hermsight" }
+        // "--force" installs over a copy that is already there, so the same line works the second time too.
+        published.map { "hermes plugins install \($0) --enable --force \(windows ? ";" : "&&") hermes hermsight" }
             ?? "hermes hermsight"
     }
     static let getHermes = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
@@ -34,20 +35,20 @@ struct SetupFlow: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            WelcomeView { path.append(agreed ? .computer : .consent) }
+            WelcomeView { path.append(agreed ? .tailscale : .consent) }
                 .navigationDestination(for: SetupStep.self) { s in
                     switch s {
                     case .consent:
                         ConsentStep {
                             agreed = true
-                            path = [.computer]
+                            path = [.tailscale]
                         }
                     case .computer: ComputerStep(path: $path)
                     case .install: InstallStep()
                     case .tailscale: TailscaleStep(path: $path)
                     case .scan: ScanStep(path: $path)
                     case .manual: SignInForm(existing: nil)
-                    case .connecting(let l): ConnectingView(link: l) { path = [.computer, .tailscale, .scan] }
+                    case .connecting(let l): ConnectingView(link: l) { path = [.tailscale, .computer, .scan] }
                     }
                 }
         }

@@ -112,7 +112,9 @@ enum DemoData {
         ]
         for (n, s) in steps.enumerated() {
             if n == 3 {
-                event("reasoning.delta", ["text": "Two sites agree on the cheapest dates. Now I’ll check them against the budget."])
+                event(
+                    "reasoning.delta",
+                    ["text": "Two sites agree on the cheapest dates. Now I’ll check them against the budget."])
             }
             event("tool.start", ["tool_id": .string("l\(n)"), "name": .string(s.0), "args": s.1])
             var done: [String: JSONValue] = [
@@ -193,7 +195,8 @@ enum DemoData {
                         "content": "24 results", "tool_call_id": "a",
                     ],
                     [
-                        "role": "tool", "name": "browser_exec", "context": "https://jobs.example.com/product", "content": "ok",
+                        "role": "tool", "name": "browser_exec", "context": "https://jobs.example.com/product",
+                        "content": "ok",
                         "tool_call_id": "b",
                     ],
                     [

@@ -18,7 +18,9 @@ public enum Timing {
     /// of the reply that ended it. A turn still running has no entry, and neither has one without times.
     public static func worked(_ items: [ChatItem], running: Bool) -> [String: Double] {
         var out: [String: Double] = [:]
-        var start: Date?, end: Date?, reply: String?
+        var start: Date?
+        var end: Date?
+        var reply: String?
         func close() {
             if let start, let end, let reply {
                 let took = end.timeIntervalSince(start)

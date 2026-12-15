@@ -157,7 +157,8 @@ public enum Highlight {
                 i = stop
             } else if ch.isNumber, ch.isASCII {
                 var j = code.index(after: i)
-                while j < end, code[j].isASCII, code[j].isLetter || code[j].isNumber || code[j] == "." || code[j] == "_" {
+                while j < end, code[j].isASCII, code[j].isLetter || code[j].isNumber || code[j] == "." || code[j] == "_"
+                {
                     j = code.index(after: j)
                 }
                 out.append(Span(range: i..<j, tint: .number))
@@ -213,7 +214,9 @@ public enum Highlight {
             let line = code[i..<stop]
             if line.hasPrefix("@@") {
                 out.append(Span(range: i..<stop, tint: .section))
-            } else if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("diff ") || line.hasPrefix("index ") {
+            } else if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("diff ")
+                || line.hasPrefix("index ")
+            {
                 out.append(Span(range: i..<stop, tint: .comment))
             } else if line.hasPrefix("+") {
                 out.append(Span(range: i..<stop, tint: .added))

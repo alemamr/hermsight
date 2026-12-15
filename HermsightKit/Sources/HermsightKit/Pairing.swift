@@ -90,6 +90,7 @@ public enum Diagnosis: Sendable, Equatable {
                 "Open Tailscale on this iPhone and on your computer.",
                 "Check that both show the same account. If not, sign out on one and use the other’s.",
                 "Your computer should be in the list with a green dot.",
+                "Using an ad blocker or a DNS app, such as AdGuard, NextDNS or 1.1.1.1? It can hide your computer’s name. Turn it off, or in Tailscale’s settings turn on Use Tailscale DNS.",
             ]
         case .asleep:
             [
@@ -196,22 +197,40 @@ public enum Doctor {
             // A simulator shares the Mac's network; this shows the other side.
             if let v = ProcessInfo.processInfo.environment["HERMSIGHT_TAILSCALE_ON"] { return v == "1" }
         #endif
+        return tunnels().tailscale
+    }
+
+    /// Another VPN, or an ad blocker that works as one. An iPhone runs one at a time, so this one keeps Tailscale off.
+    public static func otherVPNIsOn() -> Bool {
+        #if DEBUG
+            if let v = ProcessInfo.processInfo.environment["HERMSIGHT_OTHER_VPN"] { return v == "1" }
+        #endif
+        let t = tunnels()
+        return t.other && !t.tailscale
+    }
+
+    /// Whether an address on a tunnel is one Tailscale hands out (100.64.0.0 to 100.127.255.255).
+    static func isTailscale(address ip: UInt32) -> Bool { ip >> 22 == 0x6440_0000 >> 22 }
+
+    private static func tunnels() -> (tailscale: Bool, other: Bool) {
+        var found = (tailscale: false, other: false)
         var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0 else { return false }
+        guard getifaddrs(&list) == 0 else { return found }
         defer { freeifaddrs(list) }
         var i = list
         while let a = i?.pointee {
             i = a.ifa_next
+            let name = String(cString: a.ifa_name)
             guard let sa = a.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET),
-                String(cString: a.ifa_name)
-                    .hasPrefix("utun"), a.ifa_flags & UInt32(IFF_UP) != 0
+                ["utun", "ipsec", "ppp", "tun", "tap"].contains(where: name.hasPrefix),
+                a.ifa_flags & UInt32(IFF_UP) != 0
             else { continue }
             let ip = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
                 UInt32(bigEndian: $0.pointee.sin_addr.s_addr)
             }
-            if ip >> 22 == 0x6440_0000 >> 22 { return true }
+            if isTailscale(address: ip) { found.tailscale = true } else { found.other = true }
         }
-        return false
+        return found
     }
 
     static func isOffline() async -> Bool {

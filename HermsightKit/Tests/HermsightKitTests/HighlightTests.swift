@@ -19,7 +19,10 @@ private func marks(_ code: String, _ language: String) -> [String] {
 
     @Test func pythonCode() {
         let got = marks("def f(x):\n    \"\"\"two\n    lines\"\"\"\n    return None  # done", "python")
-        #expect(got == ["keyword:def", "string:\"\"\"two\n    lines\"\"\"", "keyword:return", "keyword:None", "comment:# done"])
+        #expect(
+            got == [
+                "keyword:def", "string:\"\"\"two\n    lines\"\"\"", "keyword:return", "keyword:None", "comment:# done",
+            ])
     }
 
     @Test func aStrayQuoteEndsWithItsLine() {
@@ -45,10 +48,13 @@ private func marks(_ code: String, _ language: String) -> [String] {
     /// Whatever arrives, the spans stay inside the text, in order, and never overlap.
     @Test func neverBreaksOnOddText() {
         var rng = SystemRandomNumberGenerator()
-        let pieces = ["\"", "'", "`", "/*", "*/", "//", "#", "\\", "\n", "let", "é", "👩‍💻", "0x1F", " ", "\"\"\"", "@@", "+", "-"]
+        let pieces = [
+            "\"", "'", "`", "/*", "*/", "//", "#", "\\", "\n", "let", "é", "👩‍💻", "0x1F", " ", "\"\"\"", "@@", "+", "-",
+        ]
         for language in ["swift", "python", "js", "json", "sql", "bash", "diff", "rust", "go", "yaml"] {
             for _ in 0..<200 {
-                let code = (0..<Int.random(in: 0...30, using: &rng)).map { _ in pieces.randomElement(using: &rng)! }.joined()
+                let code = (0..<Int.random(in: 0...30, using: &rng)).map { _ in pieces.randomElement(using: &rng)! }
+                    .joined()
                 var last = code.startIndex
                 for s in Highlight.spans(code, language: language) {
                     #expect(s.range.lowerBound >= last && s.range.upperBound <= code.endIndex && !s.range.isEmpty)
@@ -117,7 +123,9 @@ private func marks(_ code: String, _ language: String) -> [String] {
 }
 
 @Suite struct WorkLineTests {
-    private func tool(_ id: String, _ name: String, _ detail: String, _ state: ToolRun.State = .done, _ s: Double? = nil)
+    private func tool(
+        _ id: String, _ name: String, _ detail: String, _ state: ToolRun.State = .done, _ s: Double? = nil
+    )
         -> ChatItem
     {
         ChatItem(id: id, content: .tool(ToolRun(name: name, detail: detail, state: state, seconds: s)))
@@ -155,5 +163,20 @@ private func marks(_ code: String, _ language: String) -> [String] {
         #expect(WorkLine.title([b, a]) == "Ran a command + 1 command" && WorkLine.title([]) == "")
         #expect(WorkLine.state([a, b]) == .running && WorkLine.state([b]) == .done)
         #expect(WorkLine.seconds([a, b]) == nil && WorkLine.lines([]).isEmpty)
+    }
+}
+
+@Suite struct TunnelTests {
+    private func ip(_ a: UInt32, _ b: UInt32, _ c: UInt32, _ d: UInt32) -> UInt32 { a << 24 | b << 16 | c << 8 | d }
+
+    /// Tailscale hands out 100.64.0.0 to 100.127.255.255. Anything else on a tunnel is another VPN.
+    @Test func whichTunnelAddressesAreTailscale() {
+        #expect(Doctor.isTailscale(address: ip(100, 64, 0, 1)) && Doctor.isTailscale(address: ip(100, 127, 255, 254)))
+        #expect(!Doctor.isTailscale(address: ip(100, 63, 255, 255)) && !Doctor.isTailscale(address: ip(100, 128, 0, 0)))
+        #expect(!Doctor.isTailscale(address: ip(10, 8, 0, 2)) && !Doctor.isTailscale(address: ip(198, 18, 0, 1)))
+    }
+
+    @Test func aNameThatCannotBeLookedUpMentionsDNSApps() {
+        #expect(Diagnosis.otherAccount.steps.contains { $0.contains("AdGuard") && $0.contains("Tailscale DNS") })
     }
 }

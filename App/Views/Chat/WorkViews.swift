@@ -118,7 +118,10 @@ struct WorkLineLabel<Trailing: View>: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: state == .failed ? "exclamationmark.triangle.fill" : symbol)
                 .font(.footnote)
-                .foregroundStyle(state == .failed ? AnyShapeStyle(.red) : state == .running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .foregroundStyle(
+                    state == .failed
+                        ? AnyShapeStyle(.red) : state == .running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
+                )
                 .symbolEffect(.pulse, options: .repeating, isActive: state == .running && !still)
                 .frame(width: 20)
                 .accessibilityHidden(true)

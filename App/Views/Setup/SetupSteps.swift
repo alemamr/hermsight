@@ -60,8 +60,7 @@ struct ComputerStep: View {
     @AppStorage("setupComputer") private var kind = "mac"
     @State private var reporting = false
     var body: some View {
-        StepPage(number: 1, title: "On your computer", text: "The one Hermes runs on. This takes about a minute.") {
-            SetupRoadmap()
+        StepPage(number: 2, title: "On your computer", text: "The one Hermes runs on. This takes about a minute.") {
             Picker("Computer", selection: $kind) {
                 Text("Mac").tag("mac")
                 Text("Windows").tag("win")
@@ -81,7 +80,7 @@ struct ComputerStep: View {
                         ] : ["Open a **terminal** window.", "Type this and press **Enter**:"])
             CommandCard(command: SetupGuide.command(windows: kind == "win"))
             Text(
-                "It sets up what’s missing on the computer, Tailscale included, then shows a square code. On a server, the code appears in the terminal."
+                "It sets up what’s missing, then shows a square code. If it opens Tailscale on the computer, sign in with **the same account** you used on this iPhone. On a server, the code appears in the terminal."
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -105,7 +104,11 @@ struct ComputerStep: View {
                     Help(
                         says: "It’s waiting for Tailscale",
                         means:
-                            "Tailscale is the free app that connects your phone and computer. Finish signing in to it in the window that opened."
+                            "Finish signing in to Tailscale in the window that opened on the computer. Use the same account as on this iPhone."
+                    )
+                    Help(
+                        says: "“already exists”",
+                        means: "The add-on is there already. Type  hermes hermsight  on its own and press Return."
                     )
                     Button("Report a problem", systemImage: "exclamationmark.bubble") { reporting = true }
                 }
@@ -113,42 +116,10 @@ struct ComputerStep: View {
             }
             .font(.subheadline.weight(.medium))
         } actions: {
-            BigButton("I see the code") { path.append(Doctor.tailscaleIsOn() ? .scan : .tailscale) }
+            BigButton("I see the code") { path.append(.scan) }
             Button("I don’t have Hermes yet") { path.append(.install) }.controlSize(.large)
         }
         .sheet(isPresented: $reporting) { ReportView(report: .init(kind: .bug)) }
-    }
-}
-
-/// The whole setup at a glance, before anything is typed, so nothing later comes as a surprise.
-struct SetupRoadmap: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("The whole setup").font(.headline)
-            row("desktopcomputer", "Run one line on your computer", nil)
-            row(
-                "point.3.connected.trianglepath.dotted", "Turn on Tailscale on this iPhone",
-                "A free app that links your phone and computer privately. The next screen walks you through it.")
-            row("qrcode.viewfinder", "Scan the code your computer shows", nil)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-    }
-
-    private func row(_ symbol: String, _ title: String, _ text: String?) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(width: 30)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                if let text { Text(text).font(.subheadline).foregroundStyle(.secondary) }
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -178,27 +149,41 @@ struct InstallStep: View {
 struct TailscaleStep: View {
     @Binding var path: [SetupStep]
     @State private var on = Doctor.tailscaleIsOn()
+    @State private var otherVPN = Doctor.otherVPNIsOn()
     var body: some View {
         StepPage(
-            number: 2, title: on ? "Tailscale is on" : "Turn on Tailscale",
-            text: on
-                ? "Your iPhone can reach your computer from anywhere, and nobody else can."
-                : "Tailscale is a free app that connects this iPhone to your computer privately, from anywhere."
+            number: 1, title: on ? "Tailscale is on" : "First, get Tailscale",
+            text:
+                "Hermes lives on your computer. Tailscale is a free app that lets this iPhone reach it privately, from anywhere, without opening your computer to the internet."
         ) {
             if on {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 72))
+                Label("This iPhone is ready.", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
                     .foregroundStyle(.green)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
-                    .accessibilityHidden(true)
+                Text(
+                    "Remember which account you signed in to Tailscale with: Apple, Google or another. You’ll use **the same one** on your computer in the next step."
+                )
+                .foregroundStyle(.secondary)
             } else {
                 Numbered(items: [
-                    "Get **Tailscale** from the App Store.",
-                    "Open it and sign in with **the same account as on your computer**.",
+                    "Get **Tailscale** from the App Store. The button below opens it.",
+                    "Open it and sign in. Any account works. You’ll use **the same one** on your computer.",
                     "Turn on the switch at the top. When iOS asks to add a VPN, tap **Allow**.",
                     "Come back here. This page notices by itself.",
                 ])
+                if otherVPN {
+                    Label {
+                        Text(
+                            "Another VPN is on. An iPhone runs one at a time, and ad blockers such as AdGuard count. Turning Tailscale on switches the other one off, and switching it back on turns Tailscale off."
+                        )
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.subheadline)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                }
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Waiting for Tailscale").foregroundStyle(.secondary)
@@ -206,15 +191,17 @@ struct TailscaleStep: View {
             }
         } actions: {
             if on {
-                BigButton("Continue") { path.append(.scan) }
+                BigButton("Continue") { path.append(.computer) }
             } else {
                 BigButton("Open Tailscale") { SetupGuide.openTailscale() }
-                Button("I reach Hermes another way") { path.append(.scan) }.controlSize(.large)
+                Button("I reach Hermes another way") { path.append(.computer) }.controlSize(.large)
             }
         }
         .task {
             while !Task.isCancelled {
                 let v = Doctor.tailscaleIsOn()
+                let other = Doctor.otherVPNIsOn()
+                if other != otherVPN { withAnimation { otherVPN = other } }
                 if v != on {
                     withAnimation { on = v }
                     if v { Haptics.success() }
@@ -234,14 +221,29 @@ struct ScanStep: View {
     private var hasCamera: Bool { AVCaptureDevice.default(for: .video) != nil }
 
     var body: some View {
-        StepPage(number: step, title: "Scan the code", text: "Point the camera at the square on your computer.") {
+        StepPage(
+            number: step, title: "Scan the code",
+            text: "Point the camera at the square on your computer, or paste the code, or type the address."
+        ) {
             ZStack {
                 if hasCamera && camera == .authorized {
                     Scanner { read($0) }
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "qrcode.viewfinder").font(.system(size: 56)).foregroundStyle(.secondary)
-                        if hasCamera && camera == .denied {
+                        if hasCamera && camera == .notDetermined {
+                            Text("The camera is used only to read this code. Nothing is recorded or kept.")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                            Button("Scan with the camera") {
+                                Task {
+                                    _ = await AVCaptureDevice.requestAccess(for: .video)
+                                    camera = AVCaptureDevice.authorizationStatus(for: .video)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                        } else if hasCamera && camera == .denied {
                             Text("Hermsight can’t use the camera.").font(.headline)
                             Button("Open Settings") {
                                 if let u = URL(string: UIApplication.openSettingsURLString) {
@@ -274,12 +276,6 @@ struct ScanStep: View {
                 .labelStyle(.titleAndIcon)
                 .buttonBorderShape(.capsule)
             if step != nil { Button("Type the address instead") { path.append(.manual) }.controlSize(.large) }
-        }
-        .task {
-            if hasCamera && camera == .notDetermined {
-                _ = await AVCaptureDevice.requestAccess(for: .video)
-                camera = AVCaptureDevice.authorizationStatus(for: .video)
-            }
         }
         .onAppear { found = false }
     }
