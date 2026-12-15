@@ -4,6 +4,7 @@ import SwiftUI
 struct NotificationSettings: View {
     @Environment(PushModel.self) private var push
     @Environment(InboxModel.self) private var inbox
+    @Environment(AutomationsModel.self) private var automations
     @AppStorage(Prefs.previews) private var previews = true
 
     var body: some View {
@@ -84,7 +85,7 @@ struct NotificationSettings: View {
                 Toggle("A task finishes", isOn: $push.onDone)
                 Toggle("Hermes needs an answer or approval", isOn: $push.onApproval)
                 Toggle("Something fails", isOn: $push.onFailure)
-                Toggle("An automation finishes", isOn: $push.onCron)
+                Toggle("An automation has something to report", isOn: $push.onCron)
                 Toggle("A board alert goes off", isOn: $push.onBoard)
                 Picker("Only for tasks longer than", selection: $push.minSeconds) {
                     Text("Any length")
@@ -95,6 +96,24 @@ struct NotificationSettings: View {
                         .tag(120)
                     Text("10 minutes")
                         .tag(600)
+                }
+            }
+            if push.onCron, !automations.jobs.isEmpty {
+                Section {
+                    ForEach(automations.jobs) { j in
+                        Toggle(isOn: Binding(get: { push.alerts(for: j) }, set: { push.setAlerts($0, for: j) })) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(j.name).lineLimit(2)
+                                Text(j.isPaused ? "Paused" : j.scheduleText).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Automations")
+                } footer: {
+                    Text(
+                        "You hear from an automation only when a run has something to say or fails. Quiet runs never alert. One that keeps its results on your computer stays off until you turn it on here."
+                    )
                 }
             }
             Section {

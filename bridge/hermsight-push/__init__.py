@@ -5,13 +5,14 @@ whichever gateway process owns the lock, does the sending and keeps retrying unt
 """
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 import threading
 import time
 from pathlib import Path
 
-from . import delivery, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import delivery, jobs, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -59,6 +60,8 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
         secs = time.time() - t["started"]
         bad = bool(failed or not completed)
         cron = str(platform or "").lower() == "cron"
+        if cron and (delivery.home() / "cron" / "output").is_dir():
+            return None  # what a scheduled run said is read from where Hermes keeps it, silence and all
         body = delivery.plain(t.get("answer", ""))
         if bad and not body:
             reason = str(turn_exit_reason or "").split("(", 1)[0].strip()
@@ -126,6 +129,6 @@ def register(ctx):
         _LOG.info("hermsight-push: phone tools not added (%s)", type(ex).__name__)
     ctx.register_cli_command("hermsight", "Connect the Hermsight iPhone app", _cli_setup, _cli_run)
     if delivery.in_gateway():
-        stop = delivery.start_worker(watch.Watcher)
+        stop = delivery.start_worker([watch.Watcher, functools.partial(jobs.Watcher, clean=delivery.plain)])
         ctx.on_unload(stop.set)
     _LOG.info("hermsight-push %s loaded", delivery.VERSION)

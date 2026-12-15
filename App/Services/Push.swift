@@ -68,6 +68,17 @@ import UserNotifications
             save()
         }
     }
+    /// The automations the person switched on or off themselves. The rest follow where Hermes sends them.
+    private(set) var jobs = UserDefaults.standard.dictionary(forKey: "pushJobs") as? [String: Bool] ?? [:]
+
+    /// One that Hermes sends somewhere alerts this iPhone too. One that stays on the computer doesn't, until asked.
+    func alerts(for job: CronJob) -> Bool { jobs[job.id] ?? (job.deliver != "local") }
+    func setAlerts(_ on: Bool, for job: CronJob) {
+        jobs[job.id] = on
+        UserDefaults.standard.set(jobs, forKey: "pushJobs")
+        save()
+    }
+
     var minSeconds = UserDefaults.standard.integer(forKey: "pushMin") {
         didSet {
             UserDefaults.standard.set(minSeconds, forKey: "pushMin")
@@ -113,6 +124,8 @@ import UserNotifications
         test = .idle
         testResult = nil
         ntfyEnabled = false
+        jobs = [:]
+        UserDefaults.standard.removeObject(forKey: "pushJobs")
         Secrets.save(.ntfyTopic, nil)
         topic = Self.newTopic()
     }
@@ -255,6 +268,7 @@ import UserNotifications
             "utc_offset": .number(Double(TimeZone.current.secondsFromGMT() / 60)),
         ]
         d["quiet"] = quiet ? ["from": .number(Double(quietFrom)), "to": .number(Double(quietTo))] : nil
+        if !jobs.isEmpty { d["jobs"] = .object(jobs.mapValues(JSONValue.bool)) }
         if deviceToken != nil { d["alert_key"] = .string(Self.key().base64EncodedString()) }
         if let r = relay, deviceToken == r.token {
             d["relay"] = ["url": .string(r.relay.absoluteString), "address": .string(r.address)]

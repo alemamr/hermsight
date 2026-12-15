@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -227,6 +227,10 @@ def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
     kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
     if kinds.get({"question": "approval"}.get(kind, kind), True) is False:
         return False
+    if e.get("job_id"):  # each scheduled job can be turned off, or on, by itself
+        on = (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"])
+        if on is False or on is not True and e.get("local"):
+            return False
     if kind in URGENT:
         return True
     if kind == "done" and float(e.get("seconds") or 0) < float(d.get("min_seconds") or 0):
@@ -240,6 +244,7 @@ DISCREET = {
     "failed": "Hermes stopped early",
     "test": "Hermsight test",
     "board": "A board changed",
+    "cron": "A scheduled job has something for you",
     "note": "A note from Hermes",
 }
 NTFY_TAGS = {"approval": "raised_hand", "question": "question", "failed": "warning", "test": "bell"}
@@ -535,7 +540,8 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 lock.close()
                 return
     beat = due = look = tidied = spooled = 0.0
-    watcher = watcher_type(root(), record, _write) if watcher_type else None
+    types = watcher_type if isinstance(watcher_type, (list, tuple)) else [watcher_type] if watcher_type else []
+    watchers = [t(root(), record, _write) for t in types]
     while not (stop and stop.is_set()):
         try:
             now = time.time()
@@ -543,12 +549,13 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 _heartbeat()
                 beat = now
             process_requests()
-            if watcher and now - look > 10:
+            if watchers and now - look > 10:
                 look = now
-                try:
-                    watcher.check()
-                except Exception as ex:  # a strange board must never stop the sending
-                    _LOG.warning("hermsight-push: board check failed (%s)", type(ex).__name__)
+                for w in watchers:
+                    try:
+                        w.check()
+                    except Exception as ex:  # a strange board or job must never stop the sending
+                        _LOG.warning("hermsight-push: a check failed (%s)", type(ex).__name__)
             try:  # a chat in a terminal is another program: it leaves its alerts here without waking this one
                 changed = (root() / "spool").stat().st_mtime
             except OSError:
