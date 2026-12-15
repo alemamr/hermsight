@@ -81,7 +81,7 @@ struct CodeBlock: View {
             .padding(.horizontal, 12)
             Divider()
             ScrollView(.horizontal) {
-                Text(code)
+                Text(CodeColors.render(code, language: language))
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                     .padding(12)

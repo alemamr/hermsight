@@ -190,6 +190,11 @@ public actor HermesAPI {
         } catch HermesError.http(404, _) { return nil }
     }
 
+    /// A whole file, as it is on the computer.
+    public func download(_ path: String) async throws -> Data {
+        try await raw("GET", "/api/fs/download", query: ["path": path], timeout: 120)
+    }
+
     public func writeText(_ path: String, _ text: String) async throws {
         try await call("POST", "/api/fs/write-text", body: ["path": .string(path), "content": .string(text)])
     }

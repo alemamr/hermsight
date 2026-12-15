@@ -87,6 +87,7 @@ struct Banner: Identifiable, Hashable {
     func launch() async {
         if launching == nil {
             Dictation.tidy()
+            Previews.tidy()
             launching = Task { await start() }
         }
         await launching?.value

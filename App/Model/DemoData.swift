@@ -170,7 +170,7 @@ enum DemoData {
     ]
 
     static func reply(to text: String) -> String {
-        "This is the demo, so nothing was sent anywhere. Connected to your own Hermes, this is where the real answer streams in.\n\n**What you can do from here**\n\n- Start a task and put the phone away\n- Approve or refuse commands\n- Turn results into a dashboard that keeps itself current\n\n```swift\nprint(\"Hello from Hermes\")\n```"
+        "This is the demo, so nothing was sent anywhere. Connected to your own Hermes, this is where the real answer streams in.\n\n**What you can do from here**\n\n- Start a task and put the phone away\n- Approve or refuse commands\n- Turn results into a dashboard that keeps itself current\n\n```python\n# Every morning at 8\nfor job in new_jobs(since=\"yesterday\"):\n    board.add(job.title, job.company)\n```"
     }
 
     static let chats: [(String, JSONValue)] = [
