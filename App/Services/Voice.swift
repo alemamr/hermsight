@@ -63,31 +63,27 @@ import Speech
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .spokenAudio, options: .duckOthers)
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-            guard session.isInputAvailable, take == mine else {
-                error = "The microphone isn’t available right now."
-                return
-            }
-            let r = try AVAudioRecorder(
-                url: recording,
-                settings: [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
-                    AVEncoderBitRateKey: 48_000,
-                ])
+            try MicrophoneProblem.open(.default)
+            guard take == mine else { return }
+            let r: AVAudioRecorder
+            do {
+                r = try AVAudioRecorder(
+                    url: recording,
+                    settings: [
+                        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                        AVEncoderBitRateKey: 32_000,
+                    ])
+            } catch { throw MicrophoneProblem(step: "recorder", error) }
             r.isMeteringEnabled = true
             // Ten minutes is a long message, and keeps the upload small.
-            guard r.record(forDuration: 600) else {
-                error = "The microphone couldn’t start."
-                return
-            }
+            guard r.record(forDuration: 600) else { throw MicrophoneProblem(step: "recording") }
             try? FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.complete], ofItemAtPath: recording.path)
             recorder = r
             isListening = true
         } catch {
-            self.error = "The microphone isn’t available right now."
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            self.error = MicrophoneProblem.words(error)
         }
     }
 
@@ -157,7 +153,7 @@ import Speech
                 ).map({ _ in () }) { self?.stop() }
             }
         } catch {
-            self.error = "The microphone isn’t available right now."
+            self.error = MicrophoneProblem.words(error)
         }
     }
 
@@ -203,9 +199,46 @@ import Speech
     }
 }
 
+/// Which step of starting the microphone failed, and the number iOS gave for it. It is shown with the message, so a
+/// report of "the microphone doesn't work" says where to look.
+nonisolated struct MicrophoneProblem: Error {
+    var step: String
+    var code = 0
+
+    init(step: String, _ error: Error? = nil) {
+        self.step = step
+        code = (error as NSError?)?.code ?? 0
+    }
+
+    static func words(_ error: Error) -> String {
+        let p = error as? MicrophoneProblem ?? MicrophoneProblem(step: "start", error)
+        let busy = p.step == "input" ? "Something else is using it. " : ""
+        return "The microphone couldn’t start. \(busy)Try once more. (\(p.step) \(p.code))"
+    }
+
+    /// Gets the iPhone ready to listen. The finer settings are asked for first; an iPhone that refuses them still
+    /// has the plain ones.
+    static func open(_ mode: AVAudioSession.Mode) throws {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.record, mode: mode, options: .duckOthers)
+        } catch {
+            do { try session.setCategory(.record) } catch { throw MicrophoneProblem(step: "settings", error) }
+        }
+        do {
+            try session.setActive(true)
+        } catch {
+            // Whatever was sounding a moment ago may still be letting go.
+            Thread.sleep(forTimeInterval: 0.3)
+            do { try session.setActive(true) } catch { throw MicrophoneProblem(step: "session", error) }
+        }
+        // Without a microphone, or while a call has it, asking for its sound would crash.
+        guard session.isInputAvailable else { throw MicrophoneProblem(step: "input") }
+    }
+}
+
 /// Starting audio can take seconds when the system is busy, so it happens on its own queue and never holds up the screen.
 nonisolated private final class Microphone: @unchecked Sendable {
-    private struct Unavailable: Error {}
     private let queue = DispatchQueue(label: "app.hermsight.microphone")
     private var engine: AVAudioEngine?
 
@@ -227,19 +260,15 @@ nonisolated private final class Microphone: @unchecked Sendable {
     func stop() { queue.async { self.end() } }
 
     private func begin(_ request: SFSpeechAudioBufferRecognitionRequest) throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
-        // Without a microphone, or while a call has it, asking for its sound would crash.
-        guard session.isInputAvailable else { throw Unavailable() }
+        try MicrophoneProblem.open(.measurement)
         let engine = AVAudioEngine()
         self.engine = engine
         let node = engine.inputNode
         let format = node.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw Unavailable() }
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw MicrophoneProblem(step: "format") }
         node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch { throw MicrophoneProblem(step: "engine", error) }
     }
 
     private func end() {
