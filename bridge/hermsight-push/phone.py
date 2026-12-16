@@ -61,6 +61,33 @@ def _boards() -> dict[str, dict]:
     return out
 
 
+def _keeps_a_board(job: dict) -> bool:
+    prompt = str(job.get("prompt") or "")
+    return str(job.get("name") or "").startswith("Board: ") or ("/boards/" in prompt and ".json" in prompt)
+
+
+def jobs_without_a_board() -> list[dict]:
+    """Scheduled jobs that are running and that no board is built from. The same rule as `BoardIdeas.ideas` in the app."""
+    try:
+        v = json.loads((delivery.home() / "cron" / "jobs.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    v = v.get("jobs") if isinstance(v, dict) else v
+    jobs = [j for j in v if isinstance(j, dict) and isinstance(j.get("id"), str)] if isinstance(v, list) else []
+    keepers = [str(j.get("prompt") or "") for j in jobs if _keeps_a_board(j)]
+    out = []
+    for j in jobs:
+        if j.get("enabled") is False or j.get("state") == "paused" or _keeps_a_board(j):
+            continue
+        if any(f"/{j['id']}/" in k for k in keepers):
+            continue
+        s = j.get("schedule")
+        out.append({"id": j["id"], "name": str(j.get("name") or "")[:120],
+                    "schedule": j.get("schedule_display") or (s.get("display") if isinstance(s, dict) else s),
+                    "results_folder": f"~/.hermes/cron/output/{j['id']}/"})
+    return out[:LIMIT]
+
+
 def countable(board: dict) -> dict[str, float]:
     """What a goal can aim at; the same names as `BoardFacts.numbers`."""
     out: dict[str, float] = {}
@@ -143,6 +170,7 @@ def overview(_a: dict | None = None) -> dict:
                     "can_be_counted": countable(b)}
                    for i, b in _boards().items()],
         "goals": m["goals"], "alerts": m["rules"], "playbooks": m["playbooks"],
+        "scheduled_jobs_without_a_board": jobs_without_a_board(),
         "waiting_for_the_user": phone.get("loose") or [], "progress": phone.get("progress") or [],
         "phone_last_seen": phone.get("at"), "phones": len(delivery.devices()),
     }
@@ -244,8 +272,8 @@ def _schema(name: str, description: str, properties: dict, required: list[str]) 
 _S, _KIND = {"type": "string"}, {"type": "string", "enum": list(KINDS)}
 TOOLS = [
     ("phone_overview", overview, _schema(
-        "phone_overview", "What is in the user's phone app: boards, goals and their progress, alerts, playbooks, and "
-        "what is waiting for the user.", {}, [])),
+        "phone_overview", "What is in the user's phone app: boards, goals and their progress, alerts, playbooks, "
+        "what is waiting for the user, and which scheduled jobs have no board yet.", {}, [])),
     ("phone_save", save, _schema(
         "phone_save", "Add or change something in the user's phone app. Give `id` only to change an existing one. "
         "A goal counts something on a board; an alert tells the phone when a board changes in a certain way; a "

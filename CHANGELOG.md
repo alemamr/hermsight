@@ -36,3 +36,7 @@
 - Two chats working at once each have their own card on the Lock Screen. Before, one card switched between them with every step
 - What a scheduled job reported opens in full: tap its alert or its row under results, then read, copy or share it. Before, only the first lines could be seen. A job that reported to a chat app can report to the iPhone instead
 - Plugin 1.9.0: keeps the whole text of each scheduled result for two weeks, for the app to open
+- A chat with a long history opens on its last message. The list used to guess its own height, and after a few very long answers it could open on an empty stretch and stay blank until touched
+- The Boards tab suggests a board for each automation that has none, built from what the automation has already reported. An automation's own page offers the same
+- The notification settings say in one line whether alerts are on and when the last one came, with one button for whatever is still missing
+- Plugin 1.10.0: Hermes can see which scheduled jobs have no board, so asking it in a chat to make boards for them works too

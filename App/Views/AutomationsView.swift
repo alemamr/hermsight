@@ -121,6 +121,7 @@ private struct AutomationDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var runs: [CronRun] = []
     @State private var deleting = false
+    @State private var boarding: BoardIdeas.Idea?
     var body: some View {
         List {
             if let j = model.jobs.first(where: { $0.id == id }) {
@@ -166,6 +167,10 @@ private struct AutomationDetail: View {
                         }
                     }
                     Button("Edit", systemImage: "pencil") { edit(j) }
+                    // Offered for any job without a board, whether or not the suggestion was turned down.
+                    if let idea = BoardIdeas.ideas(jobs: model.jobs, dismissed: []).first(where: { $0.id == j.id }) {
+                        Button("Make a board from this", systemImage: "square.grid.2x2") { boarding = idea }
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
                 }
                 .confirmationDialog("Delete “\(j.name)”?", isPresented: $deleting, titleVisibility: .visible) {
@@ -182,6 +187,7 @@ private struct AutomationDetail: View {
         }
         .navigationTitle(model.jobs.first { $0.id == id }?.name ?? "Automation").navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .sheet(item: $boarding) { BoardFromJob(idea: $0) }
         .refreshable {
             await model.refresh()
             await load()

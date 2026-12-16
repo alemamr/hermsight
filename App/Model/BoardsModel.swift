@@ -15,6 +15,8 @@ import Observation
     private(set) var error: String?
     private(set) var changes: [String: BoardChanges] = [:]
     private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: "pinnedBoards") ?? []
+    /// Jobs the reader said no to, or already made a board from, so they aren't offered again.
+    private(set) var turnedDown: Set<String> = []
     @ObservationIgnored unowned var app: AppModel!
     @ObservationIgnored private var edits: [String: BoardEdits] = [:]
     @ObservationIgnored private var unsaved: Set<String> = []
@@ -43,6 +45,7 @@ import Observation
     func restore() async {
         seen = await DiskCache.shared.load([String: String].self, "boards-seen.json") ?? [:]
         pending = await DiskCache.shared.load([Pending].self, "boards-pending.json") ?? []
+        turnedDown = Set(await DiskCache.shared.load([String].self, "boards-turned-down.json") ?? [])
         unsaved = Set(await DiskCache.shared.load([String].self, "boards-unsaved.json") ?? [])
         for c in await DiskCache.shared.load([Cached].self, "boards.json") ?? [] {
             if let m = c.modified { modified[c.id] = m }
@@ -60,6 +63,7 @@ import Observation
         seen = [:]
         changes = [:]
         error = nil
+        turnedDown = []
     }
 
     private func put(_ id: String, _ json: String, fresh: Bool = false) {
@@ -243,6 +247,45 @@ import Observation
         await DiskCache.shared.save(v, "boards-pending.json")
         app.automations.refreshSoon()
         return id
+    }
+
+    // MARK: Boards offered for scheduled jobs
+
+    /// Scheduled jobs that report again and again and have no board yet.
+    var ideas: [BoardIdeas.Idea] { BoardIdeas.ideas(jobs: app.automations.jobs, dismissed: turnedDown) }
+
+    func turnDown(_ idea: BoardIdeas.Idea) {
+        turnedDown.insert(idea.id)
+        let v = Array(turnedDown)
+        Task { await DiskCache.shared.save(v, "boards-turned-down.json") }
+    }
+
+    /// Has Hermes build a board from what the job has reported, and keeps it current on `schedule`.
+    func create(from idea: BoardIdeas.Idea, title: String, schedule: String) async throws {
+        var id = BoardPrompts.slug(title)
+        if board(id) != nil || pending.contains(where: { $0.id == id }) {
+            id += "-" + UUID().uuidString.prefix(4).lowercased()
+        }
+        if app.isDemo {
+            app.toast("Connect your Hermes to create real dashboards")
+            return
+        }
+        guard let api = app.api else { throw HermesError.closed }
+        try await api.makeDirectory("~/.hermes/hermsight")
+        try await api.makeDirectory(BoardPrompts.directory)
+        if !schedule.isEmpty {
+            try await api.createCron(
+                name: "Board: \(title)", prompt: BoardIdeas.refresh(id: id, title: title, job: idea.job),
+                schedule: schedule)
+        }
+        let chat = app.newChat(draft: BoardIdeas.create(id: id, title: title, job: idea.job), send: true, open: false)
+        chat.titleOverride = "Dashboard: \(title)"
+        pending.append(
+            .init(id: id, title: title, icon: idea.icon, accent: idea.accent, chatID: chat.id, createdAt: .now))
+        let v = pending
+        await DiskCache.shared.save(v, "boards-pending.json")
+        turnDown(idea)
+        app.automations.refreshSoon()
     }
 
     func dismissPending(_ id: String) {

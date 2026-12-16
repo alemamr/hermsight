@@ -40,6 +40,27 @@ class Phone(unittest.TestCase):
         work = next(w for n, w, _ in F.TOOLS if n == name)
         return json.loads(F._tool(work)(a, session_id="s1"))
 
+    def test_says_which_scheduled_jobs_have_no_board(self):
+        self.assertEqual(self.call("phone_overview")["scheduled_jobs_without_a_board"], [], "no jobs file yet")
+        (self.home / "cron").mkdir()
+        made = "Update ~/.hermes/hermsight/boards/orders.json from ~/.hermes/cron/output/abc/"
+        (self.home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+            {"id": "abc", "name": "Orders", "schedule_display": "every 30m", "prompt": ""},
+            {"id": "def", "name": "Brief", "schedule": {"kind": "cron", "display": "0 8 * * *"}, "prompt": "Sum up"},
+            {"id": "off", "name": "Off", "enabled": False}, {"id": "p", "name": "Paused", "state": "paused"},
+            {"id": "b", "name": "Board: Prices", "prompt": "…/boards/prices.json"}, "junk", {"name": "no id"}]}))
+        got = self.call("phone_overview")["scheduled_jobs_without_a_board"]
+        self.assertEqual(got, [
+            {"id": "abc", "name": "Orders", "schedule": "every 30m", "results_folder": "~/.hermes/cron/output/abc/"},
+            {"id": "def", "name": "Brief", "schedule": "0 8 * * *", "results_folder": "~/.hermes/cron/output/def/"}])
+        # A job with a board made from it is no longer offered.
+        jobs = json.loads((self.home / "cron" / "jobs.json").read_text())
+        jobs["jobs"].append({"id": "b2", "name": "Board: Orders", "prompt": made})
+        (self.home / "cron" / "jobs.json").write_text(json.dumps(jobs))
+        self.assertEqual([j["id"] for j in self.call("phone_overview")["scheduled_jobs_without_a_board"]], ["def"])
+        (self.home / "cron" / "jobs.json").write_text("{")
+        self.assertEqual(self.call("phone_overview")["scheduled_jobs_without_a_board"], [])
+
     def test_goal(self):
         r = self.call("phone_save", kind="goal", title="Apply", board="jobs", metric="rows/t", target=50, period="week")
         self.assertEqual(r["saved"], "goal")

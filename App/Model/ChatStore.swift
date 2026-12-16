@@ -64,7 +64,9 @@ enum ChatRow: Identifiable, Hashable {
     @ObservationIgnored private var rebuilds = 0
     @ObservationIgnored private var refusals = 0
     @ObservationIgnored private var closed = false
-    @ObservationIgnored private var window = 150
+    /// How much of the chat is laid out, in characters and in items. "Show earlier messages" raises both.
+    @ObservationIgnored private var budget = 24_000
+    @ObservationIgnored private var most = 120
     @ObservationIgnored private var delivering = false
     @ObservationIgnored private var tried: Set<String> = []
 
@@ -103,7 +105,8 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     private func load() async {
-        guard let sid = sessionID, !app.isDemo else { return }
+        if app.isDemo { return await DemoData.late(self) }
+        guard let sid = sessionID else { return }
         guard let socket = app.socket, app.connection == .online else { return }
         if attached, !transcript.needsReplay { return }
         isLoading = rows.isEmpty
@@ -208,14 +211,16 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     func showEarlier() {
-        window += 200
+        budget += 40_000
+        most += 120
         regroup()
     }
 
     private func regroup() {
         let items = transcript.items
-        hasEarlier = items.count > window
-        rows = Self.group(Array(items.suffix(window)))
+        let shown = ChatScroll.shown(weights: items.map(\.weight), budget: budget, most: most)
+        hasEarlier = items.count > shown
+        rows = Self.group(Array(items.suffix(shown)))
         worked = Timing.worked(items, running: transcript.isRunning)
         latestWork = Timing.latestWork(items)
     }

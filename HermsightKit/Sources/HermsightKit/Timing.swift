@@ -63,4 +63,34 @@ public enum ChatScroll {
     public static func isPast(top: Double, room: Double, content: Double) -> Bool {
         top > 2 && top + room > content + 2
     }
+
+    /// How many of a chat's latest items to lay out. Every one of them is measured, so the list always knows its real
+    /// height and where its end is; a list that guesses can open on an empty stretch. What keeps that quick is a
+    /// limit on how much there is to measure, counted in characters, so a chat of short messages shows many of them
+    /// and a chat of very long answers shows fewer.
+    public static func shown(weights: [Int], budget: Int, least: Int = 12, most: Int = 120) -> Int {
+        var sum = 0
+        var n = 0
+        for w in weights.reversed() {
+            if n >= most { break }
+            if n >= least, sum + w > budget { break }
+            sum += w
+            n += 1
+        }
+        return n
+    }
+}
+
+extension ChatItem {
+    /// Roughly how much there is to draw. Steps fold into a line, so they count for little.
+    public var weight: Int {
+        switch content {
+        case .user(let t, let a, _): t.count + a.count * 40 + 40
+        case .assistant(let t, _): t.count + 80
+        case .command(let c, let o): c.count + (o?.count ?? 0) + 40
+        case .aside(_, let t, _): t.count + 80
+        case .notice(let t, _): t.count + 40
+        case .tool, .thought: 30
+        }
+    }
 }

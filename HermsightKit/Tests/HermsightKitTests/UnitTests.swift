@@ -517,4 +517,72 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(ChatScroll.isPast(top: 0, room: 600, content: 200) == false, "a chat shorter than the screen")
         #expect(ChatScroll.isPast(top: 50, room: 600, content: 200), "a short chat pushed down")
     }
+
+    @Test func aChatShowsAsMuchAsCanBeMeasuredQuickly() {
+        let short = Array(repeating: 60, count: 500)
+        #expect(ChatScroll.shown(weights: short, budget: 24_000) == 120, "many short messages, up to the most")
+        let long = Array(repeating: 9_000, count: 500)
+        #expect(ChatScroll.shown(weights: long, budget: 24_000) == 12, "very long answers, down to the least")
+        #expect(ChatScroll.shown(weights: [100, 100], budget: 24_000) == 2, "a short chat in full")
+        #expect(ChatScroll.shown(weights: [], budget: 24_000) == 0)
+        // The newest count first: one huge old message doesn't push the recent ones out.
+        #expect(ChatScroll.shown(weights: [50_000] + Array(repeating: 100, count: 30), budget: 24_000) == 30)
+        #expect(ChatScroll.shown(weights: short, budget: 64_000, most: 240) == 240, "after asking for earlier ones")
+        let step = ChatItem(id: "t", content: .thought("x", streaming: false))
+        let said = ChatItem(id: "a", content: .assistant(text: String(repeating: "a", count: 1000), streaming: false))
+        #expect(step.weight < 100 && said.weight > 1000)
+    }
+}
+
+@Suite struct BoardIdeaTests {
+    private func job(
+        _ id: String, _ name: String, _ prompt: String = "Do it", every: String = "every 30m",
+        enabled: Bool = true, ran: Bool = true
+    ) -> CronJob {
+        CronJob([
+            "id": .string(id), "name": .string(name), "prompt": .string(prompt), "schedule_display": .string(every),
+            "enabled": .bool(enabled), "last_run_at": ran ? .number(1_796_000_000) : .null,
+        ])!
+    }
+
+    @Test func offersABoardForEachRecurringJobWithoutOne() {
+        let orders = job("abc", "Orders")
+        let brief = job("def", "Morning brief", ran: false)
+        let jobs = [
+            brief, orders, job("p", "Paused", enabled: false),
+            job("b1", "Board: Prices", "Update ~/.hermes/hermsight/boards/prices.json"),
+            job("x", "Keeps a page", "Write /home/sam/.hermes/hermsight/boards/x.json every time"),
+        ]
+        let ideas = BoardIdeas.ideas(jobs: jobs, dismissed: [])
+        #expect(ideas.map(\.id) == ["abc", "def"], "running jobs only, those with results first")
+        #expect(BoardIdeas.ideas(jobs: jobs, dismissed: ["abc"]).map(\.id) == ["def"])
+        // Once a board is made from a job, the job that updates it names where the results are.
+        let made = job("b2", "Board: Orders", BoardIdeas.refresh(id: "orders", title: "Orders", job: orders))
+        #expect(BoardIdeas.ideas(jobs: jobs + [made], dismissed: []).map(\.id) == ["def"])
+        #expect(made.prompt.contains("/boards/orders.json"), "so Update now and Delete find the job")
+    }
+
+    @Test func aBoardIsNotRedrawnMoreThanHourly() {
+        #expect(BoardIdeas.pace("every 1m") == "every 1h")
+        #expect(BoardIdeas.pace("every 30m") == "every 1h")
+        #expect(BoardIdeas.pace("every 60m") == "every 1h")
+        #expect(BoardIdeas.pace("every 360m") == "every 6h")
+        #expect(BoardIdeas.pace("every 90m") == "every 90m")
+        #expect(BoardIdeas.pace("every 2d") == "every 48h")
+        #expect(BoardIdeas.pace("0 9,15 * * *") == "0 9,15 * * *")
+        #expect(BoardIdeas.pace("*/5 * * * *") == "every 1h")
+        #expect(BoardIdeas.pace("15 * * * *") == "every 1h")
+        #expect(BoardIdeas.pace("Daily at 8:00") == "0 8 * * *")
+        #expect(BoardIdeas.pace("") == "0 8 * * *")
+    }
+
+    @Test func theRequestPointsAtTheJobsOwnResults() {
+        let j = job("abc", "Orders", String(repeating: "p", count: 5000))
+        let ask = BoardIdeas.create(id: "orders", title: "Orders", job: j)
+        #expect(ask.contains("~/.hermes/cron/output/abc/"))
+        #expect(ask.contains("~/.hermes/hermsight/boards/orders.json"))
+        #expect(ask.count < 4000, "a long job description is cut")
+        #expect(BoardIdeas.look("Amazon orders").icon == "tag.fill")
+        #expect(BoardIdeas.look("Something unusual").accent == "indigo")
+    }
 }

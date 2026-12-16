@@ -192,6 +192,61 @@ import XCTest
         }
     }
 
+    /// An automation that has no board is offered one on the Boards tab, and the offer can be taken or turned down.
+    func testSuggestsABoardForAnAutomation() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Boards"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Boards"].tap()
+        let make = a.buttons["Make a board for Morning brief"].firstMatch
+        for _ in 0..<4 where !make.exists { a.swipeUp() }
+        XCTAssertTrue(make.waitForExistence(timeout: 5), "the automation without a board is suggested")
+        XCTAssertFalse(a.buttons["Make a board for Board: Job search"].exists, "a job that keeps a board is not")
+        XCTAssertFalse(a.buttons["Make a board for Weekly backup check"].exists, "nor is a paused one")
+        shot("idea")
+        make.tap()
+        XCTAssertTrue(a.navigationBars["Board from an automation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(a.staticTexts["Every day"].firstMatch.exists, "it updates at the automation's own pace")
+        shot("idea-sheet")
+        a.buttons["Cancel"].tap()
+        a.buttons["Don’t suggest Morning brief"].firstMatch.tap()
+        XCTAssertTrue(make.waitForNonExistence(timeout: 3), "turned down, it is not offered again")
+        // The automation's own page still offers it.
+        a.tabBars.buttons["Automations"].tap()
+        a.staticTexts["Morning brief"].firstMatch.tap()
+        XCTAssertTrue(a.buttons["Make a board from this"].waitForExistence(timeout: 5))
+        a.tabBars.buttons["Settings"].tap()
+        a.staticTexts["Notifications"].firstMatch.tap()
+        XCTAssertTrue(a.navigationBars["Notifications"].waitForExistence(timeout: 5))
+        shot("alerts")
+    }
+
+    /// A chat with a long history shows its last message as soon as it opens, without the reader touching it.
+    func testOpensALongChatAtItsEnd() throws {
+        let a = launch(demo: true, ["HERMSIGHT_DEMO_LONG": ProcessInfo.processInfo.environment["LONG"] ?? "120"])
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        let row = a.staticTexts["A long history"].firstMatch
+        let end = a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'That is everything so far'")).firstMatch
+        for round in 1...3 {
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.tap()
+            let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields.firstMatch
+            XCTAssertTrue(box.waitForExistence(timeout: 10))
+            for (wait, name) in [(0.5, "early"), (1.6, "settled")] {
+                Thread.sleep(forTimeInterval: wait)
+                shot("long-\(round)-\(name)")
+                guard end.exists else {
+                    XCTFail("the last message is drawn, \(name), time \(round)")
+                    continue
+                }
+                XCTAssertTrue(
+                    end.frame.minY > 80 && end.frame.maxY < box.frame.minY,
+                    "the last message is in view, \(name), time \(round): \(end.frame), box at \(box.frame.minY)")
+            }
+            a.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
     /// A picture on the clipboard goes into the message through the box's own Paste, and iOS never asks to allow it.
     func testPastesAPicture() throws {
         let size = CGSize(width: 80, height: 60)

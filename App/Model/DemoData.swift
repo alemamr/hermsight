@@ -36,7 +36,16 @@ enum DemoData {
                 "message_count": 2, "last_active": ago(15), "source": "cron", "model": "hermes",
             ],
         ]
-        app.chats.set((live + rows).compactMap(SessionRow.init))
+        var long: [JSONValue] = []
+        if longCount > 0 {
+            long = [
+                [
+                    "id": "demo-long", "title": "A long history", "preview": "Months of back and forth.",
+                    "message_count": .number(Double(longCount * 2)), "last_active": ago(1), "model": "hermes",
+                ]
+            ]
+        }
+        app.chats.set((live + long + rows).compactMap(SessionRow.init))
         app.commands.setDemo(commands)
         app.automations.set(
             [
@@ -47,7 +56,7 @@ enum DemoData {
                 ],
                 [
                     "id": "j2", "name": "Morning brief", "prompt": "Summarize my day",
-                    "schedule_display": "Daily at 8:00", "enabled": true, "next_run_at": ago(-9),
+                    "schedule_display": "0 8 * * *", "enabled": true, "next_run_at": ago(-9),
                     "last_run_at": ago(15), "last_status": "ok",
                 ],
                 [
@@ -86,6 +95,48 @@ enum DemoData {
                         "description": "Move 214 files out of Downloads", "choices": ["once", "session", "deny"],
                     ]))
         }
+    }
+
+    /// A test can ask for a chat with a long history that arrives after the chat is opened, the way a real one does:
+    /// first what the phone remembered, then the same from the computer.
+    static let longCount = Int(ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_LONG"] ?? "") ?? 0
+    static let longEnd = "That is everything so far."
+
+    static func late(_ store: ChatStore) async {
+        guard longCount > 0, store.id == "demo-long", store.rows.isEmpty else { return }
+        let parts = [
+            "Done. The short version: nothing changed since yesterday.",
+            "## What I found\n\n1. The first report was late by a day\n2. The second one had two rows that disagreed\n3. The third was fine\n\nI fixed the second and wrote down why, so the next run doesn’t trip on it again. The totals now match the bank export to the cent, and the difference came from a refund that was counted twice.",
+            "```python\nfor row in rows:\n    if row.total != row.parts_sum():\n        fix(row)\n        log(row.id)\n```\n\nThat loop is all it took.",
+            "| Week | Orders | Refunds |\n|---|---|---|\n| 1 | 212 | 4 |\n| 2 | 198 | 7 |\n| 3 | 240 | 2 |\n| 4 | 251 | 5 |\n\nWeek 4 was the best so far.",
+            "Yes.",
+            "Here is the longer answer you asked for. The supplier changed their price list at the start of the month, which moved three of your products below the margin you set. I left those three alone and marked them for you, because repricing them is your call. Everything else was repriced by the usual rule. I also checked the two listings that were suppressed last week: one is back, and the other still needs a new main picture before it can go live again. I can make that picture if you tell me which angle you want.\n\n- Margin floor: unchanged\n- Three products marked for you\n- One listing still suppressed",
+        ]
+        // Some answers run to many screens, which is what throws a list's guess at its own height.
+        let giant = (1...30).map { "Paragraph \($0). " + parts[5] }.joined(separator: "\n\n")
+        var messages: [JSONValue] = []
+        for n in 0..<longCount {
+            messages.append([
+                "role": "user", "text": .string("Question \(n + 1): how did the run go?"),
+                "row_id": .number(Double(n * 3 + 1)),
+            ])
+            if n % 3 == 1 {
+                messages.append([
+                    "role": "tool", "name": "terminal", "context": "python check.py", "content": "ok",
+                    "tool_call_id": .string("t\(n)"),
+                ])
+            }
+            let part = n % 7 == 3 ? giant : parts[n % parts.count]
+            let text = n == longCount - 1 ? part + "\n\n" + longEnd : part
+            messages.append(["role": "assistant", "text": .string(text), "row_id": .number(Double(n * 3 + 2))])
+        }
+        let snap: JSONValue = [
+            "display_messages": .array(messages), "info": ["title": "A long history", "model": "hermes"],
+        ]
+        try? await Task.sleep(for: .milliseconds(250))
+        store.demo { $0.load(snap) }
+        try? await Task.sleep(for: .milliseconds(900))
+        store.demo { $0.load(snap) }
     }
 
     /// A task in the middle of being done, so the tour shows what that looks like.

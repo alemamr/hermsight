@@ -11,58 +11,38 @@ struct NotificationSettings: View {
         @Bindable var push = push
         List {
             Section {
-                switch push.permission {
-                case .notAsked, .unknown: Button("Turn on alerts") { Task { await push.ask() } }
-                case .quiet:
-                    Label("On, quietly", systemImage: "bell.badge").foregroundStyle(.secondary)
+                Status(title: status.title, detail: status.detail, symbol: status.symbol, good: status.good)
+                switch status.step {
+                case .ask: Button("Turn on alerts") { Task { await push.ask() } }
+                case .loud:
                     Button("Let alerts make a sound and show on the Lock Screen") { Task { await push.ask() } }
-                case .denied:
-                    Button("Allow in iOS Settings") {
+                case .settings:
+                    Button("Open iOS Settings") {
                         if let u = URL(string: UIApplication.openNotificationSettingsURLString) {
                             UIApplication.shared.open(u)
                         }
                     }
-                case .allowed:
-                    Label("Allowed on this iPhone", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                case .computer: Button("Check again") { Task { await push.checkBridge() } }
+                case .none: EmptyView()
                 }
-            }
-            Section {
-                Delivery(title: "While the app is open", detail: "Instant", ok: push.permission == .allowed)
-                Delivery(
-                    title: "Instant alerts", detail: pushDetail,
-                    ok: push.bridgeVersion != nil && (push.ntfyEnabled || push.hasApplePush))
-                Delivery(
-                    title: "Background check", detail: "iOS decides when, usually a few times a day",
-                    ok: push.permission == .allowed)
-            } header: {
-                Text("How alerts reach you")
+                if status.canTest {
+                    Button("Send a test alert") { Task { await push.sendTest() } }
+                    if let r = push.testResult { Text(r).font(.subheadline).foregroundStyle(.secondary) }
+                }
             } footer: {
-                Text(
-                    "Every event is written down on your computer before it’s sent, so a missed alert still shows up under Today."
-                )
-            }
-
-            Section {
-                if push.bridgeVersion == nil {
-                    Text("Run  hermes hermsight  on your computer to turn on instant alerts.").font(.subheadline)
-                    Button("Check again") { Task { await push.checkBridge() } }
-                } else if push.hasApplePush {
-                    Label("On. Sealed by your computer, opened on this iPhone.", systemImage: "lock.fill")
-                        .foregroundStyle(.green)
-                } else if push.permission != .allowed {
-                    Text("Turn on alerts above and they arrive the moment something happens.").font(.subheadline)
-                } else {
-                    Text("Getting this iPhone ready for instant alerts.").font(.subheadline)
+                if status.good {
+                    Text(
+                        "Alerts are locked on your computer and only this iPhone can open them. Each one is also kept under Today."
+                    )
                 }
-                Button("Send a test") { Task { await push.sendTest() } }
-                if let r = push.testResult { Text(r).font(.subheadline).foregroundStyle(.secondary) }
-            } header: {
-                Text("Instant alerts")
             }
             Section {
                 DisclosureGroup("Advanced") {
                     if let v = push.bridgeVersion { LabeledContent("Add-on on your computer", value: "Version \(v)") }
+                    if push.bridgeVersion != nil {
+                        LabeledContent(
+                            "Sent through", value: push.hasApplePush ? "Apple" : push.ntfyEnabled ? "ntfy" : "Not yet")
+                    }
                     Toggle(
                         push.hasApplePush ? "Also send through the ntfy app" : "Send through the ntfy app",
                         isOn: $push.ntfyEnabled)
@@ -134,11 +114,47 @@ struct NotificationSettings: View {
         }
     }
 
-    private var pushDetail: String {
-        push.bridgeVersion == nil
-            ? "Not set up yet"
-            : push.hasApplePush
-                ? "Through Apple, locked end to end" : push.ntfyEnabled ? "Through ntfy" : "Getting ready"
+    private enum Step { case none, ask, loud, settings, computer }
+
+    /// One answer to "will I hear about it?", and the one thing to do when the answer is no.
+    private var status: (title: String, detail: String, symbol: String, good: Bool, step: Step, canTest: Bool) {
+        let route = push.hasApplePush || push.ntfyEnabled
+        switch push.permission {
+        case .notAsked, .unknown:
+            return (
+                "Alerts are off", "Turn them on to hear when a task finishes or Hermes needs an answer.", "bell.slash",
+                false, .ask, false
+            )
+        case .denied:
+            return (
+                "Alerts are off", "They are turned off for Hermsight in iOS Settings.", "bell.slash", false, .settings,
+                false
+            )
+        case .quiet, .allowed:
+            if push.bridgeVersion == nil {
+                return (
+                    "One step left", "Run  hermes hermsight  on your computer to finish turning alerts on.",
+                    "desktopcomputer", false, .computer, false
+                )
+            }
+            if !route {
+                return (
+                    "Almost ready", "Getting this iPhone ready. This takes a few seconds.", "hourglass", false, .none,
+                    true
+                )
+            }
+            if push.permission == .quiet {
+                return (
+                    "Alerts are on, quietly", "They arrive within seconds, without a sound and off the Lock Screen.",
+                    "bell.badge", true, .loud, true
+                )
+            }
+            var detail = "They arrive within seconds, whether this iPhone is locked or Hermsight is closed."
+            if let last = inbox.events.map(\.date).max() {
+                detail += " The last one came \(last.formatted(.relative(presentation: .named)))."
+            }
+            return ("Alerts are on", detail, "checkmark.circle.fill", true, .none, true)
+        }
     }
 
     private var hours: some View {
@@ -148,20 +164,18 @@ struct NotificationSettings: View {
         }
     }
 
-    private struct Delivery: View {
-        let title: String, detail: String, ok: Bool
+    private struct Status: View {
+        let title: String, detail: String, symbol: String, good: Bool
         var body: some View {
             Label {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
             } icon: {
-                Image(systemName: ok ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(
-                    ok ? .green : .secondary)
+                Image(systemName: symbol).font(.title3).foregroundStyle(good ? .green : .secondary)
             }
+            .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
         }
     }

@@ -9,9 +9,15 @@ struct MessageList: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var touching = false
     @State private var settled = Date.distantPast
+    @State private var ours = Date.distantPast
 
     private struct End: Equatable {
         var reached: Bool, past: Bool, content: Double, room: Double
+    }
+
+    private func toEnd() {
+        ours = .now
+        position.scrollTo(edge: .bottom)
     }
 
     /// Puts the list back on its last row. When a long run of steps folds into one line the chat becomes much shorter
@@ -20,9 +26,10 @@ struct MessageList: View {
     private func settle(content: Double, room: Double) {
         guard Date.now.timeIntervalSince(settled) > 0.25 else { return }
         settled = .now
+        ours = .now
         position.scrollTo(y: max(0, content - room))
         if !atBottom { atBottom = true }
-        Task { position.scrollTo(edge: .bottom) }
+        Task { toEnd() }
     }
 
     /// The last block of work is the one that's still moving.
@@ -30,7 +37,10 @@ struct MessageList: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            // Not a lazy stack. A lazy one guesses its height from the rows it has drawn, and after a few very tall
+            // answers the guess can be several times too big: the chat then opens at the end of an empty stretch and
+            // stays blank until it is touched. The store limits how much is here, so measuring all of it is quick.
+            VStack(alignment: .leading, spacing: 16) {
                 if store.hasEarlier {
                     Button("Show earlier messages") { store.showEarlier() }
                         .font(.subheadline)
@@ -57,7 +67,11 @@ struct MessageList: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, p, context in
-            touching = p == .interacting || p == .tracking || p == .decelerating
+            // A move the app didn't ask for is the reader's, whether by finger, by a tap on the status bar, by
+            // VoiceOver or by a keyboard.
+            touching =
+                p == .interacting || p == .tracking || p == .decelerating
+                || (p == .animating && Date.now.timeIntervalSince(ours) > 0.6)
             let g = context.geometry
             let top = g.contentOffset.y + g.contentInsets.top
             if p == .idle, ChatScroll.isPast(top: top, room: g.containerSize.height, content: g.contentSize.height) {
@@ -71,20 +85,20 @@ struct MessageList: View {
                 reached: top + g.containerSize.height >= g.contentSize.height - 120,
                 past: ChatScroll.isPast(top: top, room: g.containerSize.height, content: g.contentSize.height),
                 content: g.contentSize.height, room: g.containerSize.height)
-        } action: { old, new in
-            let moved = old.content == new.content && old.room == new.room
+        } action: { _, new in
             // A finger pulling past the end is the system's own bounce and comes back by itself.
             if new.past, !touching { return settle(content: new.content, room: new.room) }
             if new.reached {
                 if !atBottom { atBottom = true }
             } else if atBottom {
-                // The reader scrolled away, or the list changed size under them: a bar appeared, a reply grew.
-                if moved || touching { atBottom = false } else { position.scrollTo(edge: .bottom) }
+                // Only the reader leaves the end. Anything else that moves the list off it is put right: a bar
+                // that appeared, a reply that grew, or the screen still settling as the chat slides in.
+                if touching { atBottom = false } else { toEnd() }
             }
         }
         // Follow the reply only while the reader is already at the end; never pull them away from what they're reading.
-        .onChange(of: store.transcript.version) { if atBottom { position.scrollTo(edge: .bottom) } }
-        .onChange(of: jump) { withAnimation(.spring(duration: 0.35, bounce: 0)) { position.scrollTo(edge: .bottom) } }
+        .onChange(of: store.transcript.version) { if atBottom { toEnd() } }
+        .onChange(of: jump) { withAnimation(.spring(duration: 0.35, bounce: 0)) { toEnd() } }
         .overlay {
             if store.rows.isEmpty {
                 ViewThatFits(in: .vertical) {
