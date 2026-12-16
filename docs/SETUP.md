@@ -69,6 +69,25 @@ One small program, no database. With a free Cloudflare account:
 
 Or on any Linux host with Node 22+: `RELAY_SECRET=… APNS_KEY_FILE=… APNS_KEY_ID=… APNS_TEAM_ID=… APNS_TOPIC=… node server.mjs`, behind HTTPS, with your web server's access log turned off.
 
+## Voices for reading aloud
+
+The app’s Voice screen lists the voices Hermes has: the kind it is set to, and every entry under `tts.providers` in its `config.yaml`. Choosing one sets `tts.provider`, which changes how Hermes sounds everywhere it speaks. The reading speed is applied on the phone, so it works with any voice.
+
+To add a voice that runs on your computer, give Hermes a command that turns a text file into a sound file. `label` and `description` are what the app shows:
+
+```yaml
+tts:
+  providers:
+    my-voice:
+      type: command
+      label: My voice
+      description: Runs on this computer
+      command: 'my-tts --text-file {input_path} --out {output_path}'
+      output_format: wav
+```
+
+If the command fails, the app reads with the iPhone's voice instead. Don't delete an entry while it is the one in use: Hermes falls back to its default, Edge, which sends the text to Microsoft.
+
 ## What is kept on the computer
 
 Alerts, goals, playbooks and progress are kept in `~/.hermes/hermsight/app.json` on the computer, so they survive reinstalling.

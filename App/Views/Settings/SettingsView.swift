@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.haptics) private var haptics = true
     @AppStorage(Prefs.toolDetails) private var toolDetails = false
     @AppStorage(Prefs.progress) private var progress = true
+    @AppStorage(Prefs.stopGuard) private var stopGuard = StopGuard.ask.rawValue
     @State private var signingOut = false
     @State private var reporting = false
 
@@ -101,6 +102,15 @@ struct SettingsView: View {
                     Toggle("Keep steps open in older messages", isOn: $toolDetails)
                     Toggle("Haptics", isOn: $haptics)
                     Toggle("Progress and badges", isOn: $progress)
+                }
+                Section {
+                    Picker("Stop button", selection: $stopGuard) {
+                        ForEach(StopGuard.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                } header: {
+                    Text("Chats")
+                } footer: {
+                    Text((StopGuard(rawValue: stopGuard) ?? .ask).footer)
                 }
                 Section {
                     NavigationLink {

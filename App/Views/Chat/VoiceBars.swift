@@ -27,6 +27,22 @@ struct ReadingBar: View {
             .padding(.leading, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            Menu {
+                Picker("Speed", selection: Binding(get: { speaker.speed }, set: { speaker.setSpeed($0) })) {
+                    ForEach(ReadingSpeed.choices, id: \.self) {
+                        Text(ReadingSpeed.label($0)).accessibilityLabel(ReadingSpeed.spoken($0)).tag($0)
+                    }
+                }
+            } label: {
+                Text(ReadingSpeed.label(speaker.speed))
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Speed")
+            .accessibilityValue(ReadingSpeed.spoken(speaker.speed))
             Button("Stop reading", systemImage: "xmark") { speaker.stop() }
                 .buttonStyle(IconTap(style: AnyShapeStyle(.secondary)))
         }
@@ -69,9 +85,7 @@ struct TalkBar: View {
                     .buttonStyle(IconTap())
                     .font(.title)
             case .thinking where store.transcript.isRunning:
-                Button("Stop Hermes", systemImage: "stop.circle.fill") { Task { await store.stop() } }
-                    .buttonStyle(IconTap(style: AnyShapeStyle(.red)))
-                    .font(.title)
+                StopButton(store: store, title: "Stop Hermes")
             case .speaking:
                 Button("Speak now", systemImage: "mic.circle.fill") { talk.interrupt() }
                     .buttonStyle(IconTap())

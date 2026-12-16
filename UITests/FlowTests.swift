@@ -64,6 +64,85 @@ import XCTest
         XCTAssertTrue(a.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    /// A picture of the screen, kept only when a folder is named: `TEST_RUNNER_SHOTS=/some/folder tools/uitest.sh …`.
+    private func shot(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
+        let file = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
+    }
+
+    /// Stop sits where Send does, so a tap asks first. Voices and speed are offered where reading aloud is set up.
+    func testGuardsStopAndOffersVoices() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        a.staticTexts["Find the best flight to Tokyo"].firstMatch.tap()
+        let stop = a.buttons["Stop"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        stop.tap()
+        let question = a.staticTexts["Stop what Hermes is doing?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "a tap on Stop asks first")
+        shot("stop-asks")
+        // A tap anywhere else is "no".
+        a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "Hermes is still working after the question is turned down")
+        a.navigationBars.buttons.firstMatch.tap()
+        a.tabBars.buttons["Settings"].tap()
+        a.staticTexts["Manage Hermes"].firstMatch.tap()
+        let voice = a.staticTexts["Voice"].firstMatch
+        for _ in 0..<4 where !voice.isHittable { a.swipeUp() }
+        voice.tap()
+        XCTAssertTrue(a.navigationBars["Voice"].waitForExistence(timeout: 5))
+        shot("voice-iphone")
+        // The second pair of choices is for reading aloud; the first is for dictation.
+        let named = NSPredicate(format: "label == 'Hermes'")
+        let kinds = [a.buttons, a.cells, a.switches, a.otherElements].map { $0.matching(named) }
+        guard let hermes = kinds.first(where: { $0.count > 0 }) else {
+            return XCTFail("no Hermes choice: \(a.debugDescription.suffix(3000))")
+        }
+        hermes.element(boundBy: hermes.count - 1).tap()
+        let other = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Storyteller'")).firstMatch
+        for _ in 0..<3 where !other.isHittable { a.swipeUp() }
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "the voices Hermes has are listed")
+        other.tap()
+        XCTAssertTrue(other.isSelected, "the voice that was tapped is the one in use")
+        let faster = a.buttons["1.5 times"].firstMatch
+        for _ in 0..<3 where !faster.isHittable { a.swipeUp() }
+        faster.tap()
+        XCTAssertTrue(faster.isSelected)
+        shot("voice-hermes")
+        try audit(a, "Voice")
+        a.buttons["1 times"].firstMatch.tap()
+    }
+
+    /// After a message is sent in a chat longer than the screen, the message is in view, not an empty stretch below it.
+    func testStaysOnTheLatestMessage() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        a.buttons["New chat"].firstMatch.tap()
+        let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields["Message Hermes"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5))
+        let window = a.windows.firstMatch.frame
+        for n in 1...10 {
+            box.tap()
+            box.typeText("Message number \(n) with enough words in it to wrap onto a second line of its bubble")
+            a.buttons["Send"].firstMatch.tap()
+            let mine = a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Message number \(n) "))
+                .firstMatch
+            XCTAssertTrue(mine.waitForExistence(timeout: 5), "message \(n) is drawn after it is sent")
+            Thread.sleep(forTimeInterval: 0.7)
+            shot("send-\(n)")
+            let last = a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Message number'"))
+            let frames = (0..<last.count).map { last.element(boundBy: $0).frame }
+            XCTAssertTrue(
+                frames.contains { window.contains(CGPoint(x: $0.midX, y: $0.midY)) } || a.staticTexts.count > 3,
+                "something of the conversation is on screen after message \(n)")
+            XCTAssertTrue(mine.exists && window.intersects(mine.frame), "message \(n) is in view: \(mine.frame)")
+        }
+    }
+
     func testSendsMessagesInOrder() throws {
         let a = launch(demo: true)
         XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))

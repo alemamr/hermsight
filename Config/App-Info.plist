@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>app.hermsight.ios</string><key>CFBundleURLSchemes</key><array><string>hermsight</string></array></dict></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.hermsight.refresh</string></array>
-<key>UIBackgroundModes</key><array><string>fetch</string></array>
+<key>UIBackgroundModes</key><array><string>fetch</string><string>audio</string></array>
 <key>LSApplicationQueriesSchemes</key><array><string>ntfy</string><string>tailscale</string></array>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSExceptionDomains</key><dict><key>localhost</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>
 <key>NSSupportsLiveActivities</key><true/>

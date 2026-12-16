@@ -430,3 +430,57 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(CronJob.describe("0 20 * * 0").hasPrefix("Sundays at"))
     }
 }
+
+@Suite struct VoiceTests {
+    @Test func listsTheVoiceInUseAndTheOnesAddedOnTheComputer() {
+        let tts: JSONValue = [
+            "provider": "piper", "piper": ["voice": "en_US-amy-medium"],
+            "providers": [
+                "lab-voxtral-casual": ["type": "command", "command": "curl x", "label": "Voxtral, casual"],
+                "kokoro": ["command": "say"], "broken": ["type": "command"], "openai": ["command": "nope"],
+            ],
+        ]
+        let v = HermesVoice.list(tts)
+        #expect(v.map(\.id) == ["piper", "kokoro", "lab-voxtral-casual"])
+        #expect(v.map(\.title) == ["Piper", "Kokoro", "Voxtral, casual"])
+        #expect(v.map(\.isCurrent) == [true, false, false])
+        #expect(v.map(\.isLocal) == [false, true, true])
+    }
+
+    @Test func anAddedVoiceCanBeTheOneInUse() {
+        let v = HermesVoice.list([
+            "provider": "Kokoro", "piper": ["voice": "amy"], "providers": ["kokoro": ["command": "say"]],
+        ])
+        #expect(v.first { $0.isCurrent }?.id == "kokoro")
+        #expect(v.map(\.id) == ["piper", "kokoro"])
+    }
+
+    @Test func withNothingSavedHermesUsesEdge() {
+        #expect(HermesVoice.list(.null).map(\.id) == ["edge"])
+        #expect(HermesVoice.list(.null).first?.isCurrent == true)
+    }
+
+    @Test func aLongParagraphGivesItsFirstSentenceAlone() {
+        let long =
+            "The build finished without errors, and every test passed. I also checked the privacy rules, which still hold. The one thing I could not check from here is how it sounds on a real phone."
+        let cut = ReadingSplit.lead(long)
+        #expect(cut?.first == "The build finished without errors, and every test passed.")
+        #expect(cut?.rest.hasPrefix("I also checked") == true)
+        #expect(cut.map { $0.first + " " + $0.rest } == long)
+        #expect(ReadingSplit.lead("Short. Not worth cutting.") == nil)
+        #expect(ReadingSplit.lead(String(repeating: "word ", count: 80)) == nil)
+        // Version 2.5 is not the end of a sentence, and an ending with little after it is left whole.
+        let numbers =
+            "It moved to 2.5 from 2.4 and then to 3.0 across the whole fleet of machines in the lab over one night, "
+        #expect(ReadingSplit.lead(numbers + numbers) == nil)
+    }
+
+    @Test func speedsReadWellAndStayInRange() {
+        #expect(ReadingSpeed.choices.map(ReadingSpeed.label) == ["0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"])
+        #expect(ReadingSpeed.label(1.05) == "1.05×")
+        #expect(ReadingSpeed.spoken(1.25) == "1.25 times")
+        #expect(ReadingSpeed.clamp(9) == 2 && ReadingSpeed.clamp(0) == 1 && ReadingSpeed.clamp(.nan) == 1)
+        #expect(ReadingSpeed.systemRate(1) == 0.5)
+        #expect(ReadingSpeed.systemRate(2) > ReadingSpeed.systemRate(1.5))
+    }
+}

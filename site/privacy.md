@@ -30,7 +30,7 @@ Apple tells developers how many times an app was downloaded and, if you share an
 
 ## Microphone, camera and photos
 
-Used only when you use them. Dictation happens on your iPhone, unless you choose Hermes’s own in Settings. A spoken conversation with Hermes works the same way, and the microphone is off while Hermes works or speaks. Then what you say goes to your computer, where Hermes writes it down with the speech recognition you set up there, and the recording is deleted from your iPhone. Reading aloud works the same way: on your iPhone, unless you choose a voice from Hermes. If what you set up in Hermes is an online service, that service receives the sound or text under its own terms.
+Used only when you use them. Dictation happens on your iPhone, unless you choose Hermes’s own in Settings. A spoken conversation with Hermes works the same way, and the microphone is off while Hermes works or speaks. Then what you say goes to your computer, where Hermes writes it down with the speech recognition you set up there, and the recording is deleted from your iPhone. Reading aloud works the same way: on your iPhone, unless you choose a voice from Hermes. It carries on with the phone locked or another app in front, and the Lock Screen shows which paragraph it has reached and none of its words. If what you set up in Hermes is an online service, that service receives the sound or text under its own terms.
 
 ## On your computer
 

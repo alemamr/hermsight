@@ -291,10 +291,18 @@ nonisolated private final class Microphone: @unchecked Sendable {
     private(set) var isPaused = false
     /// Waiting for Hermes's voice to arrive.
     private(set) var isLoading = false
+    /// How fast it reads, as a multiple of the voice's own pace. Kept between readings.
+    private(set) var speed = ReadingSpeed.clamp(UserDefaults.standard.object(forKey: Prefs.voiceSpeed) as? Double ?? 1)
 
     @ObservationIgnored nonisolated(unsafe) private let synth = AVSpeechSynthesizer()
     @ObservationIgnored private var parts: [String] = []
-    @ObservationIgnored private var sounds: [Int: Task<Data?, Never>] = [:]
+    /// What is asked for and played in one go: a whole part, or one of the two pieces of the part a reading starts on.
+    private struct Clip {
+        var part: Int, text: String
+    }
+    @ObservationIgnored private var clips: [Clip] = []
+    @ObservationIgnored private var clip = 0
+    @ObservationIgnored private var sounds: [String: Task<Data?, Never>] = [:]
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var utterance: AVSpeechUtterance?
     @ObservationIgnored private var api: HermesAPI?
@@ -320,7 +328,10 @@ nonisolated private final class Microphone: @unchecked Sendable {
         api = UserDefaults.standard.bool(forKey: Prefs.hermesVoice) ? app.api : nil
         reading = id
         count = parts.count
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+        // Its own sound rather than one mixed over music: that is what lets it carry on with the phone locked or
+        // another app in front, and be paused from the Lock Screen and from headphones.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
         // A call or an alarm holds the reading where it was.
         interruption = Task { [weak self] in
             let began = NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification)
@@ -330,20 +341,41 @@ nonisolated private final class Microphone: @unchecked Sendable {
         play(from)
     }
 
+    /// Starts from a part. With Hermes's voice a long part gives its first sentence alone, so the wait before the first
+    /// sound is one sentence long, not a paragraph.
     private func play(_ from: Int) {
-        halt()
         var i = max(0, from)
         while i < parts.count, parts[i].isEmpty { i += 1 }
         guard i < parts.count else { return stop() }
-        part = i
+        clips = parts.enumerated().flatMap { n, text -> [Clip] in
+            if text.isEmpty { return [] }
+            if n == i, api != nil, let cut = ReadingSplit.lead(text) {
+                return [Clip(part: n, text: cut.first), Clip(part: n, text: cut.rest)]
+            }
+            return [Clip(part: n, text: text)]
+        }
+        let wanted = Set(clips.map(\.text))
+        for (text, sound) in sounds where !wanted.contains(text) { sound.cancel() }
+        sounds = sounds.filter { wanted.contains($0.key) }
+        play(clip: clips.firstIndex { $0.part == i } ?? 0)
+    }
+
+    private func play(clip c: Int) {
+        halt()
+        guard clips.indices.contains(c) else { return stop() }
+        clip = c
+        part = clips[c].part
         run += 1
         let mine = run
-        guard let api else { return say(parts[i]) }
+        ReadingControls.show(part: part, of: count, paused: isPaused)
+        let text = clips[c].text
+        guard let api else { return say(text) }
         isLoading = true
-        sounds = sounds.filter { $0.key >= i }
-        let sound = fetch(i, api)
-        // The next part is asked for while this one plays, so there is no gap between them.
-        if let next = (i + 1..<parts.count).first(where: { !parts[$0].isEmpty }) { _ = fetch(next, api) }
+        let ahead = Set(clips[c...].map(\.text))
+        sounds = sounds.filter { ahead.contains($0.key) }
+        let sound = fetch(text, api)
+        // The next one is asked for while this one plays, so there is no gap between them.
+        if clips.indices.contains(c + 1) { _ = fetch(clips[c + 1].text, api) }
         Task {
             let d = await sound.value
             guard run == mine else { return }
@@ -351,30 +383,38 @@ nonisolated private final class Microphone: @unchecked Sendable {
             guard let d, let p = try? AVAudioPlayer(data: d) else {
                 // Hearing it in another voice beats not hearing it.
                 self.api = nil
-                if !isPaused { say(parts[i]) }
+                if !isPaused { say(text) }
                 return
             }
             p.delegate = self
+            // The pitch stays where it was; only the pace changes.
+            p.enableRate = true
+            p.rate = Float(speed)
             player = p
             if !isPaused, !p.play() {
                 player = nil
                 self.api = nil
-                say(parts[i])
+                say(text)
             }
         }
     }
 
-    private func fetch(_ i: Int, _ api: HermesAPI) -> Task<Data?, Never> {
-        if let t = sounds[i] { return t }
-        let text = parts[i]
+    private func fetch(_ text: String, _ api: HermesAPI) -> Task<Data?, Never> {
+        if let t = sounds[text] { return t }
         let t = Task { try? await api.speech(text) }
-        sounds[i] = t
+        sounds[text] = t
         return t
     }
 
     private func say(_ text: String) {
         isLoading = false
         let u = AVSpeechUtterance(string: text)
+        u.rate = ReadingSpeed.systemRate(speed)
+        if let id = UserDefaults.standard.string(forKey: Prefs.phoneVoice), !id.isEmpty,
+            let voice = AVSpeechSynthesisVoice(identifier: id)
+        {
+            u.voice = voice
+        }
         utterance = u
         synth.speak(u)
     }
@@ -392,22 +432,35 @@ nonisolated private final class Microphone: @unchecked Sendable {
         isPaused = true
         player?.pause()
         if synth.isSpeaking { synth.pauseSpeaking(at: .immediate) }
+        ReadingControls.show(part: part, of: count, paused: true)
     }
 
     func resume() {
         guard reading != nil, isPaused else { return }
         isPaused = false
         try? AVAudioSession.sharedInstance().setActive(true)
+        ReadingControls.show(part: part, of: count, paused: false)
         if let player {
-            if !player.play() { play(part) }
+            if !player.play() { play(clip: clip) }
         } else if synth.isPaused {
             synth.continueSpeaking()
         } else if !isLoading {
-            play(part)
+            play(clip: clip)
         }
     }
 
     func toggle() { if isPaused { resume() } else { pause() } }
+
+    /// Takes effect at once: a recorded voice changes pace where it is, the iPhone's own starts its paragraph again.
+    func setSpeed(_ x: Double) {
+        speed = ReadingSpeed.clamp(x)
+        UserDefaults.standard.set(speed, forKey: Prefs.voiceSpeed)
+        if let player {
+            player.rate = Float(speed)
+        } else if utterance != nil, !isPaused {
+            play(clip: clip)
+        }
+    }
 
     /// Carries on from another part.
     func jump(to i: Int) {
@@ -433,9 +486,13 @@ nonisolated private final class Microphone: @unchecked Sendable {
         let was = reading != nil
         reading = nil
         parts = []
-        (part, count, isPaused, isLoading, api) = (0, 0, false, false, nil)
-        // Music that was turned down while reading comes back up.
-        if was { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        clips = []
+        (part, clip, count, isPaused, isLoading, api) = (0, 0, 0, false, false, nil)
+        // Music that stopped for the reading starts again.
+        if was {
+            ReadingControls.hide()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     // The system calls these on its own threads. A sound that was stopped on purpose is no longer the current one, so
@@ -445,7 +502,7 @@ nonisolated private final class Microphone: @unchecked Sendable {
         Task { @MainActor in
             guard let mine = utterance, ObjectIdentifier(mine) == ended else { return }
             utterance = nil
-            play(part + 1)
+            play(clip: clip + 1)
         }
     }
 
@@ -454,7 +511,7 @@ nonisolated private final class Microphone: @unchecked Sendable {
         Task { @MainActor in
             guard let mine = player, ObjectIdentifier(mine) == ended else { return }
             player = nil
-            play(part + 1)
+            play(clip: clip + 1)
         }
     }
 }

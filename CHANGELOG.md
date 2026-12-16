@@ -26,4 +26,9 @@
 - An alert sent in the moment before the phone has said how to reach it now waits for it. Before, it was dropped without a trace
 - Opening the app no longer empties Notification Center. An alert leaves when its chat is opened or it is marked read
 - The computer notes what became of each alert, without any of its words. `hermes hermsight check` shows the last one
+- Reading aloud carries on with the phone locked or another app in front. It can be paused, carried on and moved a paragraph from the Lock Screen and from headphones. Music now pauses for it and comes back afterwards
+- Stop asks before it ends what Hermes is doing. Settings can make it need a touch and hold, or act at once as before
+- Reading speed from 0.75× to 2×, on the Voice screen and on the bar that shows while a reply is read
+- The Voice screen lists the voices on the iPhone and the voices set up in Hermes, and switches between them. A voice added to Hermes under `tts.providers` appears there
+- With a voice from Hermes, a reading starts with its first sentence alone, so a slow voice is heard sooner
 - Plugin 1.8.3

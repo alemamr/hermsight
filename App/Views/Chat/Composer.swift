@@ -206,12 +206,7 @@ struct Composer: View {
     /// With nothing written while Hermes works, the same button stops it.
     @ViewBuilder private var send: some View {
         if running && empty {
-            Button("Stop", systemImage: "stop.circle.fill") {
-                Haptics.tap()
-                Task { await store.stop() }
-            }
-            .buttonStyle(IconTap(style: AnyShapeStyle(.red)))
-            .font(.title)
+            StopButton(store: store)
         } else if empty, !dictation.isListening, !dictation.isWorking {
             // With nothing written, the same place starts a spoken conversation.
             Button("Talk to Hermes", systemImage: "waveform.circle.fill") {
