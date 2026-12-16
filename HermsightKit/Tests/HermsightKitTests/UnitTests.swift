@@ -416,6 +416,29 @@ private func texts(_ t: Transcript) -> [String] {
             "{\"id\":\"1\",\"kind\":\"done\",\"ts\":1796192201,\"title\":\"t\"}\n{\"id\":\"2\",\"kind\":\"do")
         #expect(l.count == 1)
     }
+
+    @Test func scheduledResultsSayWhereTheRestIs() {
+        let l = InboxEvent.parseLog(
+            """
+            {"id":"0a1b2c3d4e5f","kind":"cron","ts":1796192201,"title":"Orders","body":"Two","job_id":"j1","more":true}
+            {"id":"../../etc/passwd","kind":"cron","ts":1796192201,"title":"x","more":true}
+            {"id":"aa11","kind":"cron","ts":1796192201,"title":"short","job_id":"j1"}
+            {"id":"bb22","kind":"done","ts":1796192201,"title":"chat","session_id":"s1","more":true}
+            """)
+        #expect(l.count == 4)
+        #expect(l[0].jobID == "j1")
+        #expect(l[0].wholePath == "~/.hermes/hermsight/results/0a1b2c3d4e5f.md")
+        #expect(!l[0].opensElsewhere)
+        // An id is only ever used as a file name when it is plainly one.
+        #expect(l[1].wholePath == nil)
+        // Nothing more was kept, so nothing is asked for.
+        #expect(l[2].wholePath == nil)
+        #expect(l[3].opensElsewhere)
+        // An alert carries its kind to the tap, so a scheduled job's opens what the job said.
+        let a = SealedAlert(id: "0a1b", kind: "cron", title: "t", body: "b")
+        #expect(a.info["kind"] as? String == "cron")
+        #expect(a.info["event"] as? String == "0a1b")
+    }
 }
 
 @Suite struct ScheduleTests {

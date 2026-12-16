@@ -80,9 +80,19 @@ class T(unittest.TestCase):
         put("loc", "c.md", SCRIPT + "\n---\n\nSaved\n")
         self.assertEqual(look(), 2)
         self.assertEqual(look(), 0)
-        self.assertEqual(got[0], {"kind": "cron", "title": "Orders", "body": "Two new orders", "job_id": "abc"})
+        first, second = dict(got[0]), dict(got[1])
+        one = first.pop("id")
+        self.assertEqual(first, {"kind": "cron", "title": "Orders", "body": "Two new orders", "job_id": "abc",
+                                 "more": True})
+        # The alert is short and plain. The whole result, as the job wrote it, waits for the app to open it,
+        # named after its alert and readable by this user only.
+        kept = root / "results" / f"{one}.md"
+        self.assertEqual(kept.read_text(), "**Two** new orders")
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((root / "results").stat().st_mode & 0o777, 0o700)
         # "local" is where Hermes keeps the result, and how the app makes every automation. It still alerts.
-        self.assertEqual(got[1], {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc"})
+        self.assertNotEqual(second.pop("id"), one)
+        self.assertEqual(second, {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc", "more": True})
         self.assertTrue(D.wants({}, got[1]))
         # A restart reads its place from disk.
         w = J.Watcher(root, got.append, D._write)
@@ -116,6 +126,15 @@ class T(unittest.TestCase):
         put("abc", "z.md", SCRIPT + "\n---\n\nStill works\n")
         self.assertEqual(look(), 1)
         self.assertEqual(got[-1]["title"], "Morning brief")
+        # A folder that can't be written costs the full text, never the alert.
+        import shutil
+        shutil.rmtree(root / "results")
+        (root / "results").write_text("in the way")
+        clock[0] += 60
+        put("abc", "y.md", SCRIPT + "\n---\n\nNo room\n")
+        self.assertEqual(look(), 1)
+        self.assertEqual(got[-1]["body"], "No room")
+        self.assertNotIn("more", got[-1])
 
     def test_each_job_has_its_own_switch(self):
         e = {"kind": "cron", "job_id": "abc"}

@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.8.3"
+VERSION = "1.9.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -223,6 +223,12 @@ def tidy(now: float | None = None) -> None:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("".join(x + "\n" for x in keep))
             _patient(os.replace, tmp, log)
+    for p in (r / "results").glob("*.md"):  # the whole text of a scheduled result goes when its alert does
+        try:
+            if now - p.stat().st_mtime > LOG_DAYS * 86400:
+                p.unlink(missing_ok=True)
+        except OSError:
+            continue
     for p in (r / "watch").glob("*.json"):  # copies of boards that no longer exist
         if not p.name.startswith(".") and not (r / "boards" / p.name).exists():
             p.unlink(missing_ok=True)

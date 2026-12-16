@@ -65,8 +65,9 @@ enum DemoData {
                 id: "d2", kind: .board, title: "Price watch", body: "New best price: $1,149, down $46.",
                 boardID: "price-watch", date: .now.addingTimeInterval(-7000)),
             InboxEvent(
-                id: "d3", kind: .cron, title: "Morning brief", body: "Two meetings today, and rain after 4 pm.",
-                date: .now.addingTimeInterval(-54000)),
+                id: "d3", kind: .cron, title: "Morning brief",
+                body: "Two meetings today, and rain after 4 pm.\n\n10:00 Design review\n\n14:30 Call with Sam",
+                jobID: "morning-brief", date: .now.addingTimeInterval(-54000)),
         ])
         pro(app)
         for (id, snap) in chats { app.chat(id).demo { $0.load(snap) } }

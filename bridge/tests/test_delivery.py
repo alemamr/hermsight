@@ -300,9 +300,17 @@ class T(unittest.TestCase):
         D.record({"kind": "done", "title": "new", "body": ""})
         (D.root() / "watch").mkdir(exist_ok=True)
         (D.root() / "watch" / "gone.json").write_text("{}")
+        results = D.root() / "results"
+        results.mkdir(exist_ok=True)
+        (results / "fresh.md").write_text("kept")
+        (results / "stale.md").write_text("gone")
+        long_ago = time.time() - 15 * 86400
+        os.utime(results / "stale.md", (long_ago, long_ago))
         with open(D.root() / "inbox.jsonl", "a") as f:
             f.write("torn{\n")
         D.tidy()
+        self.assertTrue((results / "fresh.md").exists())
+        self.assertFalse((results / "stale.md").exists(), "a result's full text goes when its alert does")
         t = (D.root() / "inbox.jsonl").read_text()
         self.assertIn("new", t)
         self.assertNotIn("old", t)

@@ -34,4 +34,5 @@
 - A chat that was left showing the empty space below its last message goes back to that message by itself. It could happen after sending, until the list was touched
 - Pictures and files can be pasted into the message box with the same Paste you use for words: touch and hold the box, the keyboard's paste, or ⌘V. iOS never asks to allow it, because the app doesn't read the clipboard by itself
 - Two chats working at once each have their own card on the Lock Screen. Before, one card switched between them with every step
-- Plugin 1.8.3
+- What a scheduled job reported opens in full: tap its alert or its row under results, then read, copy or share it. Before, only the first lines could be seen. A job that reported to a chat app can report to the iPhone instead
+- Plugin 1.9.0: keeps the whole text of each scheduled result for two weeks, for the app to open

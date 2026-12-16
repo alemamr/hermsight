@@ -1,5 +1,7 @@
 """Scheduled jobs. Hermes keeps what every run said in its own folder. A run with something to say becomes an alert
-here, whether a script or the agent produced it, and wherever else Hermes sends it."""
+here, whether a script or the agent produced it, and wherever else Hermes sends it. An alert is short, so the whole
+of what the run said is kept beside the log for the app to open: the phone can then stand in for any chat app the
+job used to report to."""
 from __future__ import annotations
 
 import hashlib
@@ -7,9 +9,11 @@ import json
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 
 MAX_DOC = 400_000
+MAX_KEPT = 60_000  # characters of one result kept for the app to open
 OLD = 6 * 3600  # a run this long ago is history, not news: the computer was off or asleep
 SILENT = {"[silent]", "silent", "no_reply", "no reply"}
 _FIELD = re.compile(r"\*\*(Job ID|Run Time|Mode|Schedule|Status|Prompt Characters):\*\*\s*(.*)")
@@ -87,6 +91,20 @@ class Watcher:
         self.clean = clean or (lambda s: " ".join(str(s).split()))
         self.dirs: dict[str, float] = {}
 
+    def _keep(self, event_id: str, text: str) -> bool:
+        """The whole result, readable by this user only, named after its alert. False when it couldn't be kept."""
+        try:
+            d = self.root / "results"
+            d.mkdir(mode=0o700, exist_ok=True)
+            tmp = d / f".{event_id}.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text[:MAX_KEPT])
+            os.replace(tmp, d / f"{event_id}.md")
+            return True
+        except OSError:
+            return False
+
     def _jobs(self) -> dict:
         try:
             v = json.loads((self.home / "cron" / "jobs.json").read_text("utf-8"))
@@ -159,6 +177,11 @@ class Watcher:
             title = str(job.get("name") or r["name"] or "Scheduled job")[:80]
             e = {"kind": "failed" if r["failed"] else "cron", "title": f"{title} failed" if r["failed"] else title,
                  "body": self.clean(r["body"])[:600] or "Open Hermsight to see what happened.", "job_id": job_id}
+            whole = r["body"].strip()
+            if whole:
+                e["id"] = uuid.uuid4().hex
+                if self._keep(e["id"], whole):
+                    e["more"] = True
             self.record(e)
             sent += 1
         newest = max(m for m, *_ in found)

@@ -524,6 +524,18 @@ struct Banner: Identifiable, Hashable {
         router.todayPath = [id]
     }
 
+    /// A result with no chat or board of its own is read in full on Today, one step in from wherever the person is.
+    static let resultRoute = "result:"
+    func openResult(_ id: String) {
+        let route = Self.resultRoute + id
+        if router.tab != .today {
+            router.tab = .today
+            router.todayPath = [route]
+        } else if router.todayPath.last != route {
+            router.todayPath.append(route)
+        }
+    }
+
     /// Things shared from other apps that the share sheet couldn't send by itself.
     func drainCaptures() {
         guard server != nil, let root = CaptureBox.root else { return }

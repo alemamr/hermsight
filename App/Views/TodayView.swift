@@ -37,6 +37,8 @@ struct TodayView: View {
                 case "brief": BriefView()
                 case "goals": GoalsView()
                 case "privacy": PrivacyView()
+                case let r where r.hasPrefix(AppModel.resultRoute):
+                    ResultView(id: String(r.dropFirst(AppModel.resultRoute.count)))
                 default: InboxList()
                 }
             }
@@ -195,7 +197,13 @@ struct InboxRow: View {
     var body: some View {
         Button {
             app.inbox.markRead(event)
-            if let s = event.sessionID { app.openChat(s) } else if let b = event.boardID { app.openBoard(b) }
+            if let s = event.sessionID {
+                app.openChat(s)
+            } else if let b = event.boardID {
+                app.openBoard(b)
+            } else {
+                app.openResult(event.id)
+            }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 if !size.isAccessibilitySize {

@@ -85,6 +85,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 app.openToday("brief")
             } else if let b = id("board", "board_id") {
                 app.openBoard(b)
+            } else if let e = id("event"), ["cron", "failed"].contains(info["kind"] as? String) {
+                // A scheduled job has no chat to open. Its alert opens what it said, in full.
+                app.openResult(e)
             } else {
                 app.router.tab = .today
             }

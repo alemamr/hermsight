@@ -72,6 +72,29 @@ import XCTest
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
     }
 
+    /// What a scheduled job reported opens in full from the results list, with a way on to the job itself.
+    func testOpensAScheduledResult() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Today"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Today"].tap()
+        let row = a.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning brief'")).firstMatch
+        if !row.waitForExistence(timeout: 4) {
+            let all = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All results'")).firstMatch
+            for _ in 0..<6 where !all.exists { a.swipeUp() }
+            XCTAssertTrue(all.waitForExistence(timeout: 5))
+            all.tap()
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the scheduled result is listed")
+        row.tap()
+        XCTAssertTrue(a.navigationBars["Scheduled result"].waitForExistence(timeout: 5), "it opens in full")
+        XCTAssertTrue(a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Design review'")).firstMatch.exists)
+        XCTAssertTrue(a.buttons["Copy"].exists)
+        shot("scheduled-result")
+        try audit(a, "scheduled result")
+        a.buttons["Open automations"].tap()
+        XCTAssertTrue(a.tabBars.buttons["Automations"].isSelected, "and leads on to the job")
+    }
+
     /// Stop sits where Send does, so a tap asks first. Voices and speed are offered where reading aloud is set up.
     func testGuardsStopAndOffersVoices() throws {
         let a = launch(demo: true)

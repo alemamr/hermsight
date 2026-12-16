@@ -176,9 +176,11 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
         case done, failed, stopped, approval, question, cron, board, note, test
     }
     public var id: String, kind: Kind, title: String, body: String, sessionID: String?, boardID: String?, date: Date
+    /// The scheduled job this came from, and whether the computer kept more of the result than the alert holds.
+    public var jobID: String?, more: Bool?
     public init(
         id: String, kind: Kind, title: String, body: String, sessionID: String? = nil, boardID: String? = nil,
-        date: Date
+        jobID: String? = nil, more: Bool? = nil, date: Date
     ) {
         self.id = id
         self.kind = kind
@@ -186,8 +188,21 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
         self.body = body
         self.sessionID = sessionID
         self.boardID = boardID
+        self.jobID = jobID
+        self.more = more
         self.date = date
     }
+
+    /// Where the computer keeps the whole of a result. Nothing for an id that isn't plainly one: it becomes part of
+    /// a path there.
+    public var wholePath: String? {
+        guard more == true, !id.isEmpty, id.count <= 64, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return nil }
+        return "~/.hermes/hermsight/results/\(id).md"
+    }
+
+    /// Leads somewhere of its own: a chat or a board. Anything else is read where it is.
+    public var opensElsewhere: Bool { sessionID != nil || boardID != nil }
 
     public init?(_ v: JSONValue) {
         guard let id = v["id"].string, let k = v["kind"].string.flatMap(Kind.init(rawValue:)),
@@ -195,7 +210,8 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
         else { return nil }
         self.init(
             id: id, kind: k, title: v["title"].string ?? "Hermes", body: v["body"].string ?? "",
-            sessionID: v["session_id"].string, boardID: v["board_id"].string, date: d)
+            sessionID: v["session_id"].string, boardID: v["board_id"].string, jobID: v["job_id"].string,
+            more: v["more"].bool, date: d)
     }
 
     /// The log is JSON Lines; a torn last line is skipped, not fatal.

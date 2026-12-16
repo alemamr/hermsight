@@ -20,7 +20,7 @@ public struct SealedAlert: Codable, Sendable, Hashable {
 
     /// What tapping or answering the alert needs to know.
     public var info: [String: Any] {
-        var i: [String: Any] = ["event": id]
+        var i: [String: Any] = ["event": id, "kind": kind]
         if let session { i["session"] = session }
         if let board { i["board"] = board }
         if let prompt {
