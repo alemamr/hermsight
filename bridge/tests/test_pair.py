@@ -262,6 +262,28 @@ class T(unittest.TestCase):
             self.setup_on(c)
         self.assertIn("carries on from here", str(e.exception))
 
+    def test_check_tells_about_alerts_without_failing(self):
+        # A phone that is connected but can't be alerted yet, or a missed alert, is worth saying. It isn't a broken setup.
+        root = delivery.root()
+        (root / "devices").mkdir(parents=True, exist_ok=True)
+        phone = root / "devices" / "check-phone.json"
+        phone.write_text(json.dumps({"kinds": {}}))
+        delivery._write(root / "bridge.json", {"version": delivery.VERSION})
+        delivery.note({"id": "e" * 32, "kind": "done"}, "check-phone", "waiting")
+        s = {"webapp.enabled": "true", "webapp.public_url": "https://x.example", "webapp.port": "9120"}
+        out = io.StringIO()
+        try:
+            with unittest.mock.patch.object(pair, "setting", lambda k: s.get(k, "")), \
+                    unittest.mock.patch.object(pair, "alive", lambda b: {"version": "1"}), \
+                    contextlib.redirect_stdout(out):
+                code = pair.check()
+        finally:
+            phone.unlink()
+            (root / "sent.jsonl").unlink()
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("hasn't said how to reach it", out.getvalue())
+        self.assertIn("Last alert: waiting", out.getvalue())
+
     def test_link(self):
         s = pair.Setup(types.SimpleNamespace(address=None, username="a b"))
         s.address = f"https://{HOST}:44300"

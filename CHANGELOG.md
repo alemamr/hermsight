@@ -26,4 +26,4 @@
 - An alert sent in the moment before the phone has said how to reach it now waits for it. Before, it was dropped without a trace
 - Opening the app no longer empties Notification Center. An alert leaves when its chat is opened or it is marked read
 - The computer notes what became of each alert, without any of its words. `hermes hermsight check` shows the last one
-- Plugin 1.8.2
+- Plugin 1.8.3
