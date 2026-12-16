@@ -8,9 +8,12 @@ import UserNotifications
 @Observable final class PushModel {
     enum Permission { case unknown, notAsked, quiet, denied, allowed }
     private(set) var permission = Permission.unknown
-    var deviceToken: String? {
+    /// Starts as the one this install last had. iOS hands it over again a moment after each launch, and what the
+    /// computer is told in between must not be "there's no way to reach me": alerts sent then would be lost.
+    var deviceToken: String? = Secrets.load(.pushToken).flatMap { String(data: $0, encoding: .utf8) } {
         didSet {
             if deviceToken != oldValue {
+                Secrets.save(.pushToken, deviceToken.map { Data($0.utf8) })
                 save()
                 Task { await registerRelay() }
             }
@@ -286,17 +289,27 @@ import UserNotifications
     func stopSaving() { saving?.cancel() }
 
     func save() {
-        saving?.cancel()
+        let before = saving
+        before?.cancel()
         saving = Task {
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, app.server != nil, let api = app.api else { return }
-            try? await api.makeDirectory("~/.hermes/hermsight")
-            try? await api.makeDirectory("~/.hermes/hermsight/devices")
-            guard !Task.isCancelled else { return }
-            try? await api.writeText(
-                "~/.hermes/hermsight/devices/\(fileID).json",
-                String(decoding: document.data(pretty: true), as: UTF8.self)
-            )
+            // One at a time: two writes on the way at once could land in the wrong order and leave the older one.
+            await before?.value
+            for wait in [0.5, 4, 15] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, app.server != nil, let api = app.api else { return }
+                try? await api.makeDirectory("~/.hermes/hermsight")
+                try? await api.makeDirectory("~/.hermes/hermsight/devices")
+                guard !Task.isCancelled else { return }
+                do {
+                    try await api.writeText(
+                        "~/.hermes/hermsight/devices/\(fileID).json",
+                        String(decoding: document.data(pretty: true), as: UTF8.self)
+                    )
+                    return
+                } catch {
+                    if error.isCancellation { return }
+                }
+            }
         }
     }
 

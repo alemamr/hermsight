@@ -23,4 +23,7 @@
 - Automations alert the phone whenever a run has something to say or fails, whether a script or the agent ran it. Each automation has its own switch
 - The permission setting follows a change made in another Hermes app straight away
 - Tables with up to three columns fit the screen and wrap; wider ones scroll sideways
-- Plugin 1.8.1
+- An alert sent in the moment before the phone has said how to reach it now waits for it. Before, it was dropped without a trace
+- Opening the app no longer empties Notification Center. An alert leaves when its chat is opened or it is marked read
+- The computer notes what became of each alert, without any of its words. `hermes hermsight check` shows the last one
+- Plugin 1.8.2

@@ -325,7 +325,7 @@ struct Banner: Identifiable, Hashable {
                 lastForeground = .now
                 await refreshAll()
             }
-            Notifications.clearDelivered()
+            if let v = visibleChat, let c = stores[v] { inbox.opened(c.sessionID ?? c.id) }
             push.refreshPermission()
             drainCaptures()
         }

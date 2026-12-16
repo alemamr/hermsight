@@ -34,7 +34,7 @@ Used only when you use them. Dictation happens on your iPhone, unless you choose
 
 ## On your computer
 
-The plugin keeps the last two weeks of alerts, readable only by you, so none is lost. It also lets Hermes see and change the goals, alerts and playbooks you made in the app, and what’s waiting for you, when you ask it to. All of that is files on your computer. Removing the plugin stops that, and your boards stay.
+The plugin keeps the last two weeks of alerts, readable only by you, so none is lost. Beside them it notes what became of each one, such as sent or waiting, with none of its words. It also lets Hermes see and change the goals, alerts and playbooks you made in the app, and what’s waiting for you, when you ask it to. All of that is files on your computer. Removing the plugin stops that, and your boards stay.
 
 ## If you write to us or report a problem
 

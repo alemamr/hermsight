@@ -44,6 +44,22 @@ enum Notifications {
     }
 
     static func clearDelivered() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+    /// Only what has been seen goes. Opening the app must not empty Notification Center of everything else.
+    nonisolated static func clear(session: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { all in
+            let seen = all.filter {
+                let i = $0.request.content.userInfo
+                return i["session"] as? String == session || $0.request.content.threadIdentifier == session
+            }
+            if !seen.isEmpty {
+                UNUserNotificationCenter.current()
+                    .removeDeliveredNotifications(withIdentifiers: seen.map(\.request.identifier))
+            }
+        }
+    }
+    static func clear(events: [String]) {
+        if !events.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: events) }
+    }
     /// Never awaited: on a device that has not been asked for permission yet, iOS may not answer at all.
     static func setBadge(_ n: Int) { UNUserNotificationCenter.current().setBadgeCount(n, withCompletionHandler: nil) }
     static func clearAll() {

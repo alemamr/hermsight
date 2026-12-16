@@ -135,6 +135,7 @@ import Observation
         let done = unread.filter { $0.sessionID == session }
         opened[session] = .now
         rebuild()
+        Notifications.clear(session: session)
         reviewed(done)
     }
 
@@ -142,6 +143,7 @@ import Observation
         let was = isUnread(e)
         read.insert(e.id)
         rebuild()
+        Notifications.clear(events: [e.id])
         reviewed(was ? [e] : [])
     }
 
@@ -161,6 +163,7 @@ import Observation
     func markAllRead() {
         for e in events { read.insert(e.id) }
         rebuild()
+        Notifications.clearDelivered()
         save()
         app.updateWidgets()
     }

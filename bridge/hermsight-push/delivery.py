@@ -42,13 +42,14 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
 LOG_MAX, LOG_KEEP, LOG_DAYS = 200_000, 200, 14
 STALE = {"approval": 600, "question": 3600}  # seconds; a day for everything else
 URGENT = {"approval", "question", "test"}
+NO_ROUTE = 900  # seconds an alert waits for a phone that has not yet said how to reach it
 
 
 def _patient(do, *args):
@@ -161,13 +162,55 @@ def record(event: dict) -> dict:
     return event
 
 
+def note(e: dict, device: str, result: str, via: str = "") -> None:
+    """What became of an alert, phone by phone: that it went, or why it didn't. Never a word of the alert itself."""
+    try:
+        r = root()
+        line = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "id": str(e.get("id") or "")[:64],
+                "kind": str(e.get("kind") or "")[:20], "device": device, "result": result}
+        if via:
+            line["via"] = via
+        with open(r / ".log.lock", "w") as lock:
+            _lock(lock, wait=True)
+            log = r / "sent.jsonl"
+            if log.exists() and log.stat().st_size > LOG_MAX:
+                tail = log.read_text("utf-8", "replace").splitlines()[-LOG_KEEP:]
+                tmp = r / ".sent.tmp"
+                tmp.write_text("\n".join(tail) + "\n", "utf-8")
+                tmp.chmod(0o600)
+                _patient(os.replace, tmp, log)
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+    except OSError:
+        pass  # the alert matters more than the note about it
+
+
+OUTCOMES = {"sent": "sent", "off": "not sent, because that kind of alert is turned off on the phone",
+            "waiting": "waiting for the phone to say how to reach it. Open the app on it",
+            "unreachable": "not sent: the phone never said how to reach it. Open the app on it",
+            "gone": "not sent: the app was removed or reinstalled. Open it once", "retrying": "being sent again",
+            "expired": "given up on after a day of trying"}
+
+
+def last() -> dict | None:
+    """The most recent note, or nothing."""
+    try:
+        lines = (root() / "sent.jsonl").read_text("utf-8", "replace").splitlines()
+        x = json.loads(lines[-1]) if lines else None
+        return x if isinstance(x, dict) and x.get("result") in OUTCOMES else None
+    except (OSError, ValueError):
+        return None
+
+
 def tidy(now: float | None = None) -> None:
     """What happened is kept for two weeks, on this computer only, so a missed alert can still be seen. Then it goes."""
     r, now = root(), time.time() if now is None else now
-    log = r / "inbox.jsonl"
     with open(r / ".log.lock", "w") as lock:
         _lock(lock, wait=True)
-        if log.exists():
+        for log in (r / "inbox.jsonl", r / "sent.jsonl"):
+            if not log.exists():
+                continue
             keep = []
             for line in log.read_text("utf-8", "replace").splitlines():
                 try:
@@ -175,7 +218,7 @@ def tidy(now: float | None = None) -> None:
                         keep.append(line)
                 except (ValueError, KeyError, TypeError):
                     continue
-            tmp = r / ".inbox.tmp"
+            tmp = r / ".tidy.tmp"
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("".join(x + "\n" for x in keep))
@@ -465,30 +508,51 @@ def process_spool(now: float | None = None) -> float:
             continue
         e = job["event"]
         if now - job["created"] > STALE.get(e.get("kind"), 86400):
+            for name in devs:
+                if name not in job["done"]:
+                    note(e, name, "expired")
             p.unlink(missing_ok=True)
             continue
         if job["next"] > now:
             wait = min(wait, job["next"] - now)
             continue
-        left = []
+        left, failed = [], False
         for name, d in devs.items():
             if name in job["done"]:
                 continue
             try:
-                if wants(d, e) and channels(d):
-                    send(d, e)
+                if not wants(d, e):
+                    note(e, name, "off")
+                elif not channels(d):
+                    # The app writes how to reach it each time it opens, and for a moment that can be missing.
+                    if now - job["created"] < NO_ROUTE:
+                        left.append(name)
+                        if name not in job.setdefault("waiting", []):
+                            job["waiting"].append(name)
+                            note(e, name, "waiting")
+                        continue
+                    note(e, name, "unreachable")
+                else:
+                    note(e, name, "sent", send(d, e))
                 job["done"].append(name)
             except Gone as ex:  # retrying can't help; the app registers again the next time it opens
                 job["done"].append(name)
+                note(e, name, "gone")
                 _LOG.info("hermsight-push: a phone is gone")
             except Exception as ex:
                 left.append(name)
+                if not job["tries"]:
+                    note(e, name, "retrying")
+                failed = True
                 _LOG.info("hermsight-push: will retry (%s)", type(ex).__name__)
         if not left:
             p.unlink(missing_ok=True)
             continue
-        job["tries"] += 1
-        job["next"] = now + min(300, 5 * 2 ** min(job["tries"] - 1, 6))
+        if failed:
+            job["tries"] += 1
+            job["next"] = now + min(300, 5 * 2 ** min(job["tries"] - 1, 6))
+        else:  # only waiting for a phone to say where it is: that can change any second
+            job["next"] = now + 10
         wait = min(wait, job["next"] - now)
         _write(p, job)
     return max(1.0, wait)

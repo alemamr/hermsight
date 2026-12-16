@@ -602,6 +602,12 @@ def check():
     line(b.get("version") == delivery.VERSION, "Instant alerts are running", "They start when Hermes next restarts.")
     n = len(phones())
     line(n, f"{n} iPhone{'' if n == 1 else 's'} connected" if n else "No iPhone connected yet.", "Run `hermes hermsight`.")
+    if n:
+        line(all(delivery.channels(d) for d in delivery.devices().values()), "Alerts have a way to reach it",
+             "An iPhone hasn't said how to reach it. Open the app on it.")
+    x = delivery.last()
+    if x:
+        line(x["result"] in ("sent", "off"), f"Last alert: {delivery.OUTCOMES[x['result']]}.")
     return 0 if ok else 1
 
 

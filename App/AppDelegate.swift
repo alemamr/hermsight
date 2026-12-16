@@ -48,7 +48,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(
         _ c: UNUserNotificationCenter, willPresent n: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        if let id = n.request.content.userInfo["event"] as? String { AlertReceipts.add(id) }
+        let info = n.request.content.userInfo
+        if let id = info["event"] as? String { AlertReceipts.add(id) }
+        // About the chat that is on screen right now: the person is already looking at it.
+        let app = AppModel.shared
+        if app.isActive, let s = info["session"] as? String, let v = app.visibleChat, app.chat(v).sessionID == s {
+            return []
+        }
         return [.banner, .sound, .list]
     }
 

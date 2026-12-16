@@ -253,6 +253,48 @@ class T(unittest.TestCase):
             with self.assertRaises(ValueError):
                 D.send_relay({"relay": self.relay(url=u)}, {"id": "e", "kind": "done"})
 
+    def outcomes(self):
+        p = D.root() / "sent.jsonl"
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+    def test_a_phone_with_no_address_yet_is_waited_for(self):
+        # The app writes its registration when it opens. For a moment that can be without a way to reach it.
+        self.add(ntfy={"enabled": False})
+        D.record({"kind": "done", "title": "T", "body": "B"})
+        D.process_spool()
+        self.assertEqual(len(self.spool()), 1, "the alert must wait for the phone, not vanish")
+        self.assertEqual(self.outcomes()[-1]["result"], "waiting")
+        self.add()
+        D.process_spool(time.time() + 60)
+        self.assertEqual(len(got), 1)
+        self.assertFalse(self.spool())
+        self.assertEqual(self.outcomes()[-1]["result"], "sent")
+
+    def test_a_phone_that_never_gets_an_address_is_given_up_on(self):
+        self.add(ntfy={"enabled": False})
+        D.record({"kind": "done", "title": "T", "body": "B"})
+        D.process_spool()
+        D.process_spool(time.time() + D.NO_ROUTE + 400)
+        self.assertFalse(self.spool())
+        self.assertEqual(self.outcomes()[-1]["result"], "unreachable")
+        self.assertEqual(len([o for o in self.outcomes() if o["result"] == "waiting"]), 1, "said once, not every try")
+
+    def test_what_became_of_each_alert_is_kept_without_its_words(self):
+        self.add("a")
+        self.add("b", kinds={"done": False})
+        e = D.record({"kind": "done", "title": "SECRET", "body": "SECRET", "session_id": "SECRET"})
+        D.process_spool()
+        o = {x["device"]: x for x in self.outcomes()}
+        self.assertEqual((o["a"]["result"], o["a"]["via"], o["a"]["id"], o["a"]["kind"]), ("sent", "ntfy", e["id"], "done"))
+        self.assertEqual(o["b"]["result"], "off")
+        self.assertNotIn("SECRET", (D.root() / "sent.jsonl").read_text())
+        self.assertPrivate(D.root() / "sent.jsonl")
+        with open(D.root() / "sent.jsonl", "a") as f:
+            f.write(json.dumps({"ts": "2020-01-01T00:00:00+00:00", "id": "old", "result": "sent"}) + "\n")
+        D.tidy()
+        self.assertNotIn("old", (D.root() / "sent.jsonl").read_text())
+        self.assertIn(e["id"], (D.root() / "sent.jsonl").read_text())
+
     def test_the_log_forgets(self):
         D.record({"kind": "done", "title": "old", "body": "", "ts": "2020-01-01T00:00:00+00:00"})
         D.record({"kind": "done", "title": "new", "body": ""})

@@ -3,7 +3,7 @@ import Foundation
 /// The few secrets the app keeps: in the Keychain of this device only, never synced, never in a backup.
 /// Shared with the app's own extensions through the app group.
 nonisolated enum Secrets {
-    enum Name: String { case sharePass, alertKey, relay, server, ntfyTopic }
+    enum Name: String { case sharePass, alertKey, relay, server, ntfyTopic, pushToken }
     private static func query(_ n: Name) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.hermsight.secrets",
