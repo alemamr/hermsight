@@ -88,8 +88,9 @@ class T(unittest.TestCase):
         # named after its alert and readable by this user only.
         kept = root / "results" / f"{one}.md"
         self.assertEqual(kept.read_text(), "**Two** new orders")
-        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
-        self.assertEqual((root / "results").stat().st_mode & 0o777, 0o700)
+        if os.name == "posix":  # Windows has no owner-only mode; the profile folder is private there
+            self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+            self.assertEqual((root / "results").stat().st_mode & 0o777, 0o700)
         # "local" is where Hermes keeps the result, and how the app makes every automation. It still alerts.
         self.assertNotEqual(second.pop("id"), one)
         self.assertEqual(second, {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc", "more": True})
