@@ -160,7 +160,6 @@ struct Composer: View {
                 Button("Camera", systemImage: "camera") { taking = true }
             }
             Button("Files", systemImage: "folder") { pickingFiles = true }
-            Button("Paste", systemImage: "doc.on.clipboard") { paste(UIPasteboard.general.itemProviders) }
             Divider()
             Button("Playbooks", systemImage: "bolt") { app.router.playbooks = true }
         } label: {
@@ -272,25 +271,19 @@ struct Composer: View {
         sent()
     }
 
-    /// Pictures and files from the clipboard become attachments. Words go into the message.
+    /// Pictures and files pasted into the box become attachments. This only ever runs from the system's own Paste (the
+    /// touch-and-hold menu, the keyboard, ⌘V), which is the one way in that iOS never asks permission for. Nothing here
+    /// reads the clipboard by itself, so the "Allow Paste" question never comes up.
     private func paste(_ providers: [NSItemProvider]) {
         let files = providers.filter(Pasted.isAttachment)
-        guard !files.isEmpty else {
-            if let words = UIPasteboard.general.string, !words.isEmpty {
-                store.draft += words
-            } else {
-                app.toast("Nothing on the clipboard to paste")
-            }
-            return
-        }
+        guard !files.isEmpty else { return }
         Haptics.tap()
         let already = store.attachments.count
-        Task {
+        // Reading starts before this returns, while the system still counts it as part of the person's Paste.
+        Task.immediate {
             for (n, p) in files.prefix(6).enumerated() {
                 guard let f = await Pasted.load(p, number: already + n + 1) else {
-                    // iOS asks before an app reads the clipboard by itself, and the answer may have been no. Paste
-                    // chosen in the box's own menu is the person's doing, so it is never asked about.
-                    app.toast("Couldn’t read the clipboard. Touch and hold the message box and choose Paste")
+                    app.toast("Couldn’t read what was copied. Copy it again and paste")
                     continue
                 }
                 if f.data.count > 20_000_000 {

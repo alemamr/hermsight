@@ -169,7 +169,7 @@ import XCTest
         }
     }
 
-    /// A picture on the clipboard goes into the message: through the box's own Paste, and through the one under +.
+    /// A picture on the clipboard goes into the message through the box's own Paste, and iOS never asks to allow it.
     func testPastesAPicture() throws {
         let size = CGSize(width: 80, height: 60)
         UIPasteboard.general.image = UIGraphicsImageRenderer(size: size).image { c in
@@ -182,7 +182,7 @@ import XCTest
         a.buttons["New chat"].firstMatch.tap()
         let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields["Message Hermes"].firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 5))
-        // iOS asks before an app reads what another app copied, unless the person chose Paste from its own menu.
+        // iOS asks before an app reads what another app copied by itself. Paste chosen in the box is never asked about.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
         let chip = a.staticTexts["Pasted 1.jpg"]
         box.tap()
@@ -197,8 +197,8 @@ import XCTest
         paste.tap()
         Thread.sleep(forTimeInterval: 0.6)
         shot("paste-chosen")
-        if allow.waitForExistence(timeout: 2) { allow.tap() }
         XCTAssertTrue(chip.waitForExistence(timeout: 8), "the picture is attached from the box's own Paste")
+        XCTAssertFalse(allow.exists, "pasting a picture asks no permission")
         shot("pasted")
         // A file comes in the same way.
         UIPasteboard.general.setData(Data("%PDF-1.4 a small file".utf8), forPasteboardType: "com.adobe.pdf")
@@ -211,6 +211,11 @@ import XCTest
         paste.tap()
         let file = a.staticTexts.matching(NSPredicate(format: "label ENDSWITH '.pdf'")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 8), "the file is attached")
+        XCTAssertFalse(allow.exists, "pasting a file asks no permission")
+        // Nothing under + reads the clipboard, so nothing there can bring the question up either.
+        a.buttons["Attach"].firstMatch.tap()
+        XCTAssertTrue(a.buttons["Photos"].waitForExistence(timeout: 3))
+        XCTAssertFalse(a.buttons["Paste"].exists, "there is no second Paste that iOS would ask about")
         shot("pasted-file")
     }
 

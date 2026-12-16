@@ -15,6 +15,8 @@ The name is Hermes and sight: you keep your agent in sight. Hermes Agent belongs
 
 TestFlight builds have Apple push turned on. They stop after 90 days; upload again before then.
 
+Run the upload while the Mac is unlocked. Xcode keeps your Apple Account sign-in where macOS locks it together with the screen, and a signed build started on a locked Mac makes Xcode forget the account: uploads then fail with "Failed to Use Accounts" until you press Sign In… again, even though Xcode's settings still list the account. The script refuses to start on a locked Mac for that reason (`tools/testflight.sh --wait` waits for you to unlock it). An App Store Connect key takes the Apple Account out of the upload altogether; the top of `tools/testflight.sh` says where it goes.
+
 To use your own Apple push key: Certificates, Identifiers & Profiles, Keys, +, Apple Push Notifications service. Save the downloaded file in `~/.hermes/hermsight/` and write `apns.json` as described under Instant alerts.
 
 ## Or with a cable (free)
