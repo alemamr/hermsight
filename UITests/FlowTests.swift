@@ -143,6 +143,31 @@ import XCTest
         }
     }
 
+    /// Sending folds the steps of the turn before into one line, which makes the chat much shorter at a stroke. The
+    /// view has to end up on the new message, not on the empty stretch where the steps used to be.
+    func testStaysOnTheMessageWhenOlderStepsFold() throws {
+        let a = launch(demo: true, ["HERMSIGHT_DEMO_STEPS": "70"])
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        a.staticTexts["Find the best flight to Tokyo"].firstMatch.tap()
+        let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields.firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        box.tap()
+        box.typeText("And one for the way back")
+        shot("fold-before")
+        a.buttons["Send"].firstMatch.tap()
+        // The plan and the helpers come last in this chat, so they are what should be in view.
+        let end = a.staticTexts["2 helpers"].firstMatch
+        for (wait, name) in [(0.8, "sent"), (6, "answered")] {
+            Thread.sleep(forTimeInterval: wait)
+            shot("fold-\(name)")
+            XCTAssertTrue(end.exists, "the end of the chat is drawn once the message is \(name)")
+            XCTAssertTrue(
+                end.frame.minY > 80 && end.frame.maxY < box.frame.minY,
+                "the end of the chat is in view once the message is \(name): \(end.frame), box at \(box.frame.minY)")
+        }
+    }
+
     func testSendsMessagesInOrder() throws {
         let a = launch(demo: true)
         XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))

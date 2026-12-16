@@ -31,4 +31,5 @@
 - Reading speed from 0.75× to 2×, on the Voice screen and on the bar that shows while a reply is read
 - The Voice screen lists the voices on the iPhone and the voices set up in Hermes, and switches between them. A voice added to Hermes under `tts.providers` appears there
 - With a voice from Hermes, a reading starts with its first sentence alone, so a slow voice is heard sooner
+- A chat that was left showing the empty space below its last message goes back to that message by itself. It could happen after sending, until the list was touched
 - Plugin 1.8.3

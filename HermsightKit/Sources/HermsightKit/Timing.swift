@@ -55,3 +55,12 @@ public enum Timing {
         return out
     }
 }
+
+/// Where a chat's list is, worked out from its measurements.
+public enum ChatScroll {
+    /// The list is showing the empty stretch below its last row. `top` is how far it has moved down from its start,
+    /// `room` how much of it shows, `content` how tall everything in it is. A chat shorter than the screen is never past.
+    public static func isPast(top: Double, room: Double, content: Double) -> Bool {
+        top > 2 && top + room > content + 2
+    }
+}

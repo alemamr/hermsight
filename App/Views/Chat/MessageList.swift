@@ -8,9 +8,21 @@ struct MessageList: View {
     @Environment(AppModel.self) private var app
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var touching = false
+    @State private var settled = Date.distantPast
 
     private struct End: Equatable {
-        var reached: Bool, content: Double, room: Double
+        var reached: Bool, past: Bool, content: Double, room: Double
+    }
+
+    /// Puts the list back on its last row. When a long run of steps folds into one line the chat becomes much shorter
+    /// at a stroke, and the list can be left showing the empty stretch where the steps were. Asking for the end again
+    /// does nothing then, because the end is where the list already believes it is, so the spot is named first.
+    private func settle(content: Double, room: Double) {
+        guard Date.now.timeIntervalSince(settled) > 0.25 else { return }
+        settled = .now
+        position.scrollTo(y: max(0, content - room))
+        if !atBottom { atBottom = true }
+        Task { position.scrollTo(edge: .bottom) }
     }
 
     /// The last block of work is the one that's still moving.
@@ -44,14 +56,25 @@ struct MessageList: View {
         .background(Color(.systemBackground))
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollPhaseChange { _, p in touching = p == .interacting || p == .tracking || p == .decelerating }
+        .onScrollPhaseChange { _, p, context in
+            touching = p == .interacting || p == .tracking || p == .decelerating
+            let g = context.geometry
+            let top = g.contentOffset.y + g.contentInsets.top
+            if p == .idle, ChatScroll.isPast(top: top, room: g.containerSize.height, content: g.contentSize.height) {
+                settle(content: g.contentSize.height, room: g.containerSize.height)
+            }
+        }
         .onScrollGeometryChange(for: End.self) { g in
             // The size of the container leaves out the bars over it; the offset counts from under the top one.
-            End(
-                reached: g.contentOffset.y + g.contentInsets.top + g.containerSize.height >= g.contentSize.height - 120,
+            let top = g.contentOffset.y + g.contentInsets.top
+            return End(
+                reached: top + g.containerSize.height >= g.contentSize.height - 120,
+                past: ChatScroll.isPast(top: top, room: g.containerSize.height, content: g.contentSize.height),
                 content: g.contentSize.height, room: g.containerSize.height)
         } action: { old, new in
             let moved = old.content == new.content && old.room == new.room
+            // A finger pulling past the end is the system's own bounce and comes back by itself.
+            if new.past, !touching { return settle(content: new.content, room: new.room) }
             if new.reached {
                 if !atBottom { atBottom = true }
             } else if atBottom {

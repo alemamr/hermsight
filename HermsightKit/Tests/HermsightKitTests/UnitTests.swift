@@ -484,3 +484,14 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(ReadingSpeed.systemRate(2) > ReadingSpeed.systemRate(1.5))
     }
 }
+
+@Suite struct ChatScrollTests {
+    @Test func aListBeyondItsLastRowIsPast() {
+        // 3000 points of steps folded to one line while the list stood at the end of them.
+        #expect(ChatScroll.isPast(top: 3400, room: 600, content: 1000))
+        #expect(ChatScroll.isPast(top: 401.5, room: 600, content: 1000) == false, "at the end")
+        #expect(ChatScroll.isPast(top: 120, room: 600, content: 1000) == false, "reading further up")
+        #expect(ChatScroll.isPast(top: 0, room: 600, content: 200) == false, "a chat shorter than the screen")
+        #expect(ChatScroll.isPast(top: 50, room: 600, content: 200), "a short chat pushed down")
+    }
+}

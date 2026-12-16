@@ -110,7 +110,9 @@ enum DemoData {
             ("terminal", ["command": "sort -n fares.csv | head -3"], "795\n842\n881", 0.088),
             ("write_file", ["path": "~/Documents/tokyo-fares.md"], "{\"bytes_written\": 812}", 0.2),
         ]
-        for (n, s) in steps.enumerated() {
+        // A test can ask for a long run of steps, to see what the chat does when they all fold into one line.
+        let more = Int(ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_STEPS"] ?? "") ?? 0
+        for (n, s) in (steps + (0..<max(0, more)).map { steps[$0 % steps.count] }).enumerated() {
             if n == 3 {
                 event(
                     "reasoning.delta",
