@@ -76,6 +76,7 @@ struct Composer: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 10)
                 .accessibilityLabel("Message Hermes")
+                .background { PasteCatcher { paste($0) } }
             HStack(spacing: 4) {
                 attach
                 Button("Commands", systemImage: "chevron.left.forwardslash.chevron.right") {
@@ -159,13 +160,7 @@ struct Composer: View {
                 Button("Camera", systemImage: "camera") { taking = true }
             }
             Button("Files", systemImage: "folder") { pickingFiles = true }
-            if UIPasteboard.general.hasImages {
-                Button("Paste image", systemImage: "doc.on.clipboard") {
-                    if let d = UIPasteboard.general.image?.jpegData(compressionQuality: 0.9) {
-                        attach(d, "Pasted.jpg", "image/jpeg")
-                    }
-                }
-            }
+            Button("Paste", systemImage: "doc.on.clipboard") { paste(UIPasteboard.general.itemProviders) }
             Divider()
             Button("Playbooks", systemImage: "bolt") { app.router.playbooks = true }
         } label: {
@@ -275,6 +270,36 @@ struct Composer: View {
             store.send()
         }
         sent()
+    }
+
+    /// Pictures and files from the clipboard become attachments. Words go into the message.
+    private func paste(_ providers: [NSItemProvider]) {
+        let files = providers.filter(Pasted.isAttachment)
+        guard !files.isEmpty else {
+            if let words = UIPasteboard.general.string, !words.isEmpty {
+                store.draft += words
+            } else {
+                app.toast("Nothing on the clipboard to paste")
+            }
+            return
+        }
+        Haptics.tap()
+        let already = store.attachments.count
+        Task {
+            for (n, p) in files.prefix(6).enumerated() {
+                guard let f = await Pasted.load(p, number: already + n + 1) else {
+                    // iOS asks before an app reads the clipboard by itself, and the answer may have been no. Paste
+                    // chosen in the box's own menu is the person's doing, so it is never asked about.
+                    app.toast("Couldn’t read the clipboard. Touch and hold the message box and choose Paste")
+                    continue
+                }
+                if f.data.count > 20_000_000 {
+                    app.toast("“\(f.name)” is over 20 MB")
+                    continue
+                }
+                attach(f.data, f.name, f.mime)
+            }
+        }
     }
 
     private func attach(_ d: Data, _ name: String, _ mime: String) {

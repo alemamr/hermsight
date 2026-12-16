@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Whole journeys through the app, and a lot of careless tapping.
@@ -166,6 +167,51 @@ import XCTest
                 end.frame.minY > 80 && end.frame.maxY < box.frame.minY,
                 "the end of the chat is in view once the message is \(name): \(end.frame), box at \(box.frame.minY)")
         }
+    }
+
+    /// A picture on the clipboard goes into the message: through the box's own Paste, and through the one under +.
+    func testPastesAPicture() throws {
+        let size = CGSize(width: 80, height: 60)
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: size).image { c in
+            UIColor.systemTeal.setFill()
+            c.fill(CGRect(origin: .zero, size: size))
+        }
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        a.buttons["New chat"].firstMatch.tap()
+        let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields["Message Hermes"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5))
+        // iOS asks before an app reads what another app copied, unless the person chose Paste from its own menu.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        let chip = a.staticTexts["Pasted 1.jpg"]
+        box.tap()
+        let paste = a.menuItems["Paste"].firstMatch
+        for _ in 0..<3 where !paste.exists {
+            box.tap()
+            if !paste.waitForExistence(timeout: 2) { box.press(forDuration: 1.2) }
+            _ = paste.waitForExistence(timeout: 2)
+        }
+        shot("paste-menu")
+        XCTAssertTrue(paste.exists, "the box offers Paste for a picture")
+        paste.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("paste-chosen")
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(chip.waitForExistence(timeout: 8), "the picture is attached from the box's own Paste")
+        shot("pasted")
+        // A file comes in the same way.
+        UIPasteboard.general.setData(Data("%PDF-1.4 a small file".utf8), forPasteboardType: "com.adobe.pdf")
+        for _ in 0..<3 where !paste.exists {
+            box.tap()
+            if !paste.waitForExistence(timeout: 2) { box.press(forDuration: 1.2) }
+            _ = paste.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(paste.exists, "the box offers Paste for a file")
+        paste.tap()
+        let file = a.staticTexts.matching(NSPredicate(format: "label ENDSWITH '.pdf'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 8), "the file is attached")
+        shot("pasted-file")
     }
 
     func testSendsMessagesInOrder() throws {
