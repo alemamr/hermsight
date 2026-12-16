@@ -159,8 +159,6 @@ class Watcher:
             title = str(job.get("name") or r["name"] or "Scheduled job")[:80]
             e = {"kind": "failed" if r["failed"] else "cron", "title": f"{title} failed" if r["failed"] else title,
                  "body": self.clean(r["body"])[:600] or "Open Hermsight to see what happened.", "job_id": job_id}
-            if str(job.get("deliver") or "").strip().lower() == "local":
-                e["local"] = True  # set to stay on the computer: quiet unless the person asks for it on the phone
             self.record(e)
             sent += 1
         newest = max(m for m, *_ in found)

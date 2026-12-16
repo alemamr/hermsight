@@ -72,8 +72,6 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
 
 public struct CronJob: Identifiable, Hashable, Sendable {
     public var id: String, name: String, prompt: String, schedule: String, state: String
-    /// Where Hermes sends what a run says. "local" keeps it on the computer.
-    public var deliver = ""
     public var enabled: Bool, nextRun: Date?, lastRun: Date?, lastStatus: String, lastError: String, failureStreak: Int
     public var isPaused: Bool { !enabled || state == "paused" }
     public var isRunning: Bool { state == "running" }
@@ -95,7 +93,6 @@ public struct CronJob: Identifiable, Hashable, Sendable {
         lastStatus = v["last_status"].string ?? ""
         lastError = v["last_error"].string ?? ""
         failureStreak = v["failure_streak"].int ?? 0
-        deliver = v["deliver"].string ?? ""
     }
 }
 

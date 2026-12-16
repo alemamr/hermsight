@@ -81,7 +81,9 @@ class T(unittest.TestCase):
         self.assertEqual(look(), 2)
         self.assertEqual(look(), 0)
         self.assertEqual(got[0], {"kind": "cron", "title": "Orders", "body": "Two new orders", "job_id": "abc"})
-        self.assertEqual(got[1], {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc", "local": True})
+        # "local" is where Hermes keeps the result, and how the app makes every automation. It still alerts.
+        self.assertEqual(got[1], {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc"})
+        self.assertTrue(D.wants({}, got[1]))
         # A restart reads its place from disk.
         w = J.Watcher(root, got.append, D._write)
         self.assertEqual(look(), 0)
@@ -121,9 +123,7 @@ class T(unittest.TestCase):
         self.assertFalse(D.wants({"jobs": {"abc": False}}, e))
         self.assertTrue(D.wants({"jobs": {"other": False}}, e))
         self.assertFalse(D.wants({"kinds": {"cron": False}, "jobs": {"abc": True}}, e))
-        local = {**e, "local": True}
-        self.assertFalse(D.wants({}, local))
-        self.assertTrue(D.wants({"jobs": {"abc": True}}, local))
+        self.assertTrue(D.wants({"jobs": {"abc": True}}, e))
         self.assertFalse(D.wants({"jobs": {"abc": False}}, {**e, "kind": "failed"}))
         self.assertTrue(D.wants({"jobs": "junk"}, e))
 

@@ -23,4 +23,4 @@
 - Automations alert the phone whenever a run has something to say or fails, whether a script or the agent ran it. Each automation has its own switch
 - The permission setting follows a change made in another Hermes app straight away
 - Tables with up to three columns fit the screen and wrap; wider ones scroll sideways
-- Plugin 1.8.0
+- Plugin 1.8.1

@@ -112,7 +112,7 @@ struct NotificationSettings: View {
                     Text("Automations")
                 } footer: {
                     Text(
-                        "You hear from an automation only when a run has something to say or fails. Quiet runs never alert. One that keeps its results on your computer stays off until you turn it on here."
+                        "You hear from an automation only when a run has something to say or fails. Quiet runs never alert."
                     )
                 }
             }

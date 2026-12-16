@@ -68,11 +68,10 @@ import UserNotifications
             save()
         }
     }
-    /// The automations the person switched on or off themselves. The rest follow where Hermes sends them.
+    /// The automations the person switched off, or back on. Every other one alerts.
     private(set) var jobs = UserDefaults.standard.dictionary(forKey: "pushJobs") as? [String: Bool] ?? [:]
 
-    /// One that Hermes sends somewhere alerts this iPhone too. One that stays on the computer doesn't, until asked.
-    func alerts(for job: CronJob) -> Bool { jobs[job.id] ?? (job.deliver != "local") }
+    func alerts(for job: CronJob) -> Bool { jobs[job.id] ?? true }
     func setAlerts(_ on: Bool, for job: CronJob) {
         jobs[job.id] = on
         UserDefaults.standard.set(jobs, forKey: "pushJobs")

@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -227,9 +227,8 @@ def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
     kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
     if kinds.get({"question": "approval"}.get(kind, kind), True) is False:
         return False
-    if e.get("job_id"):  # each scheduled job can be turned off, or on, by itself
-        on = (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"])
-        if on is False or on is not True and e.get("local"):
+    if e.get("job_id"):  # each scheduled job can be turned off by itself
+        if (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"]) is False:
             return False
     if kind in URGENT:
         return True

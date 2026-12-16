@@ -68,7 +68,8 @@ class Model(Quiet):
         last, tools = q.get("messages", [{}])[-1], [t["function"]["name"] for t in q.get("tools", [])]
         call = None
         if last.get("role") != "tool":
-            run = re.search(r"RUN (.+)", text)
+            # Hermes's notes around a scheduled prompt say "RUN TIME", which is not a command.
+            run = re.search(r"RUN (?!TIME\b)(.+)", text)
             if run and "terminal" in tools:
                 call = ("terminal", {"command": run.group(1)})
             elif "ASK" in text and "clarify" in tools:
