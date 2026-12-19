@@ -15,6 +15,16 @@ These rules apply to every screen, alert and widget, old or new. The tests liste
 7. A request looks like a request. Anything Hermes is waiting on is under "Needs you", with a place to answer, and the answer goes to a chat that can still act on it.
 8. A suggestion earns its place. It says what it is, why now, and does it in one tap. Turned down, it stays turned down.
 
+## What a person can do from where they are
+
+Reading is half of it. Each thing on screen also has to offer the obvious next steps, there, without a trip to another tab.
+
+1. Everything that can be seen opens. A row opens a finished view of that thing, never a bare choice of Done or Later.
+2. A detail view says what the thing is, why it is there, since when, and what it came from.
+3. A detail view offers more than one action that settles it, as buttons in view. The one most worth doing is filled; the rest sit beside it. Nothing a person is likely to want is hidden in a menu.
+4. A row offers the same actions on touch and hold, and the commonest on a swipe.
+5. Going elsewhere is one choice among them. "Open the automation" sits next to "Ask Hermes about this" and "Run again"; it is not the only way out.
+
 ## What never appears as a main line
 
 - A program's name for something: `manager-status-relay`, `job_search_daily`.
@@ -44,4 +54,5 @@ A new screen that shows something from the computer starts from this table. If t
 
 - `HumanTextTests` runs every reader over real-shaped input (job names, a sectioned report, a labelled report, both run together into one line, a well-written markdown report, a traceback) and passes every main line through `HumanText.problems`.
 - `ReadableTests` starts the app with untidy sample data (`HERMSIGHT_DEMO_ROUGH`) and walks Today, an answer sheet, suggestions, a result, a failed run, the brief, a loose end, Automations and renaming a job. It reads every label on each screen and fails on any that breaks the list above.
+- The same walk checks actions: that a result's page and a loose end's page each open, say where the thing came from, and offer at least three named actions that settle it, and that a result's row offers them on touch and hold.
 - When a new screen is added, add it to that walk. When a new kind of raw text turns up in real use, add its shape to the sample data and to `HumanTextTests` before fixing how it is shown.

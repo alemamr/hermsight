@@ -41,6 +41,9 @@ struct ResultView: View {
                         Button("Answer Hermes", systemImage: "arrowshape.turn.up.left.fill") { answering = true }
                             .buttonStyle(.borderedProminent)
                     }
+                    // A long report would push its own actions off the screen, so they go first.
+                    let long = (whole ?? event.body).count > 900
+                    if long { ActionGrid { actions(event, job) } }
                     if event.kind == .failed {
                         // A failure is explained first. What the computer printed is inside the card, on request.
                         FailureCard(
@@ -63,12 +66,7 @@ struct ResultView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     }
-                    if event.kind != .failed, !blocks.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 10) { actions(event, job) }
-                            VStack(alignment: .leading, spacing: 8) { actions(event, job) }
-                        }
-                    }
+                    if !long { ActionGrid { actions(event, job) } }
                     if let job {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(
@@ -112,25 +110,51 @@ struct ResultView: View {
         .task(id: id) { await load() }
     }
 
-    /// What a person most often wants next with a result: talk about it, or see where it came from.
+    /// Everything a person might do with a result, in view, so they can act from where they are.
     @ViewBuilder private func actions(_ e: InboxEvent, _ job: CronJob?) -> some View {
-        Button("Ask Hermes about this", systemImage: "bubble.left") {
-            let text = String((whole ?? e.body).prefix(4000))
-            let c = app.newChat(
-                draft:
-                    "About this result from “\(e.displayTitle)”, \(e.date.formatted(date: .abbreviated, time: .shortened)):\n\n\(text)\n\nMy question: "
-            )
-            c.titleOverride = "About “\(e.displayTitle)”"
+        let text = whole ?? e.body
+        if e.kind != .failed {
+            Button {
+                app.ask(about: e, whole: whole)
+            } label: {
+                Label("Ask Hermes about this", systemImage: "bubble.left")
+            }
+            .buttonStyle(ActionTile(main: true))
+            if let job {
+                Button {
+                    Task { await app.automations.run(job) }
+                } label: {
+                    Label("Run again", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(ActionTile())
+            }
         }
-        .buttonStyle(.borderedProminent)
         if let job {
-            Button("Open the automation", systemImage: "clock.arrow.2.circlepath") { app.openAutomation(job.id) }
-                .buttonStyle(.bordered)
+            Button {
+                app.openAutomation(job.id)
+            } label: {
+                Label("Open the automation", systemImage: "clock.arrow.2.circlepath")
+            }
+            .buttonStyle(ActionTile())
         } else if e.jobID != nil {
             // The job has been renamed or removed since. The list is the nearest place.
-            Button("Open automations", systemImage: "clock.arrow.2.circlepath") { app.router.tab = .automations }
-                .buttonStyle(.bordered)
+            Button {
+                app.router.tab = .automations
+            } label: {
+                Label("Open automations", systemImage: "clock.arrow.2.circlepath")
+            }
+            .buttonStyle(ActionTile())
         }
+        if !text.isEmpty {
+            ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }.buttonStyle(ActionTile())
+        }
+        Button {
+            app.inbox.keepAsNew(e)
+            app.toast("Kept as new")
+        } label: {
+            Label("Keep as new", systemImage: "tray.and.arrow.down")
+        }
+        .buttonStyle(ActionTile())
     }
 
     private func when(_ e: InboxEvent) -> String {

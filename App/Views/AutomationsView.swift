@@ -5,6 +5,7 @@ struct AutomationsView: View {
     @Environment(AppModel.self) private var app
     @Environment(AutomationsModel.self) private var model
     @State private var editing: Draft?
+    @State private var renaming: CronJob?
     struct Draft: Identifiable {
         var id = UUID()
         var jobID: String?, name = "", prompt = "", schedule = "0 8 * * *"
@@ -84,6 +85,10 @@ struct AutomationsView: View {
                     edit: { j in editing = Draft(jobID: j.id, name: j.name, prompt: j.prompt, schedule: j.schedule) })
             }
             .sheet(item: $editing) { AutomationEditor(draft: $0) }
+            .modifier(
+                JobRenameAlert(
+                    job: renaming?.name ?? "",
+                    asking: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })))
         }
     }
 
@@ -107,7 +112,28 @@ struct AutomationsView: View {
                 }
             }
         }
-        .renames(job: j.name)
+        // What can be done with a job, without opening it.
+        .contextMenu {
+            Button("Run now", systemImage: "play.fill") { Task { await model.run(j) } }
+            Button(j.isPaused ? "Resume" : "Pause", systemImage: j.isPaused ? "play" : "pause") {
+                Task { await model.toggle(j) }
+            }
+            if let f = j.failure {
+                Button("Ask Hermes to fix it", systemImage: "wrench.and.screwdriver") {
+                    app.newChat(draft: f.prompt(job: j.displayName), send: true).titleOverride =
+                        "Fix “\(j.displayName)”"
+                }
+            }
+            Button("Rename", systemImage: "pencil") { renaming = j }
+            if PlainName.chosenName(for: j.name) != nil {
+                Button("Use the automatic name", systemImage: "arrow.uturn.backward") {
+                    app.pro.rename(job: j.name, to: "")
+                }
+            }
+            Button("Edit", systemImage: "slider.horizontal.3") {
+                editing = Draft(jobID: j.id, name: j.name, prompt: j.prompt, schedule: j.schedule)
+            }
+        }
         .swipeActions(edge: .leading) {
             Button("Run", systemImage: "play.fill") { Task { await model.run(j) } }.tint(.green)
         }

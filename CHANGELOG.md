@@ -54,8 +54,10 @@
 - A result is led by what the report calls itself, its first heading or first sentence, with the job's name beneath
 - A result's preview says what is in it, and its page lays out headings, lists and labelled lines however the job wrote them
 - A run that failed says what happened, the likely reason and what it means for the next run, with Ask Hermes to fix it and Run again. The error itself is behind Show details
-- Every line of the brief opens what it is about, and a loose end has a page of its own that says why it is listed
+- Every line of the brief opens what it is about. A loose end opens a page that says what it is, why it is listed, since when and what it came from, shows an unread result's own words, and offers everything that settles it: open it, ask Hermes, run again, mark it done, be reminded later
+- A result's page has its actions in view (Ask Hermes about this, Run again, Open the automation, Share, Keep as new), and its row offers them on touch and hold and a swipe. Automations offer Run now, Pause, Rename and Edit the same way
 - When Hermes or a helper asks for something by sending a note, it appears under Needs you with a place to answer. The answer, typed in the app or on the alert, goes to the main chat
 - Suggested for you on Today: fix a failing automation, catch up on a pile of unread results, make a board, turn on the morning brief or louder alerts, each in one tap
 - Plugin 1.11.0: a note that asks for an answer is sent as a question, so it gets through quiet hours and is marked time-sensitive. Hermes can name an automation for the phone with `phone_save`, kind `name`, and the app offers to have it name them all
-- docs/UX-BAR.md sets the standard for every screen, and tests read every label against it
+- A tab sweep for Hermes's own browser (`bridge/extras/tab_sweep.py`) closes the tabs a finished or failed helper left open, and leaves the browser running
+- docs/UX-BAR.md sets the standard for every screen: words written for a person, and more than one way to act from where you are. Tests read every label and check the actions against it

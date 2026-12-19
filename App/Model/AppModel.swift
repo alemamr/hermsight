@@ -607,6 +607,20 @@ struct Banner: Identifiable, Hashable {
         }
     }
 
+    /// The scheduled job a result came from, when it still exists.
+    func job(for e: InboxEvent) -> CronJob? {
+        guard e.jobID != nil || e.kind == .cron || e.kind == .failed else { return nil }
+        return automations.jobs.first { $0.id == e.jobID || $0.name == e.title }
+    }
+
+    /// Starts a chat about a result, with the result in it and the question left for the person to type.
+    func ask(about e: InboxEvent, whole: String? = nil) {
+        let text = String((whole ?? e.body).prefix(4000))
+        let when = e.date.formatted(date: .abbreviated, time: .shortened)
+        let c = newChat(draft: "About this result from “\(e.displayTitle)”, \(when):\n\n\(text)\n\nMy question: ")
+        c.titleOverride = "About “\(e.displayTitle)”"
+    }
+
     func openAutomation(_ id: String) {
         router.tab = .automations
         router.automationPath = automations.jobs.first { $0.id == id }.map { [$0] } ?? []

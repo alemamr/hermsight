@@ -236,7 +236,20 @@ struct InboxRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var size
     @State private var answering = false
+    @State private var renaming = false
+
+    private func open() {
+        if let s = event.sessionID {
+            app.openChat(s)
+        } else if let b = event.boardID {
+            app.openBoard(b)
+        } else {
+            app.openResult(event.id)
+        }
+    }
+
     var body: some View {
+        let job = app.job(for: event)
         Button {
             if event.asksForReply, unread {
                 answering = true
@@ -282,8 +295,36 @@ struct InboxRow: View {
             .accessibilityValue(unread ? "Unread" : "")
         }
         .tint(.primary)
-        .swipeActions { if unread { Button("Read", systemImage: "checkmark") { app.inbox.markRead(event) } } }
-        .renames(job: event.jobID != nil || event.kind == .cron ? event.title : nil)
+        .swipeActions {
+            if unread { Button("Read", systemImage: "checkmark") { app.inbox.markRead(event) } }
+        }
+        .swipeActions(edge: .leading) {
+            Button("Ask Hermes", systemImage: "bubble.left") { app.ask(about: event) }.tint(.accentColor)
+        }
+        // The same choices the result's own page gives, without opening it.
+        .contextMenu {
+            Button("Open", systemImage: "doc.text") {
+                app.inbox.markRead(event)
+                open()
+            }
+            Button("Ask Hermes about this", systemImage: "bubble.left") { app.ask(about: event) }
+            if let job {
+                Button("Run again", systemImage: "arrow.clockwise") { Task { await app.automations.run(job) } }
+                Button("Open the automation", systemImage: "clock.arrow.2.circlepath") { app.openAutomation(job.id) }
+            }
+            if unread {
+                Button("Mark as read", systemImage: "checkmark") { app.inbox.markRead(event) }
+            } else {
+                Button("Keep as new", systemImage: "tray.and.arrow.down") { app.inbox.keepAsNew(event) }
+            }
+            if !event.body.isEmpty {
+                ShareLink(item: event.body) { Label("Share", systemImage: "square.and.arrow.up") }
+            }
+            if event.jobID != nil || event.kind == .cron {
+                Button("Rename", systemImage: "pencil") { renaming = true }
+            }
+        }
+        .modifier(JobRenameAlert(job: event.title, asking: $renaming))
         .sheet(isPresented: $answering) { ReplySheet(event: event) }
     }
 

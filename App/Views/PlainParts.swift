@@ -197,7 +197,39 @@ private struct SuggestionRow: View {
     }
 }
 
-/// One loose end, explained: what it is, why it is on the list, and the one thing most worth doing about it.
+/// The things a person can do about what they are looking at, all in view and each a real button. Two across,
+/// one across at the largest text sizes.
+struct ActionGrid<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 10), count: size.isAccessibilitySize ? 1 : 2)
+        LazyVGrid(columns: columns, spacing: 10) { content }
+    }
+}
+
+/// One choice in an `ActionGrid`. The main one is filled.
+struct ActionTile: ButtonStyle {
+    var main = false
+    var destructive = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(main ? AnyShapeStyle(.white) : destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.horizontal, 12)
+            .background(
+                main ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.secondarySystemFill)), in: .rect(cornerRadius: 12)
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(.rect(cornerRadius: 12))
+    }
+}
+
+/// One loose end, in full: what it is, why it is on the list, since when, where it came from, and everything
+/// that can be done about it from here.
 struct LooseEndSheet: View {
     let end: LooseEnd
     @Environment(ProModel.self) private var pro
@@ -205,6 +237,12 @@ struct LooseEndSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var details = false
     @State private var asking = false
+
+    private var event: InboxEvent? { end.eventID.flatMap { id in app.inbox.events.first { $0.id == id } } }
+    private var job: CronJob? {
+        end.jobID.flatMap { id in app.automations.jobs.first { $0.id == id } } ?? event.flatMap(app.job(for:))
+    }
+    private var board: Board? { end.boardID.flatMap { id in app.boards.boards.first { $0.id == id } } }
 
     var body: some View {
         NavigationStack {
@@ -214,28 +252,18 @@ struct LooseEndSheet: View {
                         Text(end.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         Text(end.detail).font(.body).fixedSize(horizontal: false, vertical: true)
                     }
-                    Label(end.reason, systemImage: "info.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button {
-                        act()
-                    } label: {
-                        Text(end.action).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    VStack(spacing: 0) {
-                        if let b = end.boardID {
-                            row("Open the board", "square.grid.2x2") { app.openBoard(b) }
+                    facts
+                    if end.kind == .unread, let event, !event.body.isEmpty {
+                        // What it says, so nobody has to open it to find out whether it matters.
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("What it says").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            MarkdownView(blocks: Array(Markdown.parse(ResultText(event.body).markdown).prefix(4)))
                         }
-                        if let j = end.jobID {
-                            row("Open the automation", "clock.arrow.2.circlepath") { app.openAutomation(j) }
-                        }
-                        row("Remind me in 3 days", "clock") { pro.snooze(end, days: 3) }
-                        row("Mark as done", "checkmark", last: true) { pro.close(end) }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
                     }
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                    ActionGrid { actions }
                     if !end.prompt.isEmpty && end.kind != .unread {
                         DisclosureGroup("What Hermes will be asked", isExpanded: $asking) {
                             Text(end.prompt.split(separator: "\n\nThe error:").first.map(String.init) ?? end.prompt)
@@ -264,7 +292,86 @@ struct LooseEndSheet: View {
             .navigationTitle(kindName).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    /// Why it is here, since when, and what it belongs to.
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            fact("info.circle", "Why it’s here", end.reason)
+            if let d = end.date {
+                fact(
+                    "calendar", d > .now ? "When" : "Since",
+                    "\(d.formatted(date: .abbreviated, time: .shortened)), \(d.relative)")
+            }
+            if let job {
+                fact(
+                    "clock.arrow.2.circlepath", "From the automation",
+                    "\(job.displayName), which runs \(job.scheduleText.lowercased())")
+                if end.kind == .failing, let next = job.nextRun, !job.isPaused {
+                    fact("forward.end", "Runs again", next.formatted(date: .abbreviated, time: .shortened))
+                }
+            } else if let board {
+                fact("square.grid.2x2", "From the board", board.title)
+            } else if end.sessionID != nil {
+                fact("bubble.left", "From", "a chat")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+    }
+
+    private func fact(_ symbol: String, _ name: String, _ value: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.caption).foregroundStyle(.secondary)
+                Text(value).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Everything that settles it, by what kind of thing it is. The first is the one most worth doing.
+    @ViewBuilder private var actions: some View {
+        switch end.kind {
+        case .unread:
+            tile("Open the result", "doc.text", main: true) {
+                if let s = end.sessionID {
+                    pro.handle(end)
+                    app.openChat(s)
+                } else if let b = end.boardID {
+                    app.openBoard(b)
+                } else if let id = end.eventID {
+                    app.openResult(id)
+                }
+            }
+            if let event { tile("Ask Hermes about it", "bubble.left") { app.ask(about: event) } }
+            tile("Mark as read", "checkmark") { pro.close(end) }
+        case .failing:
+            tile(end.action, "wrench.and.screwdriver", main: true) { pro.handle(end) }
+            if let job { tile("Run it again", "arrow.clockwise") { Task { await app.automations.run(job) } } }
+            if let job { tile("Open the automation", "clock.arrow.2.circlepath") { app.openAutomation(job.id) } }
+            tile("Mark as done", "checkmark") { pro.close(end) }
+        default:
+            if !end.prompt.isEmpty { tile(end.action, "sparkles", main: true) { pro.handle(end) } }
+            if let b = end.boardID { tile("Open the board", "square.grid.2x2") { app.openBoard(b) } }
+            if let job { tile("Open the automation", "clock.arrow.2.circlepath") { app.openAutomation(job.id) } }
+            tile("Mark as done", "checkmark") { pro.close(end) }
+        }
+        tile("Remind me in 3 days", "clock") { pro.snooze(end, days: 3) }
+    }
+
+    private func tile(_ title: String, _ symbol: String, main: Bool = false, _ go: @escaping () -> Void) -> some View {
+        Button {
+            dismiss()
+            withAnimation { go() }
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+        .buttonStyle(ActionTile(main: main))
     }
 
     private var kindName: String {
@@ -277,54 +384,20 @@ struct LooseEndSheet: View {
         case .unread: "Not read yet"
         }
     }
-
-    private func act() {
-        dismiss()
-        if end.kind == .unread, let id = end.eventID, end.sessionID == nil, end.boardID == nil {
-            app.openResult(id)
-        } else {
-            pro.handle(end)
-        }
-    }
-
-    private func row(_ title: String, _ symbol: String, last: Bool = false, _ go: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            Button {
-                dismiss()
-                withAnimation { go() }
-            } label: {
-                Label(title, systemImage: symbol)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(.rect)
-            }
-            .padding(.horizontal, 14)
-            if !last { Divider().padding(.leading, 50) }
-        }
-    }
 }
 
-/// Touch and hold a job, or anything that came from one, to call it what you like. The name is kept in the app
-/// and on your computer with the rest of the app's own data; the job itself is not touched.
-struct JobRenaming: ViewModifier {
+/// Asks what the person calls a job. The name is kept in the app and on their computer with the rest of the app's
+/// own data; the job itself is not touched.
+struct JobRenameAlert: ViewModifier {
     /// The job's name on the computer.
     let job: String
+    @Binding var asking: Bool
     @Environment(ProModel.self) private var pro
-    @State private var asking = false
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
-            .contextMenu {
-                Button("Rename", systemImage: "pencil") {
-                    name = PlainName.title(job)
-                    asking = true
-                }
-                if PlainName.chosenName(for: job) != nil {
-                    Button("Use the automatic name", systemImage: "arrow.uturn.backward") {
-                        pro.rename(job: job, to: "")
-                    }
-                }
-            }
+            .onChange(of: asking) { if asking { name = PlainName.title(job) } }
             .alert("What do you call this?", isPresented: $asking) {
                 TextField("Name", text: $name).textInputAutocapitalization(.sentences)
                 Button("Cancel", role: .cancel) {}
@@ -332,6 +405,26 @@ struct JobRenaming: ViewModifier {
             } message: {
                 Text("Shown wherever this automation or its results appear. On your computer it stays “\(job)”.")
             }
+    }
+}
+
+/// Touch and hold a job to call it what you like.
+struct JobRenaming: ViewModifier {
+    let job: String
+    @Environment(ProModel.self) private var pro
+    @State private var asking = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Button("Rename", systemImage: "pencil") { asking = true }
+                if PlainName.chosenName(for: job) != nil {
+                    Button("Use the automatic name", systemImage: "arrow.uturn.backward") {
+                        pro.rename(job: job, to: "")
+                    }
+                }
+            }
+            .modifier(JobRenameAlert(job: job, asking: $asking))
     }
 }
 

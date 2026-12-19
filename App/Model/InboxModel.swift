@@ -154,6 +154,16 @@ import Observation
         reviewed(was ? [e] : [])
     }
 
+    /// Puts a result back among the new ones, for something read once and not dealt with yet.
+    func keepAsNew(_ e: InboxEvent) {
+        read.remove(e.id)
+        if let s = e.sessionID { opened[s] = nil }
+        rebuild()
+        save()
+        app.updateWidgets()
+        app.pro.rethink()
+    }
+
     private func reviewed(_ e: [InboxEvent]) {
         save()
         app.updateWidgets()

@@ -124,7 +124,12 @@ import XCTest
         XCTAssertTrue(
             a.staticTexts["Choose a location for the second role: Columbus (about 2h) or wait"].exists,
             "an item is a line of its own")
-        XCTAssertTrue(a.buttons["Ask Hermes about this"].exists)
+        // Everything to be done with it is in view, not behind a trip to another tab.
+        for action in ["Ask Hermes about this", "Run again", "Open the automation", "Share", "Keep as new"] {
+            let button = a.buttons[action].firstMatch
+            bring(button, in: a)
+            XCTAssertTrue(button.exists, "a result’s page offers “\(action)”")
+        }
         check(a, "A scheduled result")
         shot("readable-result")
         a.navigationBars.buttons.firstMatch.tap()
@@ -158,12 +163,60 @@ import XCTest
         XCTAssertTrue(slipping.exists, "a failing job is in the brief in plain words")
         slipping.tap()
         XCTAssertTrue(a.navigationBars["Not working"].waitForExistence(timeout: 5), "a line of the brief opens")
-        XCTAssertTrue(a.buttons["Ask Hermes to fix it"].exists)
-        XCTAssertTrue(a.buttons["Mark as done"].exists)
+        // What it is, why it is listed, since when, what it came from, and more than one way to settle it.
+        XCTAssertTrue(a.staticTexts["Manager job report"].exists)
+        for fact in ["Why it’s here", "Since", "From the automation", "Runs again"] {
+            let line = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", fact))
+            XCTAssertTrue(line.firstMatch.exists, "a loose end says “\(fact)”")
+        }
+        for action in [
+            "Ask Hermes to fix it", "Run it again", "Open the automation", "Mark as done", "Remind me in 3 days",
+        ] {
+            XCTAssertTrue(a.buttons[action].firstMatch.exists, "a failing automation offers “\(action)”")
+        }
         check(a, "A loose end")
         shot("readable-loose-end")
         a.buttons["Close"].tap()
         a.navigationBars.buttons.firstMatch.tap()
+
+        // A result nobody opened for days: what it says, and a way straight to it.
+        for _ in 0..<6 { a.swipeDown() }
+        let all = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All ' AND label ENDSWITH 'loose ends'"))
+            .firstMatch
+        bring(all, in: a)
+        all.tap()
+        let old = a.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Manager status relay, Unread for 4 days.'")
+        ).firstMatch
+        bring(old, in: a)
+        XCTAssertTrue(old.exists, "an unread result says how long and what it is")
+        check(a, "Loose ends")
+        old.tap()
+        XCTAssertTrue(a.navigationBars["Not read yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(a.staticTexts["What it says"].exists, "its content is shown without opening it")
+        for action in ["Open the result", "Ask Hermes about it", "Mark as read", "Remind me in 3 days"] {
+            XCTAssertTrue(a.buttons[action].firstMatch.exists, "an unread result offers “\(action)”")
+        }
+        check(a, "An unread result")
+        shot("readable-unread")
+        a.buttons["Open the result"].firstMatch.tap()
+        XCTAssertTrue(a.navigationBars["Scheduled result"].waitForExistence(timeout: 5), "and opens the result itself")
+        a.navigationBars.buttons.firstMatch.tap()
+        a.navigationBars.buttons.firstMatch.tap()
+
+        // A result's row gives the same choices on touch and hold.
+        let held = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Two things need you today'")).firstMatch
+        for _ in 0..<6 { a.swipeDown() }
+        bring(held, in: a)
+        XCTAssertTrue(held.exists, "a result not opened yet is still listed as new")
+        held.press(forDuration: 1.2)
+        for action in ["Open", "Ask Hermes about this", "Run again", "Open the automation", "Rename"] {
+            XCTAssertTrue(a.buttons[action].firstMatch.waitForExistence(timeout: 5), "a row’s menu offers “\(action)”")
+        }
+        shot("readable-row-menu")
+        // And they work from there: marked as read, it leaves the new results without being opened.
+        a.buttons["Mark as read"].firstMatch.tap()
+        XCTAssertTrue(held.waitForNonExistence(timeout: 5), "an action taken from the row’s menu takes effect")
 
         // Automations: the list and the failing job's own page.
         // Scrolled down, the tab bar folds to the one tab in use. A tap on that opens it out again.
@@ -186,6 +239,7 @@ import XCTest
         bring(relay, in: a)
         relay.press(forDuration: 1.2)
         XCTAssertTrue(a.buttons["Rename"].waitForExistence(timeout: 5), "touch and hold offers Rename")
+        XCTAssertTrue(a.buttons["Run now"].exists && a.buttons["Pause"].exists, "and what else can be done with it")
         a.buttons["Rename"].tap()
         let field = a.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
