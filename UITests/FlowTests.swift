@@ -193,6 +193,34 @@ import XCTest
     }
 
     /// An automation that has no board is offered one on the Boards tab, and the offer can be taken or turned down.
+    /// Two of the sample chats opened to a bare white screen: they were listed with a preview and held nothing.
+    /// A reviewer trying the app without a computer would have met that on the second tap.
+    func testEverySampleChatOpensWithAConversation() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        let chats = [
+            ("Apply to remote product roles", "I applied to"), ("Plan a weekend in Lisbon", "Tram 28"),
+            ("Fix the checkout bug", "The total ignored the discount"), ("Morning brief", "Good morning"),
+        ]
+        for (title, words) in chats {
+            let row = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            // Clear of the bar at the bottom, which would take the tap.
+            let clear = a.windows.firstMatch.frame.maxY - 260
+            for _ in 0..<6 where !row.exists || row.frame.maxY > clear {
+                a.swipeUp(velocity: .slow)
+            }
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "“\(title)” is in the list")
+            row.tap()
+            let said = a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words))
+                .firstMatch
+            XCTAssertTrue(said.waitForExistence(timeout: 5), "“\(title)” opens with what was said")
+            if title == "Fix the checkout bug" { shot("sample-chat") }
+            a.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 5))
+        }
+    }
+
     /// Five questions at once, as a real model asked them. Before, the card ran off both ends of the screen and
     /// could be neither scrolled nor sent.
     func testAnswersFiveQuestionsOneAtATime() throws {
@@ -368,7 +396,14 @@ import XCTest
         }
         let last = a.staticTexts["Message number 3"]
         XCTAssertTrue(last.waitForExistence(timeout: 20))
-        let y = (1...3).map { a.staticTexts["Message number \($0)"].frame.minY }
+        // Read once the chat has stopped moving: a reply still arriving scrolls it between one reading and the next.
+        var y: [CGFloat] = []
+        for _ in 0..<12 {
+            let now = (1...3).map { a.staticTexts["Message number \($0)"].frame.minY }
+            if now == y { break }
+            y = now
+            Thread.sleep(forTimeInterval: 0.5)
+        }
         XCTAssertEqual(y, y.sorted())
     }
 

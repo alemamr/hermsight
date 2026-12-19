@@ -10,9 +10,9 @@ public enum WorkKind: String, Sendable, Hashable, CaseIterable {
             switch name {
             case "terminal", "shell", "process", "shell_exec": .terminal
             case "execute_code", "python", "code_execution": .code
-            case "web_search", "session_search", "x_search": .search
+            case "web_search", "session_search", "x_search", "search_files": .search
             case "web_extract", "web_fetch", "web": .page
-            case "read_file", "search_files", "list_files": .read
+            case "read_file", "list_files": .read
             case "write_file", "patch", "edit_file": .edit
             case "delegate_task", "mixture_of_agents": .helper
             case "memory", "honcho", "learning": .memory

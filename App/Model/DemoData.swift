@@ -334,6 +334,55 @@ enum DemoData {
                 ], "info": ["title": "Plan a weekend in Lisbon", "model": "hermes"],
             ]
         ),
+        (
+            "demo-code",
+            [
+                "display_messages": [
+                    [
+                        "role": "user", "row_id": 1,
+                        "text": "The checkout total is wrong when a discount code is used. Find out why.",
+                    ],
+                    [
+                        "role": "tool", "name": "search_files", "context": "discount", "content": "6 matches",
+                        "tool_call_id": "c1",
+                    ],
+                    [
+                        "role": "tool", "name": "read_file", "context": "shop/cart.py", "content": "148 lines",
+                        "tool_call_id": "c2",
+                    ],
+                    [
+                        "role": "tool", "name": "patch", "context": "shop/cart.py", "content": "ok",
+                        "tool_call_id": "c3",
+                        "inline_diff":
+                            "--- a/shop/cart.py\n+++ b/shop/cart.py\n@@ -41,3 +41,3 @@\n     subtotal = sum(i.price * i.count for i in items)\n-    return subtotal + shipping\n+    return subtotal - discount(subtotal, code) + shipping",
+                    ],
+                    [
+                        "role": "tool", "name": "terminal", "context": "pytest tests/test_cart.py",
+                        "content": "12 passed", "tool_call_id": "c4",
+                    ],
+                    [
+                        "role": "assistant",
+                        "text":
+                            "The total ignored the discount. `cart.py` worked the discount out and then never took it off.\n\n```python\nreturn subtotal - discount(subtotal, code) + shipping\n```\n\nI added a test for a cart with a code, and all 12 tests pass. Nothing is pushed yet. Want me to open a pull request?",
+                        "row_id": 2,
+                    ],
+                ], "info": ["title": "Fix the checkout bug", "model": "hermes"],
+            ]
+        ),
+        (
+            "demo-brief",
+            [
+                "display_messages": [
+                    ["role": "user", "text": "Summarize my day", "row_id": 1],
+                    [
+                        "role": "assistant",
+                        "text":
+                            "Good morning.\n\n- **10:00** Design review, 45 minutes\n- **2:30** Call with the supplier\n\nRain starts around 4 pm, so take a jacket if you are out late. Two emails need an answer today, and both are on your **Loose ends** list.",
+                        "row_id": 2,
+                    ],
+                ], "info": ["title": "Morning brief", "model": "hermes"],
+            ]
+        ),
     ]
 
     static func day(_ n: Int) -> String {

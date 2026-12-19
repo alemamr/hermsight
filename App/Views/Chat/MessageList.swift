@@ -45,6 +45,9 @@ struct MessageList: View {
                     Button("Show earlier messages") { store.showEarlier() }
                         .font(.subheadline)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .opacity(store.loadingEarlier ? 0 : 1)
+                        .overlay { if store.loadingEarlier { ProgressView() } }
+                        .disabled(store.loadingEarlier)
                 }
                 ForEach(store.rows) { r in RowView(row: r, store: store, live: isLive(r)) }
                 // A step that is running says so on its own line. Between steps, this line does.
@@ -140,6 +143,11 @@ private struct MessagePlaceholder: View {
                 NewChatHero(store: store, small: small)
             } else if app.connection != .online && !app.isDemo {
                 ProgressView("Waiting for your computer")
+            } else if store.hasLoaded || app.isDemo {
+                // Never a bare white screen: a chat can hold nothing but notes Hermes wrote to itself.
+                ContentUnavailableView(
+                    "Nothing to show yet", systemImage: "bubble.left.and.bubble.right",
+                    description: Text("What you and Hermes say in this chat appears here."))
             }
         }
     }
@@ -186,8 +194,12 @@ private struct RowView: View {
 private struct UserBubble: View {
     let id: String, text: String, attachments: [String], delivery: ChatItem.Delivery
     let store: ChatStore
+    @State private var whole = false
     private let shape = UnevenRoundedRectangle(
         topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22)
+
+    /// A pasted page of text would otherwise push the answer to it screens away.
+    private var isLong: Bool { text.count > 700 || text.count(where: \.isNewline) > 12 }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 5) {
@@ -201,6 +213,7 @@ private struct UserBubble: View {
             }
             if !text.isEmpty {
                 Text(text)
+                    .lineLimit(isLong && !whole ? 10 : nil)
                     .textSelection(.enabled)
                     .foregroundStyle(.white)
                     .tint(.white)
@@ -216,6 +229,11 @@ private struct UserBubble: View {
                             Task { await store.side("prompt.background", text, "Working on it in the background") }
                         }
                     }
+            }
+            if isLong, !text.isEmpty {
+                Button(whole ? "Show less" : "Show all of it") { whole.toggle() }
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 30)
             }
             switch delivery {
             case .sending: Label("Waiting to send", systemImage: "clock").font(.caption).foregroundStyle(.secondary)

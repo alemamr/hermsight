@@ -200,6 +200,8 @@ public struct Transcript: Sendable, Equatable {
     public private(set) var standing: [String] = []
 
     private var thoughtID: String?
+    /// The message and call ids of the stored rows already read, so a row written twice shows once.
+    private var stored = Set<String>()
     private var hasThought = false
     private var finished: [String] = []
     private var streamID: String?
@@ -208,6 +210,82 @@ public struct Transcript: Sendable, Equatable {
     public init() {}
 
     // MARK: Snapshot
+
+    /// Hermes writes rows again when it summarizes: the same message under a new row number. A step has one call
+    /// id however many times it was written.
+    private mutating func isStoredAgain(_ row: JSONValue) -> Bool {
+        if let uid = row["message_uid"].string, !uid.isEmpty, !stored.insert(uid).inserted { return true }
+        if row["role"].string == "tool", let call = row["tool_call_id"].string, !call.isEmpty,
+            !stored.insert("call " + call).inserted
+        {
+            return true
+        }
+        return false
+    }
+
+    /// A stored step holds its result and nothing of what was asked for; that is on the reply that asked. This puts
+    /// the two together, so the step can say "Ran pytest" and not "Ran a command".
+    private static func withRequest(_ row: JSONValue, _ asked: [String: (name: String?, args: JSONValue)]) -> JSONValue
+    {
+        guard row["role"].string == "tool", row["args"].isNull, row["context"].isNull,
+            let id = row["tool_call_id"].string, let was = asked[id], case .object(var o) = row
+        else { return row }
+        o["args"] = was.args
+        if row["name"].string == nil, row["tool_name"].string == nil, let n = was.name { o["name"] = .string(n) }
+        return .object(o)
+    }
+
+    /// The latest stored page with what Hermes holds that isn't stored yet. A row Hermes holds from before the
+    /// page is left out: it is older, not new, and arrives with the earlier page when that is asked for.
+    public static func merged(stored: [JSONValue], live: [JSONValue], hasEarlier: Bool) -> [JSONValue] {
+        let ids = stored.compactMap { $0["id"].int ?? $0["row_id"].int }
+        let have = Set(ids)
+        let calls = Set(stored.compactMap { $0["tool_call_id"].string })
+        let oldest = ids.min()
+        var inPage = false
+        var sawOlder = false
+        var unsaved: [JSONValue] = []
+        for r in live {
+            if let n = r["row_id"].int ?? r["id"].int {
+                if have.contains(n) {
+                    inPage = true
+                } else if let oldest, n < oldest {
+                    sawOlder = true
+                } else {
+                    inPage = true
+                    unsaved.append(r)
+                }
+            } else if let c = r["tool_call_id"].string, calls.contains(c) {
+                inPage = true
+            } else if !inPage, sawOlder || hasEarlier {
+                // A step has no row number. One that comes before anything of the page is as old as its neighbors.
+                continue
+            } else {
+                unsaved.append(r)
+            }
+        }
+        return stored + unsaved
+    }
+
+    /// An earlier page of the stored chat, put in front of what is already here.
+    public mutating func prepend(_ rows: [JSONValue]) {
+        let fresh = rows.filter { !isStoredAgain($0) }
+        guard !fresh.isEmpty else { return }
+        var page = Transcript()
+        page.load(["display_messages": .array(fresh)])
+        var have = Set(items.map(\.id))
+        var front: [ChatItem] = []
+        for var i in page.items {
+            // Two pages can number their rows alike when a row has no id of its own.
+            if !have.insert(i.id).inserted {
+                var n = 2
+                while !have.insert("\(i.id)<\(n)").inserted { n += 1 }
+                i.id = "\(i.id)<\(n)"
+            }
+            front.append(i)
+        }
+        items.insert(contentsOf: front, at: 0)
+    }
 
     public mutating func load(_ v: JSONValue) {
         let local = items.filter {
@@ -218,7 +296,10 @@ public struct Transcript: Sendable, Equatable {
         let rows = v["display_messages"].array ?? v["messages"].array ?? []
         var taken = Set<String>()
         var said = Set<String>()
+        stored = []
+        var asked: [String: (name: String?, args: JSONValue)] = [:]
         for (i, row) in rows.enumerated() {
+            if isStoredAgain(row) { continue }
             // After Hermes summarizes, it stores the person's last message again with its first time. Once is enough.
             if row["role"].string == "user", row["display_kind"].string == nil,
                 let stamp = row["timestamp"].number, let words = row["content"].string ?? row["text"].string,
@@ -236,7 +317,12 @@ public struct Transcript: Sendable, Equatable {
                             id: id, content: .thought(r, streaming: false), date: HermesDate.parse(row["timestamp"])))
                 }
             }
-            guard var it = Self.item(from: row, index: i) else { continue }
+            for call in row["tool_calls"].array ?? [] {
+                guard let id = call["id"].string ?? call["call_id"].string else { continue }
+                let a = call["function"]["arguments"]
+                asked[id] = (call["function"]["name"].string, a.string.flatMap { try? JSONValue.parse($0) } ?? a)
+            }
+            guard var it = Self.item(from: Self.withRequest(row, asked), index: i) else { continue }
             if !taken.insert(it.id).inserted {
                 it.id += "~\(i)"
                 taken.insert(it.id)

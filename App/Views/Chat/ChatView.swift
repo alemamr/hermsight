@@ -50,6 +50,9 @@ struct ChatView: View {
             }
             .navigationTitle(store.title)
             .navigationBarTitleDisplayMode(.inline)
+            // A solid bar: a dark message sliding under a clear one tints it and hides the chat's name.
+            .toolbarBackground(Color(.systemBackground), for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbarVisibility(.hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .principal) { ChatTitle(store: store) }

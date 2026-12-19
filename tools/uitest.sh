@@ -8,3 +8,5 @@ perl -e 'alarm 1500; exec @ARGV' nice -n 15 xcodebuild test -project Hermsight.x
     -destination 'platform=iOS Simulator,name='"${DEVICE:-iPhone 17 Pro Max}" -derivedDataPath build/dd "$@" \
     > build/uitest.log 2>&1 || true
 grep -E "error:|Test Case.*(passed|failed|skipped)|TEST (SUCC|FAIL)|measured" build/uitest.log | sed "s#$PWD/##" | cut -c1-260
+# The run counts as passed only if Xcode says so. Cut short, or with one test failing, it does not.
+grep -q "TEST SUCCEEDED" build/uitest.log || { echo "FAILED: the simulator tests did not all pass."; exit 1; }

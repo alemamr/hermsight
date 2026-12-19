@@ -93,6 +93,19 @@ struct ChatsView: View {
                     ConnectionBar()
                     if query.isEmpty { AskBar() }
                 }
+                // The list fades out behind the bar. Without this its rows read straight through the glass.
+                .background {
+                    let page = Color(.systemBackground)
+                    LinearGradient(
+                        stops: [
+                            .init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.92), location: 0.4),
+                            .init(color: page, location: 1),
+                        ], startPoint: .top, endPoint: .bottom
+                    )
+                    .padding(.top, -18)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+                }
             }
             .searchable(
                 text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything"

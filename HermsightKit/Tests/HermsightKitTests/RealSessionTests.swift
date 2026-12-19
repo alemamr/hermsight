@@ -48,6 +48,136 @@ import Testing
         ],
     ]
 
+    /// In the last 300 stored rows of that chat, 18 steps and 8 replies were there twice: the same message id and
+    /// the same words under a new row number, written again each time Hermes summarized.
+    @Test func aRowHermesStoredTwiceIsShownOnce() {
+        var t = Transcript()
+        t.load([
+            "display_messages": [
+                ["id": 1, "role": "user", "content": "Find job leads.", "timestamp": 10, "message_uid": "u1"],
+                [
+                    "id": 2, "role": "tool", "tool_name": "delegate_task", "tool_call_id": "call_1",
+                    "content": "dispatched", "message_uid": "m1",
+                ],
+                ["id": 3, "role": "assistant", "content": "Two helpers are on it.", "message_uid": "m2"],
+                [
+                    "id": 27, "role": "tool", "tool_name": "delegate_task", "tool_call_id": "call_1",
+                    "content": "dispatched", "message_uid": "m1",
+                ],
+                ["id": 28, "role": "assistant", "content": "Two helpers are on it.", "message_uid": "m2"],
+                ["id": 29, "role": "assistant", "content": "Two helpers are on it.", "message_uid": "m3"],
+            ]
+        ])
+        let steps = t.items.filter { if case .tool = $0.content { true } else { false } }
+        let replies = t.items.filter { if case .assistant = $0.content { true } else { false } }
+        #expect(steps.count == 1)
+        // The same words under a different message id were said twice, and stay.
+        #expect(replies.count == 2)
+        // A later event for that step lands on the one row.
+        t.apply(ev("tool.complete", ["tool_id": "call_1", "name": "delegate_task", "duration_s": 0.078]))
+        #expect(t.items.filter { if case .tool = $0.content { true } else { false } }.count == 1)
+    }
+
+    /// A search through files was labelled "Read" followed by the folder it looked in.
+    @Test func aSearchThroughFilesSaysWhatItLookedFor() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        let asked: JSONValue = ["pattern": "discount", "path": "shop"]
+        t.apply(ev("tool.start", ["tool_id": "c1", "name": "search_files", "args": asked]))
+        t.apply(ev("tool.complete", ["tool_id": "c1", "name": "search_files", "result": "6 matches"]))
+        let lines = t.items.compactMap { i -> String? in
+            if case .tool(let r) = i.content { return r.headline }
+            return nil
+        }
+        #expect(lines == ["Searched for “discount”"])
+    }
+
+    /// The real chat held about a thousand rows and the phone read the last 300, with no way to the rest.
+    @Test func anEarlierPageGoesInFrontWithoutRepeatingWhatIsShown() {
+        var t = Transcript()
+        t.load([
+            "display_messages": [
+                ["id": 40, "role": "assistant", "content": "Second half.", "message_uid": "m40"],
+                ["id": 41, "role": "user", "content": "Thanks.", "timestamp": 41, "message_uid": "m41"],
+            ]
+        ])
+        t.prepend([
+            ["id": 1, "role": "user", "content": "Start here.", "timestamp": 1, "message_uid": "m1"],
+            ["id": 2, "role": "assistant", "content": "First half.", "message_uid": "m2"],
+            // Written again by a summary that fell across the two pages.
+            ["id": 3, "role": "assistant", "content": "Second half.", "message_uid": "m40"],
+        ])
+        let words = t.items.compactMap { i -> String? in
+            switch i.content {
+            case .user(let text, _, _): text
+            case .assistant(let text, _): text
+            default: nil
+            }
+        }
+        #expect(words == ["Start here.", "First half.", "Second half.", "Thanks."])
+        #expect(Set(t.items.map(\.id)).count == t.items.count)
+        // The same page asked for twice changes nothing.
+        t.prepend([["id": 2, "role": "assistant", "content": "First half.", "message_uid": "m2"]])
+        #expect(t.items.count == 4)
+    }
+
+    /// A lab chat of 368 stored rows opened on its first turn: the rows Hermes still held in mind from before the
+    /// stored page were taken for new ones and put at the end.
+    @Test func rowsFromBeforeTheStoredPageAreNotPutAtTheEnd() {
+        let stored: [JSONValue] = [
+            ["id": 69, "role": "user", "content": "Turn 2", "timestamp": 2],
+            ["id": 70, "role": "tool", "tool_call_id": "c2", "content": "second step"],
+            ["id": 71, "role": "assistant", "content": "Second answer."],
+        ]
+        let live: [JSONValue] = [
+            ["row_id": 1, "role": "user", "content": "Turn 1", "timestamp": 1],
+            // Steps come without a row number, so only their place says how old they are.
+            ["role": "tool", "tool_call_id": "c1", "content": "first step"],
+            ["row_id": 2, "role": "assistant", "content": "First answer."],
+            ["role": "tool", "tool_call_id": "c2", "content": "second step"],
+            ["row_id": 71, "role": "assistant", "content": "Second answer."],
+            ["row_id": 72, "role": "user", "content": "Turn 3", "timestamp": 3],
+            ["role": "tool", "tool_call_id": "c3", "content": "third step"],
+            ["role": "assistant", "content": "Still being written."],
+        ]
+        let rows = Transcript.merged(stored: stored, live: live, hasEarlier: true)
+        let said = rows.map { $0["content"].string ?? "" }
+        #expect(said == ["Turn 2", "second step", "Second answer.", "Turn 3", "third step", "Still being written."])
+        // A first turn that nothing has stored yet is all new.
+        let first: [JSONValue] = [["role": "tool", "tool_call_id": "c9", "content": "a step"]]
+        #expect(Transcript.merged(stored: [], live: first, hasEarlier: false).count == 1)
+    }
+
+    /// A stored step carries its result and no word of what was asked; that is on the reply before it. Read from
+    /// storage, every step in the lab's long chat said only "Ran a command".
+    @Test func aStoredStepSaysWhatItDid() {
+        var t = Transcript()
+        t.load([
+            "display_messages": [
+                [
+                    "id": 372, "role": "assistant", "content": "",
+                    "tool_calls": [
+                        [
+                            "id": "c1", "type": "function",
+                            "function": ["name": "terminal", "arguments": "{\"command\": \"echo turn 4 step 44\"}"],
+                        ],
+                        [
+                            "id": "c2",
+                            "function": ["name": "read_file", "arguments": ["path": "/home/sam/notes/plan.md"]],
+                        ],
+                    ],
+                ],
+                ["id": 373, "role": "tool", "tool_call_id": "c1", "tool_name": "terminal", "content": "{}"],
+                ["id": 374, "role": "tool", "tool_call_id": "c2", "content": "ok"],
+            ]
+        ])
+        let lines = t.items.compactMap { i -> String? in
+            if case .tool(let r) = i.content { return r.headline }
+            return nil
+        }
+        #expect(lines == ["Ran echo turn 4 step 44", "Read plan.md"])
+    }
+
     @Test func aStoredChatShowsWhatWasSaidAndNotHermessNotesToItself() {
         var t = Transcript()
         t.load(["display_messages": stored])

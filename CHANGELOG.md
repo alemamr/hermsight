@@ -45,3 +45,8 @@
 - An approval says in plain words what the command does, with the exact command one tap away, in the chat, the lists, alerts and the Lock Screen card
 - A file Hermes points at with a preview line opens from the chat; a page is shown as its words and pictures
 - Hermes's notes to itself (summaries, helper reports, image descriptions) no longer appear as things you said, and a failed turn says why
+- A long chat reaches its first message: "Show earlier messages" fetches earlier pages from the computer, and a step or reply Hermes stored twice shows once
+- Steps read from history say what they ran, and a search through files is called a search
+- Every sample chat opens with a conversation, and an empty chat says so
+- The button that moves a set of questions on looks like a button before an answer is chosen
+- The chat list blurs away under the bar at the bottom, the chat's title stays readable over a dark message, and a very long message of yours folds to ten lines

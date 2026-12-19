@@ -95,6 +95,7 @@ private struct QuestionsForm: View {
     @Binding var typed: [String: String]
     let submit: () -> Void
     @State private var at = 0
+    @State private var more = false
     @ScaledMetric private var tallest = 340
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -121,6 +122,20 @@ private struct QuestionsForm: View {
                     .padding(.bottom, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height - g.contentOffset.y - g.containerSize.height > 6
+            } action: { _, below in
+                more = below
+            }
+            // Choices that continue below fade out, so the cut edge of the next one isn't taken for a line.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(more ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 28)
+                }
+            }
             .frame(maxHeight: tallest)
             .fixedSize(horizontal: false, vertical: true)
             .id(q.id)
@@ -130,21 +145,15 @@ private struct QuestionsForm: View {
                         .buttonStyle(.bordered)
                 }
                 if i < qs.count - 1 {
-                    Button {
-                        move(to: i + 1)
-                    } label: {
-                        Text("Next").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(answered(q) ? nil : .gray)
-                    .disabled(!answered(q))
+                    Button("Next") { move(to: i + 1) }
+                        .buttonStyle(StepButton(ready: answered(q)))
+                        .disabled(!answered(q))
+                        .accessibilityHint(answered(q) ? "" : "Choose or type an answer first")
                 } else {
-                    Button(action: submit) {
-                        Text(qs.count > 1 ? "Send answers" : "Answer").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(qs.allSatisfy(answered) ? nil : .gray)
-                    .disabled(!qs.allSatisfy(answered))
+                    Button(qs.count > 1 ? "Send answers" : "Answer", action: submit)
+                        .buttonStyle(StepButton(ready: qs.allSatisfy(answered)))
+                        .disabled(!qs.allSatisfy(answered))
+                        .accessibilityHint(qs.allSatisfy(answered) ? "" : "Answer every question first")
                 }
             }
             .controlSize(.large)
@@ -154,6 +163,22 @@ private struct QuestionsForm: View {
     private func move(to n: Int) {
         Haptics.tap()
         withAnimation(still ? nil : .snappy(duration: 0.2)) { at = n }
+    }
+}
+
+/// The button that moves a set of questions on. The system's own disabled look loses its shape on glass and reads as
+/// stray gray words; this one is plainly a button that isn't ready yet.
+private struct StepButton: ButtonStyle {
+    let ready: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(ready ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(ready ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.systemGray5)), in: .capsule)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(.capsule)
     }
 }
 

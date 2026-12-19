@@ -42,6 +42,8 @@ enum ChatRow: Identifiable, Hashable {
     /// A chat this phone can read but not write to, such as one owned by a messaging platform.
     private(set) var isReadOnly = false
     private(set) var hasEarlier = false
+    /// An earlier page is on its way from the computer.
+    private(set) var loadingEarlier = false
     var processes: [ProcessRow] = []
     var context: ContextUse?
     /// Whether the model's reasoning is sent along. Known once Hermes has been asked.
@@ -67,6 +69,9 @@ enum ChatRow: Identifiable, Hashable {
     @ObservationIgnored private var refusals = 0
     @ObservationIgnored private var closed = false
     /// How much of the chat is laid out, in characters and in items. "Show earlier messages" raises both.
+    /// Pages of the stored chat older than the latest one, oldest first, and where the next one starts.
+    @ObservationIgnored private var older: [JSONValue] = []
+    @ObservationIgnored private var olderCursor: String?
     @ObservationIgnored private var budget = 24_000
     @ObservationIgnored private var most = 120
     @ObservationIgnored private var delivering = false
@@ -94,6 +99,8 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     var isNew: Bool { sessionID == nil }
+    /// Hermes has answered for this chat at least once, so an empty one really is empty.
+    var hasLoaded: Bool { loadedOnce }
 
     // MARK: Loading
 
@@ -184,8 +191,13 @@ enum ChatRow: Identifiable, Hashable {
                     "GET", "/api/sessions/\(sid)/messages",
                     query: Self.storedQuery)
             {
+                if older.isEmpty { olderCursor = Self.cursor(v) }
                 await rebuild(
-                    ["display_messages": v["messages"], "info": ["title": .string(title)]], unlessLoaded: false)
+                    [
+                        "display_messages": .array(older + (v["messages"].array ?? [])),
+                        "info": ["title": .string(title)],
+                    ],
+                    unlessLoaded: false)
                 loadedOnce = true
                 isReadOnly = true
                 attached = true
@@ -210,13 +222,44 @@ enum ChatRow: Identifiable, Hashable {
             let v = try? await api.call("GET", "/api/sessions/\(sid)/messages", query: Self.storedQuery),
             let stored = v["messages"].array, stored.count > live.count, case .object(var all) = snap
         else { return snap }
-        let have = Set(stored.compactMap { $0["id"].int ?? $0["row_id"].int })
-        let unsaved = live.filter { r in
-            guard let n = r["row_id"].int ?? r["id"].int else { return true }
-            return !have.contains(n)
-        }
-        all["display_messages"] = .array(stored + unsaved)
+        // Pages already fetched stay in front, so checking with Hermes again doesn't throw them away.
+        if older.isEmpty { olderCursor = Self.cursor(v) }
+        let merged = Transcript.merged(stored: stored, live: live, hasEarlier: Self.cursor(v) != nil)
+        all["display_messages"] = .array(older + merged)
         return .object(all)
+    }
+
+    /// Where the page before this one starts, when there is one.
+    private static func cursor(_ page: JSONValue) -> String? {
+        page["pagination"]["has_more"].bool == true ? page["pagination"]["next_cursor"].string : nil
+    }
+
+    /// The page of the stored chat before the oldest one this phone holds.
+    private func fetchEarlier() async {
+        guard !loadingEarlier, let cursor = olderCursor, let sid = sessionID, let api = app.api else { return }
+        loadingEarlier = true
+        defer { loadingEarlier = false }
+        var query = Self.storedQuery
+        query["before_cursor"] = cursor
+        let v: JSONValue
+        do {
+            v = try await api.call("GET", "/api/sessions/\(sid)/messages", query: query)
+        } catch HermesError.http(400, _) {
+            // Hermes no longer knows this place in the chat. The next check with it starts the pages afresh,
+            // and until then the button would do nothing.
+            older = []
+            olderCursor = nil
+            return regroup()
+        } catch {
+            return
+        }
+        guard let page = v["messages"].array, !closed else { return }
+        olderCursor = Self.cursor(v)
+        older = page + older
+        let before = transcript.items.count
+        mutate { $0.prepend(page) }
+        // A page of nothing but Hermes's own notes adds no rows; the button must still change.
+        if transcript.items.count == before { regroup() }
     }
 
     /// Asks Hermes which helpers this chat has. A phone that opened the chat after they started was never told.
@@ -277,6 +320,17 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     func showEarlier() {
+        // Everything this phone holds is on screen: the rest is still on the computer.
+        let held = transcript.items.count
+        if ChatScroll.shown(weights: transcript.items.map(\.weight), budget: budget, most: most) >= held,
+            olderCursor != nil
+        {
+            Task {
+                await fetchEarlier()
+                if transcript.items.count > held { showEarlier() }
+            }
+            return
+        }
         budget += 40_000
         most += 120
         regroup()
@@ -285,7 +339,7 @@ enum ChatRow: Identifiable, Hashable {
     private func regroup() {
         let items = transcript.items
         let shown = ChatScroll.shown(weights: items.map(\.weight), budget: budget, most: most)
-        hasEarlier = items.count > shown
+        hasEarlier = items.count > shown || olderCursor != nil
         rows = Self.group(Array(items.suffix(shown)))
         worked = Timing.worked(items, running: transcript.isRunning)
         latestWork = Timing.latestWork(items)
