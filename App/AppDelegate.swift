@@ -8,6 +8,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Notifications.configure()
+        ApprovalHook.answer = { session, prompt, generation, allow in
+            await AppModel.shared.launch()
+            await QuickAction.respond(
+                session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny")
+            await AppModel.shared.resync(session: session)
+        }
         BackgroundRefresh.register()
         addShortcuts(application)
         return true

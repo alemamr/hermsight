@@ -25,22 +25,7 @@ private struct PromptCard: View {
         VStack(alignment: .leading, spacing: 12) {
             switch prompt.kind {
             case .approval(let cmd, let reason, let choices):
-                Label {
-                    Text("Hermes wants to run this")
-                } icon: {
-                    Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                }
-                .font(.headline)
-                if !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.secondary) }
-                ScrollView {
-                    Text(cmd)
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 140)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(10).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
+                ApprovalWords(command: cmd, reason: reason)
                 HStack {
                     Button("Deny", role: .destructive) { go { await store.answer(prompt, choice: "deny") } }
                         .buttonStyle(.bordered)
@@ -60,18 +45,9 @@ private struct PromptCard: View {
                         .buttonStyle(.borderedProminent)
                 }
             case .questions(let qs):
-                ForEach(qs) { q in QuestionView(q: q, picks: $picks[q.id].or([]), typed: $typed[q.id].or("")) }
-                Button {
+                QuestionsForm(qs: qs, picks: $picks, typed: $typed) {
                     go { await store.answer(prompt, answers: answers(qs)) }
-                } label: {
-                    Text("Answer").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(
-                    qs.contains {
-                        (picks[$0.id] ?? []).isEmpty
-                            && (typed[$0.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
-                    })
             case .secret(let text, let sudo):
                 Label(sudo ? "Hermes needs your computer’s password" : "Hermes needs a secret", systemImage: "key.fill")
                     .font(.headline)
@@ -112,6 +88,73 @@ private struct PromptCard: View {
     }
 }
 
+/// One question at a time, so six of them still fit above the keyboard and the last button is always in reach.
+private struct QuestionsForm: View {
+    let qs: [PendingPrompt.Question]
+    @Binding var picks: [String: Set<String>]
+    @Binding var typed: [String: String]
+    let submit: () -> Void
+    @State private var at = 0
+    @ScaledMetric private var tallest = 290
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private func answered(_ q: PendingPrompt.Question) -> Bool {
+        !(picks[q.id] ?? []).isEmpty || !(typed[q.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var body: some View {
+        let i = min(at, qs.count - 1)
+        let q = qs[i]
+        VStack(alignment: .leading, spacing: 12) {
+            if qs.count > 1 {
+                HStack(spacing: 8) {
+                    Text("Question \(i + 1) of \(qs.count)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ProgressView(value: Double(qs.filter(answered).count), total: Double(qs.count))
+                        .accessibilityLabel("Answered")
+                        .accessibilityValue("\(qs.filter(answered).count) of \(qs.count)")
+                }
+            }
+            ScrollView {
+                QuestionView(q: q, picks: $picks[q.id].or([]), typed: $typed[q.id].or(""))
+                    .padding(.bottom, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: tallest)
+            .fixedSize(horizontal: false, vertical: true)
+            .id(q.id)
+            HStack(spacing: 10) {
+                if i > 0 {
+                    Button("Back") { move(to: i - 1) }
+                        .buttonStyle(.bordered)
+                }
+                if i < qs.count - 1 {
+                    Button {
+                        move(to: i + 1)
+                    } label: {
+                        Text("Next").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!answered(q))
+                } else {
+                    Button(action: submit) {
+                        Text(qs.count > 1 ? "Send answers" : "Answer").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!qs.allSatisfy(answered))
+                }
+            }
+            .controlSize(.large)
+        }
+    }
+
+    private func move(to n: Int) {
+        Haptics.tap()
+        withAnimation(still ? nil : .snappy(duration: 0.2)) { at = n }
+    }
+}
+
 private struct QuestionView: View {
     let q: PendingPrompt.Question
     @Binding var picks: Set<String>
@@ -119,6 +162,10 @@ private struct QuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(q.text).font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            if q.multiSelect, !q.choices.isEmpty {
+                Text("Choose any that apply").font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(q.choices, id: \.self) { c in
                 let on = picks.contains(c)
                 Button {
@@ -132,11 +179,15 @@ private struct QuestionView: View {
                     HStack {
                         Text(c)
                             .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Image(
+                            systemName: q.multiSelect
+                                ? (on ? "checkmark.square.fill" : "square") : (on ? "checkmark.circle.fill" : "circle")
+                        )
+                        .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(minHeight: 44)
                     .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
                     .contentShape(.rect)
@@ -145,7 +196,81 @@ private struct QuestionView: View {
             }
             TextField(q.choices.isEmpty ? "Your answer" : "Or type your own", text: $typed, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
+                .onChange(of: typed) { _, new in if !new.isEmpty { picks = [] } }
         }
+    }
+}
+
+/// What Hermes is asking to do, in plain words first and as the exact command for anyone who wants to check.
+private struct ApprovalWords: View {
+    let command: String, reason: String
+    @State private var showing = false
+
+    var body: some View {
+        let steps = CommandExplainer.explain(command)
+        let risk = steps.map(\.risk).max() ?? .changes
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text(
+                    risk == .removes ? "Hermes wants to do something that can’t be undone" : "Hermes wants to run this")
+            } icon: {
+                Image(systemName: "hand.raised.fill").foregroundStyle(risk == .removes ? .red : .orange)
+            }
+            .font(.headline)
+            if steps.isEmpty {
+                if !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.secondary) }
+                code
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(steps.prefix(6), id: \.self) { s in
+                        Label {
+                            Text(s.text).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: s.risk == .removes ? "trash.fill" : s.risk == .changes ? "pencil" : "eye")
+                                .foregroundStyle(s.risk == .removes ? .red : s.risk == .changes ? .orange : .secondary)
+                        }
+                        .font(.subheadline)
+                    }
+                    if steps.count > 6 {
+                        Text("and \(steps.count - 6) more steps").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                if !reason.isEmpty {
+                    Text("Hermes stopped to ask because: \(reason)").font(.footnote).foregroundStyle(.secondary)
+                }
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { showing.toggle() }
+                } label: {
+                    Label(
+                        showing ? "Hide the command" : "Show the exact command",
+                        systemImage: "chevron.left.forwardslash.chevron.right"
+                    )
+                    .font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                if showing {
+                    code
+                    Text(
+                        "The steps above are read from this command. A script inside it can do more than its text shows."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var code: some View {
+        ScrollView {
+            Text(command)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: 140)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(10).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
     }
 }
 

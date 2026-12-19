@@ -56,6 +56,14 @@ struct MessageList: View {
                 }
                 if store.transcript.agents.contains(where: \.isActive) {
                     HelpersCard(agents: store.transcript.agents) { app.router.chatPanel = .activity }
+                    if !store.transcript.isRunning {
+                        Label(
+                            "Hermes will continue when the helper finishes", systemImage: "arrow.triangle.2.circlepath"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 Color.clear.frame(height: 1)
             }

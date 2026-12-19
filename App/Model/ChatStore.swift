@@ -58,6 +58,8 @@ enum ChatRow: Identifiable, Hashable {
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var attached = false
+    /// When Hermes last sent this chat anything. A chat that should be busy and hears nothing is asked again.
+    @ObservationIgnored private var heard = Date.now
     @ObservationIgnored private var markdown: [String: (String, StreamingMarkdown)] = [:]
     @ObservationIgnored private(set) var lastUsed = Date.now
     @ObservationIgnored private var loadedOnce = false
@@ -114,13 +116,15 @@ enum ChatRow: Identifiable, Hashable {
         defer { isLoading = false }
         do {
             if loadedOnce, transcript.lastSeq > 0 {
-                _ = try await socket.call("session.resume", ["session_id": .string(sid), "omit_messages": true])
+                let light = try await socket.call(
+                    "session.resume", ["session_id": .string(sid), "omit_messages": true])
                 let r = try await socket.call(
                     "session.events.since",
                     [
                         "session_id": .string(sid),
                         "last_sequence": .number(Double(transcript.lastSeq)), "replay_epoch": .string(transcript.epoch),
                     ])
+                var trusted = false
                 if r["snapshot_required"].bool != true, r["truncated"].bool != true {
                     mutate { t in
                         for e in r["events"].array ?? [] { if let e = GatewayEvent(e) { t.apply(e) } }
@@ -131,16 +135,26 @@ enum ChatRow: Identifiable, Hashable {
                                 t.add(PendingPrompt(request: .init(id: i, method: m, params: q["params"])))
                             }
                         }
+                        // Events only cover what happened; this says what is still waiting, and whether the
+                        // two agree on the chat being busy. If they don't, everything is read again below.
+                        trusted = t.refresh(
+                            from: light, openRequests: (r["open_requests"].array ?? []).compactMap { $0["id"].string })
                     }
+                }
+                if trusted {
                     attached = true
                     isReadOnly = false
                     refusals = 0
+                    heard = .now
+                    await syncHelpers()
                     return
                 }
             }
-            let snap = try await socket.call(
+            let fresh = try await socket.call(
                 "session.resume", ["session_id": .string(sid), "display_projection": true], timeout: 60)
+            let snap = await withStoredHistory(fresh, sid)
             await apply(snapshot: snap)
+            heard = .now
             isReadOnly = false
             refusals = 0
             // Opening mid-reply: fetch the part of the answer that streamed before we joined.
@@ -153,6 +167,7 @@ enum ChatRow: Identifiable, Hashable {
                     ])
                 if let r, r["snapshot_required"].bool != true { replayCurrentTurn(r["events"].array ?? []) }
             }
+            await syncHelpers()
         } catch let e as HermesError {
             // A chat that worked a moment ago is more likely busy than closed to us.
             if case .rpc = e, loadedOnce, !isReadOnly, refusals < 3 {
@@ -167,7 +182,7 @@ enum ChatRow: Identifiable, Hashable {
             if case .rpc = e, let api = app.api,
                 let v = try? await api.call(
                     "GET", "/api/sessions/\(sid)/messages",
-                    query: ["limit": "300", "order": "latest", "inline_images": "false"])
+                    query: Self.storedQuery)
             {
                 await rebuild(
                     ["display_messages": v["messages"], "info": ["title": .string(title)]], unlessLoaded: false)
@@ -180,6 +195,57 @@ enum ChatRow: Identifiable, Hashable {
         } catch {
             if !error.isCancellation { loadError = rows.isEmpty ? error.friendly : nil }
         }
+    }
+
+    static let storedQuery = [
+        "limit": "300", "order": "latest", "inline_images": "false", "include_compacted": "true",
+    ]
+
+    /// A snapshot holds only what Hermes still keeps in mind. After it summarizes its notes, which a small model
+    /// does often and in the middle of a turn, that can be next to nothing, while everything that was said and
+    /// done is still stored. This puts the stored rows in front, as the desktop app shows them.
+    private func withStoredHistory(_ snap: JSONValue, _ sid: String) async -> JSONValue {
+        let live = snap["display_messages"].array ?? snap["messages"].array ?? []
+        guard live.count < 300, let api = app.api,
+            let v = try? await api.call("GET", "/api/sessions/\(sid)/messages", query: Self.storedQuery),
+            let stored = v["messages"].array, stored.count > live.count, case .object(var all) = snap
+        else { return snap }
+        let have = Set(stored.compactMap { $0["id"].int ?? $0["row_id"].int })
+        let unsaved = live.filter { r in
+            guard let n = r["row_id"].int ?? r["id"].int else { return true }
+            return !have.contains(n)
+        }
+        all["display_messages"] = .array(stored + unsaved)
+        return .object(all)
+    }
+
+    /// Asks Hermes which helpers this chat has. A phone that opened the chat after they started was never told.
+    func syncHelpers() async {
+        guard !app.isDemo, !closed, let sid = sessionID, let socket = app.socket, app.connection == .online else {
+            return
+        }
+        guard let v = try? await socket.call("subagent.list", ["session_id": .string(sid)], timeout: 10),
+            let rows = v["subagents"].array
+        else { return }
+        if rows.isEmpty, !transcript.agents.contains(where: \.isActive) { return }
+        mutate { $0.join(rows) }
+    }
+
+    /// Every few seconds while this chat is on screen. Nothing here trusts that the connection told us everything.
+    func tick() async {
+        guard !app.isDemo, !closed, sessionID != nil, app.connection == .online, opening == nil else { return }
+        let busy = transcript.isRunning || transcript.agents.contains(where: \.isActive)
+        if busy { await syncHelpers() }
+        if Date.now.timeIntervalSince(heard) > (busy ? 20 : 45) { await resync() }
+    }
+
+    /// Checks with Hermes again, whatever this phone believes: what is waiting, what was missed, who is working.
+    func resync() async {
+        guard !app.isDemo, !closed, sessionID != nil, opening == nil else { return }
+        attached = false
+        heard = .now
+        open()
+        await opening?.value
     }
 
     /// Long conversations are parsed away from the main thread; events that arrive meanwhile wait their turn.
@@ -275,6 +341,7 @@ enum ChatRow: Identifiable, Hashable {
     // MARK: Events
 
     func enqueue(_ e: GatewayEvent) {
+        heard = .now
         buffer.append(e)
         guard flushTask == nil else { return }
         flushTask = Task { [weak self] in

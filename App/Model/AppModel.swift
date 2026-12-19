@@ -321,6 +321,11 @@ struct Banner: Identifiable, Hashable {
         Task {
             await socket?.setWatched(true)
             await socket?.verify()
+            // A socket that still answers can have stopped being told about a chat. Ask, don't assume.
+            for c in stores.values
+            where c.sessionID != nil
+                && (c.id == visibleChat || c.transcript.isRunning || !c.transcript.prompts.isEmpty)
+            { await c.resync() }
             if Date.now.timeIntervalSince(lastForeground) > 5 {
                 lastForeground = .now
                 await refreshAll()
@@ -349,6 +354,11 @@ struct Banner: Identifiable, Hashable {
         await push.checkBridge()
         pro.rethink()
         updateWidgets()
+    }
+
+    /// Asks Hermes again about one chat, by the id Hermes knows it by.
+    func resync(session: String) async {
+        await (stores[liveIDs[session] ?? ""] ?? stores[session])?.resync()
     }
 
     // MARK: Socket

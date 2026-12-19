@@ -246,25 +246,49 @@ struct StatusBody: View {
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
-            HStack(spacing: 14) {
-                Image(systemName: icon(c.state))
-                    .font(.title2)
-                    .foregroundStyle(c.state.waiting ? .orange : c.state.finished ? .green : .accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.attributes.title).font(.headline).lineLimit(1)
-                    Text(
-                        c.isStale
-                            ? "Open the app for the latest" : c.state.waiting ? "Needs your answer" : c.state.status
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    Image(systemName: icon(c.state))
+                        .font(.title2)
+                        .foregroundStyle(c.state.waiting ? .orange : c.state.finished ? .green : .accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.attributes.title).font(.headline).lineLimit(1)
+                        Text(
+                            c.isStale
+                                ? "Open the app for the latest" : c.state.waiting ? "Needs your answer" : c.state.status
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    Spacer()
+                    if !c.state.finished {
+                        Text(c.attributes.startedAt, style: .timer)
+                            .font(.subheadline.monospacedDigit())
+                            .frame(width: 56, alignment: .trailing)
+                    }
                 }
-                Spacer()
-                if !c.state.finished {
-                    Text(c.attributes.startedAt, style: .timer)
-                        .font(.subheadline.monospacedDigit())
-                        .frame(width: 56, alignment: .trailing)
+                if !c.isStale, let prompt = c.state.prompt, let generation = c.state.generation {
+                    if let ask = c.state.ask {
+                        Text(ask).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 10) {
+                        Button(
+                            intent: AnswerApprovalIntent(
+                                session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: false)
+                        ) {
+                            Text("Deny").frame(maxWidth: .infinity)
+                        }
+                        .tint(.red)
+                        Button(
+                            intent: AnswerApprovalIntent(
+                                session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: true)
+                        ) {
+                            Text("Allow once").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .controlSize(.large)
                 }
             }
             .padding(16).widgetURL(DeepLink.session(c.attributes.sessionID))

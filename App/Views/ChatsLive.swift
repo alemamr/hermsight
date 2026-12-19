@@ -175,13 +175,15 @@ private struct NeedsYouCard: View {
     }
 
     private func command(_ p: PendingPrompt) -> Bool {
-        if case .approval(_, let reason, _) = p.kind { return reason.isEmpty }
+        if case .approval(let c, let reason, _) = p.kind {
+            return reason.isEmpty && CommandExplainer.summary(c).isEmpty
+        }
         return false
     }
 
     private func summary(_ p: PendingPrompt) -> String {
         switch p.kind {
-        case .approval(let c, let reason, _): reason.isEmpty ? c : "\(reason)\n\(c)"
+        case .approval: p.plainWords ?? ""
         case .questions(let q): q.first?.text ?? "Hermes has a question"
         case .secret: "Hermes needs a password"
         }

@@ -265,7 +265,7 @@ extension ChatStore {
     func readActivity() async {
         guard let sid = sessionID, let socket = app.socket, app.connection == .online else { return }
         let s: JSONValue = ["session_id": .string(sid)]
-        if let v = try? await socket.call("subagent.list", s) { mutate { $0.join(v["subagents"].array ?? []) } }
+        await syncHelpers()
         if let v = try? await socket.call("process.list", s) {
             processes = (v["processes"].array ?? []).compactMap(ProcessRow.init)
         }

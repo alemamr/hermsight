@@ -34,7 +34,9 @@ public struct SealedAlert: Codable, Sendable, Hashable {
     @discardableResult public static func unlock(_ c: UNMutableNotificationContent, key: Data?) -> Bool {
         guard let key, let locked = c.userInfo["e"] as? String, let a = open(locked, key: key) else { return false }
         c.title = a.title
-        c.body = a.body
+        // An approval arrives as the command itself. On a Lock Screen that is noise; say what it does instead.
+        let plain = a.kind == "approval" ? CommandExplainer.summary(a.body) : ""
+        c.body = plain.isEmpty ? a.body : plain
         c.threadIdentifier = a.session ?? a.board ?? "hermes"
         c.categoryIdentifier = a.kind == "approval" ? "approval" : a.session == nil ? "" : "chat"
         c.userInfo = a.info

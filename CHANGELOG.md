@@ -2,7 +2,7 @@
 
 ## Unreleased (1.0)
 
-- Chat that catches up after a dropped connection, with approvals from the Lock Screen
+- Chat that catches up after a dropped connection, with approvals you can answer from an alert or the Lock Screen card
 - Live view of each step, plan and helper; guide, ask aside or stop
 - Boards that Hermes keeps up to date, with alerts, history, goals and export
 - Automations, playbooks, loose ends and a daily brief
@@ -40,3 +40,8 @@
 - The Boards tab suggests a board for each automation that has none, built from what the automation has already reported. An automation's own page offers the same
 - The notification settings say in one line whether alerts are on and when the last one came, with one button for whatever is still missing
 - Plugin 1.10.0: Hermes can see which scheduled jobs have no board, so asking it in a chat to make boards for them works too
+- A chat opened on the phone after it started on the computer shows its whole history, its helpers and anything waiting, and checks again by itself instead of trusting the connection
+- Several questions at once are answered one at a time and always fit the screen
+- An approval says in plain words what the command does, with the exact command one tap away, in the chat, the lists, alerts and the Lock Screen card
+- A file Hermes points at with a preview line opens from the chat; a page is shown as its words and pictures
+- Hermes's notes to itself (summaries, helper reports, image descriptions) no longer appear as things you said, and a failed turn says why

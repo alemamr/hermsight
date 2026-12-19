@@ -27,7 +27,9 @@ enum Notifications {
         case .failed: c.title = "Hermes stopped early"
         default: c.title = preview ? e.title : "Hermes finished"
         }
-        c.body = preview ? (e.body.isEmpty ? "Open to see the result." : e.body) : "Open to see the details."
+        let plain = e.kind == .approval ? CommandExplainer.summary(e.body) : ""
+        let words = plain.isEmpty ? e.body : plain
+        c.body = preview ? (words.isEmpty ? "Open to see the result." : words) : "Open to see the details."
         c.sound = .default
         c.interruptionLevel = e.kind == .approval || e.kind == .question ? .timeSensitive : .active
         c.threadIdentifier = e.sessionID ?? e.boardID ?? "hermes"

@@ -25,3 +25,37 @@ nonisolated struct AskHermesControlIntent: AppIntent {
         return .result()
     }
 }
+
+/// How an answer given on the Lock Screen reaches the app's own connection. The app sets it as it starts; the
+/// widget extension, which only draws the buttons, never does.
+nonisolated enum ApprovalHook {
+    nonisolated(unsafe) static var answer:
+        (@Sendable (_ session: String, _ prompt: String, _ generation: Int, _ allow: Bool) async -> Void)?
+}
+
+/// Allow or deny from the Lock Screen card. iOS asks for Face ID first, then runs this inside the app.
+struct AnswerApprovalIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Answer Hermes"
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Chat") var session: String
+    @Parameter(title: "Request") var prompt: String
+    @Parameter(title: "Turn") var generation: Int
+    @Parameter(title: "Allow") var allow: Bool
+
+    init() {}
+    init(session: String, prompt: String, generation: Int, allow: Bool) {
+        self.session = session
+        self.prompt = prompt
+        self.generation = generation
+        self.allow = allow
+    }
+
+    func perform() async throws -> some IntentResult {
+        // Started cold, the app may still be setting itself up.
+        for _ in 0..<30 where ApprovalHook.answer == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        await ApprovalHook.answer?(session, prompt, generation, allow)
+        return .result()
+    }
+}

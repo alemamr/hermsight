@@ -9,6 +9,8 @@ public enum MarkdownBlock: Hashable, Sendable {
     case quote(String)
     case table(header: [String], rows: [[String]])
     case rule
+    /// A file on the computer that Hermes wants shown, from a `::preview{file="…"}` line.
+    case file(path: String)
 }
 
 extension MarkdownBlock {
@@ -41,7 +43,7 @@ extension MarkdownBlock {
             }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        case .code, .rule: return ""
+        case .code, .rule, .file: return ""
         }
     }
 }
@@ -61,6 +63,12 @@ public enum Markdown {
         while i < lines.count {
             let line = lines[i]
             let t = line.trimmingCharacters(in: .whitespaces)
+            if let path = directive(t) {
+                flush()
+                out.append(.file(path: path))
+                i += 1
+                continue
+            }
             if let fence = fence(t) {
                 flush()
                 var body: [Substring] = []
@@ -151,6 +159,14 @@ public enum Markdown {
         }
         flush()
         return out
+    }
+
+    /// `::preview{file="/path/page.html"}` on a line of its own: Hermes's way of saying "show this file".
+    static func directive(_ t: String) -> String? {
+        guard t.hasPrefix("::"), t.hasSuffix("}"),
+            let m = t.wholeMatch(of: /::(?:preview|file|open)\{(?:file|path|url)="([^"]+)"[^}]*\}/)
+        else { return nil }
+        return String(m.1)
     }
 
     static func fence(_ t: String) -> (mark: String, lang: String)? {

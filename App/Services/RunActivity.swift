@@ -26,9 +26,16 @@ final class RunActivity {
                 if case .tool = $0.content { return true }
                 return false
             }.count
-        let state = RunActivityAttributes.ContentState(
+        var state = RunActivityAttributes.ContentState(
             status: t.live?.text ?? (t.isRunning ? "Writing" : "Done"), step: steps,
             finished: !t.isRunning, waiting: !t.prompts.isEmpty)
+        // An approval can be answered on the card itself. Its words are shown only if previews are allowed.
+        if let p = t.prompts.first, case .approval = p.kind, case .prompt(let generation) = p.route {
+            let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
+            state.ask = preview ? p.plainWords.map { String($0.prefix(140)) } : "Hermes wants to run something"
+            state.prompt = p.id
+            state.generation = generation
+        }
         guard t.isRunning else {
             if let card = cards.removeValue(forKey: s.id) { Task { await Self.finish(card.id, state) } }
             return

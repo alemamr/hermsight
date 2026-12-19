@@ -75,4 +75,6 @@ Ephemeral network sessions with no cache or cookies. Caches excluded from backup
 - **By hand in the Simulator**: every screen, light and dark, largest text, offline, app killed.
 - **On each system**: a real Hermes on macOS, Windows, Linux and Docker, set up from nothing, sending every kind of alert (`bridge/tests/live.py`, `live_setup.py`).
 - **On a real iPhone**: a locked alert sent through the relay and Apple's push service, unlocked and shown on the Lock Screen.
-- **Not yet**: answering an approval from the Lock Screen of a real iPhone, camera, Face ID, WSL.
+- **Against a lab Hermes** (`bridge/tests/lab.py`): a scripted model asks five questions at once, starts helpers, stops for approvals and points at a page, while a second client joins late. The lab has its own home folder, so nothing signed in to it can reach a real `~/.hermes`.
+- **Replayed from a real session**: the row and event shapes one long chat produced (summaries mid-turn, helper reports, failed turns, a phone that joined late) are unit tests in `RealSessionTests`.
+- **Not yet**: answering an approval from the Lock Screen of a real iPhone (the alert's actions and the card's buttons), a page with pictures on a real iPhone, camera, Face ID, WSL.

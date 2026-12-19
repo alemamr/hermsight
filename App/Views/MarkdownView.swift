@@ -50,6 +50,7 @@ private struct BlockView: View, Equatable {
                 .overlay(alignment: .leading) { Capsule().fill(.tertiary).frame(width: 3) }
         case .table(let h, let r): TableBlock(header: h, rows: r)
         case .rule: Divider().padding(.vertical, 2)
+        case .file(let path): FileCard(path: path)
         }
     }
 }
@@ -216,5 +217,45 @@ enum Inline {
         }
         cache.setObject(Box(a), forKey: s as NSString)
         return a
+    }
+}
+
+/// A file on the computer that Hermes pointed at. Tapping it fetches the file and shows it.
+private struct FileCard: View {
+    let path: String
+    @State private var showing = false
+    private var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+    private var folder: String {
+        let parts = path.split(separator: "/").dropLast()
+        return parts.suffix(2).joined(separator: "/")
+    }
+
+    var body: some View {
+        Button {
+            showing = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: name.lowercased().hasSuffix(".html") ? "safari" : "doc.richtext")
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    if !folder.isEmpty {
+                        Text("On your computer, in \(folder)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(name)")
+        .sheet(isPresented: $showing) { FileReader(entry: FileEntry(name: name, path: path)) }
     }
 }

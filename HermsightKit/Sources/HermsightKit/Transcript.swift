@@ -217,7 +217,15 @@ public struct Transcript: Sendable, Equatable {
         items = []
         let rows = v["display_messages"].array ?? v["messages"].array ?? []
         var taken = Set<String>()
+        var said = Set<String>()
         for (i, row) in rows.enumerated() {
+            // After Hermes summarizes, it stores the person's last message again with its first time. Once is enough.
+            if row["role"].string == "user", row["display_kind"].string == nil,
+                let stamp = row["timestamp"].number, let words = row["content"].string ?? row["text"].string,
+                !said.insert("\(stamp)|\(words.prefix(200))").inserted
+            {
+                continue
+            }
             if row["role"].string == "assistant",
                 let r = row["reasoning"].string?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty
             {
@@ -271,9 +279,37 @@ public struct Transcript: Sendable, Equatable {
         if row["display_kind"].string == "hidden" { return nil }
         let text = row["display_content"].string ?? row["text"].string ?? flatten(row["content"])
         let date = HermesDate.parse(row["timestamp"])
-        let id = row["row_id"].int.map { "r\($0)" } ?? "i\(index)"
+        let id = (row["row_id"].int ?? row["id"].int).map { "r\($0)" } ?? "i\(index)"
+        switch row["display_kind"].string {
+        case "failed_turn":
+            return ChatItem(
+                id: id, content: .notice(Self.failure(text, row["display_metadata"]), isError: true), date: date)
+        case "async_delegation_complete":
+            return ChatItem(
+                id: id,
+                content: .aside(
+                    title: "Helpers finished",
+                    text: row["display_metadata"]["display_text"].string ?? helpersReport(text),
+                    symbol: "person.2"), date: date)
+        default: break
+        }
         switch row["role"].string {
         case "user":
+            // Notes Hermes writes to itself in the person's place. None of them is something the person said.
+            if text.hasPrefix("[CONTEXT COMPACTION") {
+                return ChatItem(
+                    id: id,
+                    content: .aside(
+                        title: "Earlier messages were summarized",
+                        text: "Hermes shortened its own notes to make room. What it did before is still listed above.",
+                        symbol: "rectangle.compress.vertical"), date: date)
+            }
+            if text.hasPrefix("[ASYNC DELEGATION BATCH COMPLETE") {
+                return ChatItem(
+                    id: id, content: .aside(title: "Helpers finished", text: helpersReport(text), symbol: "person.2"),
+                    date: date)
+            }
+            if text.hasPrefix("[The user sent an image"), !text.contains("~]") { return nil }
             let (body, files) = splitAttachments(text)
             guard !body.isEmpty || !files.isEmpty else { return nil }
             return ChatItem(
@@ -308,7 +344,14 @@ public struct Transcript: Sendable, Equatable {
     /// Hermes stores image messages with a machine description in front of what the person typed.
     static func splitAttachments(_ text: String) -> (String, [String]) {
         guard text.hasPrefix("[The user sent an image"), let end = text.range(of: "~]", options: .backwards) else {
-            return (text, [])
+            // The desktop app writes what was attached as "@image:/path" or "@file:/path" inside the message.
+            guard text.contains("@image:") || text.contains("@file:") else { return (text, []) }
+            var names: [String] = []
+            let body = text.replacing(/@(?:image|file):(\S+)/) { m in
+                names.append(m.1.split(separator: "/").last.map(String.init) ?? "Attachment")
+                return ""
+            }
+            return (body.trimmingCharacters(in: .whitespacesAndNewlines), names)
         }
         let head = text[..<end.lowerBound]
         let name =
@@ -316,6 +359,24 @@ public struct Transcript: Sendable, Equatable {
             .last(where: { $0.contains(".") })
             .map(String.init) ?? "Image"
         return (text[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines), [name])
+    }
+
+    /// What a turn that failed says, with the provider's own reason when Hermes kept one.
+    static func failure(_ text: String, _ meta: JSONValue) -> String {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let why = meta["error"].string, !why.isEmpty else {
+            return said.isEmpty ? "This turn did not complete." : said
+        }
+        let short = why.count > 240 ? String(why.prefix(240)) + "…" : why
+        return said.isEmpty ? short : said + "\n" + short
+    }
+
+    /// The part of a helpers' report a person wants: what came back, without the note addressed to the model.
+    static func helpersReport(_ text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).dropFirst()
+        let kept = lines.drop { $0.hasPrefix("A background fan-out unit") || $0.hasPrefix("Any other units") }
+        let body = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.count > 900 ? String(body.prefix(900)) + "…" : body
     }
 
     static func looksFailed(_ out: String) -> Bool {
@@ -655,13 +716,47 @@ public struct Transcript: Sendable, Equatable {
         items[i].content = .command(c, output: output)
     }
 
-    /// Helpers that were already running when this phone joined.
+    /// The helpers Hermes says this chat has now. Events only tell a phone about helpers that started while it
+    /// was listening, so this is asked when a chat opens and again while any of them works.
     public mutating func join(_ rows: [JSONValue]) {
-        for r in rows where !agents.contains(where: { $0.id == AgentRun.key(r) }) {
-            var a = AgentRun(id: AgentRun.key(r), goal: r["goal"].string ?? "Helper")
-            a.take(r, event: "")
-            if a.isActive { agents.append(a) }
+        let listed = Set(rows.map(AgentRun.key))
+        for r in rows {
+            let id = AgentRun.key(r)
+            if let i = agents.firstIndex(where: { $0.id == id }) {
+                if agents[i].isActive { agents[i].take(r, event: "") }
+            } else if agents.count < 64 {
+                var a = AgentRun(id: id, goal: r["goal"].string ?? "Helper")
+                a.take(r, event: "")
+                if a.isActive { agents.append(a) }
+            }
         }
+        // One this phone still shows as working, which Hermes no longer lists, has ended without a word reaching here.
+        for i in agents.indices where agents[i].isActive && !listed.contains(agents[i].id) {
+            agents[i].state = .done
+            agents[i].tool = ""
+        }
+    }
+
+    /// What a snapshot taken without its messages says is waiting. Returns false when what this phone holds
+    /// can no longer be trusted and the whole chat should be read again.
+    public mutating func refresh(from v: JSONValue, openRequests: [String]? = nil) -> Bool {
+        if let e = v["replay_epoch"].string, !epoch.isEmpty, e != epoch { return false }
+        if v["prompts"].array != nil {
+            let waiting = (v["prompts"].array ?? []).compactMap(PendingPrompt.init(prompt:))
+            prompts.removeAll { p in
+                if case .prompt = p.route { return !waiting.contains { $0.id == p.id } }
+                return false
+            }
+            for p in waiting where !prompts.contains(where: { $0.id == p.id }) { prompts.append(p) }
+        }
+        if let open = openRequests {
+            prompts.removeAll { p in
+                if case .request = p.route { return !open.contains(p.id) }
+                return false
+            }
+        }
+        if let running = v["running"].bool, running != isRunning { return false }
+        return true
     }
 
     /// Steps since the last thing the person said.

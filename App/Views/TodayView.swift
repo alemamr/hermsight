@@ -128,7 +128,7 @@ private struct WaitingSection: View {
 
     private func summary(_ p: PendingPrompt?) -> String {
         switch p?.kind {
-        case .approval(let c, let r, _): r.isEmpty ? c : r
+        case .approval: p?.plainWords ?? ""
         case .questions(let q): q.first?.text ?? "Hermes has a question"
         case .secret: "Hermes needs a password"
         case nil: ""
@@ -216,10 +216,13 @@ struct InboxRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     TitleAndDate(title: event.title, date: event.date.relative, bold: unread)
                     if !event.body.isEmpty {
-                        Text(event.body)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
+                        Text(
+                            event.kind == .approval
+                                ? CommandExplainer.summary(event.body).ifEmpty(event.body) : event.body
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
                     }
                 }
             }

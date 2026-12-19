@@ -70,6 +70,12 @@ struct ChatView: View {
                     if !n.isEmpty { store.rename(n) }
                 }
             }
+            .task(id: store.id) {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { await store.tick() }
+                }
+            }
             .onAppear {
                 app.visibleChat = store.id
                 store.open()
