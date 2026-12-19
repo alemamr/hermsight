@@ -5,6 +5,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push makes the checks on the one before it pointless. A run started by hand is left to finish.
+concurrency:
+  group: checks-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: true
 jobs:
   logic:
     runs-on: xcode-27
@@ -30,7 +34,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: for t in bridge/tests/test_*.py; do python "$t"; done
+      - run: for t in bridge/tests/test_*.py; do python bridge/tests/run.py "$t"; done
   relay:
     runs-on: ubuntu-latest
     steps:
@@ -45,23 +49,36 @@ jobs:
       - uses: actions/checkout@v7
       - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
       - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-      - name: One more of everything opens
-        # A simulator that never comes up once held this step for 3 hours 40 minutes. A good run takes about 11:
-        # five to start the simulator, four to build, two for the test.
-        timeout-minutes: 30
+      # The machine these run on is small. With a simulator running, compiling the app crawled: 13 minutes in one
+      # run on 2026-12-19 and unfinished after 26 in three others, against 4 on a good day. So each thing is done
+      # by itself, in this order, with a limit of its own. A failure then says which of them it was.
+      - name: Pick a simulator
         run: |
           # The runner's simulators change with each image, so take the newest iPhone it has.
           # Prefer a regular iPhone: a folding one shows its toolbar down the side, not in the top bar.
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]; p=[x for n in ("iPhone 17 Pro Max","iPhone 17 Pro","iPhone 17") for x in d if x["name"]==n] or d; print(p[0]["udid"]); print(p[0]["name"], file=sys.stderr)')
-          # A simulator that is still starting times out before the test begins, so start it first.
-          xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id" -b > /dev/null
+          echo "SIM=$id" >> "$GITHUB_ENV"
+      - name: Build the app and its tests, before any simulator is running
+        timeout-minutes: 20
+        shell: bash  # so that a build that fails is not hidden by the filter after it
+        run: |
+          xcodebuild build-for-testing -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$SIM" \
+            -derivedDataPath build/dd | grep -E "error:|\*\* "
+      - name: Start the simulator
+        timeout-minutes: 12
+        run: |
+          xcrun simctl boot "$SIM"
+          xcrun simctl bootstatus "$SIM" -b > /dev/null
+      - name: One more of everything opens
+        timeout-minutes: 20
+        run: |
           # On a simulator that has only just started, the app's first launch sometimes never returns. A test has
-          # no time limit unless it is given one, so that used to hold the step until it was cut off. With a limit
-          # the stuck launch is ended after six minutes and the test is run again, on a simulator that is now warm.
-          xcodebuild test -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$id" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 360 \
-            -maximum-test-execution-time-allowance 360 \
+          # no time limit unless it is given one. With one, a stuck launch is ended after five minutes and the test
+          # is run again, on a simulator that is warm by then.
+          xcodebuild test-without-building -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$SIM" \
+            -derivedDataPath build/dd \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -maximum-test-execution-time-allowance 300 \
             -retry-tests-on-failure -test-iterations 3 -resultBundlePath build/ui.xcresult \
             -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack
       - name: Screens from a failed app check
