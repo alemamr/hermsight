@@ -43,6 +43,8 @@ jobs:
       - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
       - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
       - name: One more of everything opens
+        # A simulator that never comes up once held this step for 3 hours 40 minutes. It takes about 5.
+        timeout-minutes: 25
         run: |
           # The runner's simulators change with each image, so take the newest iPhone it has.
           # Prefer a regular iPhone: a folding one shows its toolbar down the side, not in the top bar.
