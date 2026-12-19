@@ -42,13 +42,18 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
 LOG_MAX, LOG_KEEP, LOG_DAYS = 200_000, 200, 14
 STALE = {"approval": 600, "question": 3600}  # seconds; a day for everything else
 URGENT = {"approval", "question", "test"}
+
+
+def asks(e: dict) -> bool:
+    """Hermes is waiting on the person: an approval, a question, or a note that asks for an answer."""
+    return e.get("kind") in ("approval", "question") or e.get("ask") is True
 NO_ROUTE = 900  # seconds an alert waits for a phone that has not yet said how to reach it
 
 
@@ -274,12 +279,13 @@ def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
     if kind == "test":
         return True
     kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
-    if kinds.get({"question": "approval"}.get(kind, kind), True) is False:
+    # A note that asks for an answer is a question, whatever tool sent it.
+    if kinds.get("approval" if asks(e) else kind, True) is False:
         return False
     if e.get("job_id"):  # each scheduled job can be turned off by itself
         if (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"]) is False:
             return False
-    if kind in URGENT:
+    if kind in URGENT or asks(e):
         return True
     if kind == "done" and float(e.get("seconds") or 0) < float(d.get("min_seconds") or 0):
         return False
@@ -338,7 +344,7 @@ def send_ntfy(d: dict, e: dict) -> None:
         raise ValueError("ntfy topic is not valid")
     # ntfy is someone else's server, so what happened stays out of it unless the person chose otherwise.
     title, body = message({**d, "preview": bool(d.get("preview", True) and n.get("contents") is True)}, e)
-    priority = 5 if e["kind"] in ("approval", "question") else 4 if e["kind"] == "failed" else 3
+    priority = 5 if asks(e) else 4 if e["kind"] == "failed" else 3
     tag = NTFY_TAGS.get(e["kind"], "white_check_mark")
     out = {"topic": topic, "title": title, "message": body, "priority": priority, "tags": [tag]}
     if e.get("session_id") and n.get("contents") is True:
@@ -372,7 +378,7 @@ def _apns_token(cfg: dict) -> str:
 
 
 def apns_payload(d: dict, e: dict) -> dict:
-    level = "time-sensitive" if e["kind"] in ("approval", "question") else "active"
+    level = "time-sensitive" if asks(e) else "active"
     if d.get("alert_key"):
         try:
             alert = {"title": "Hermes", "body": "Open Hermsight to see what’s new."}
@@ -451,7 +457,7 @@ def send_relay(d: dict, e: dict) -> None:
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost") or not u.hostname:
         raise ValueError("relay address must use https")
     out = {"to": str(r["address"]), "id": e["id"][:64], "ttl": STALE.get(e["kind"], 86400),
-           "urgent": e["kind"] in ("approval", "question")}
+           "urgent": asks(e)}
     try:
         out["data"] = seal(d, e)
     except (ImportError, KeyError, ValueError):

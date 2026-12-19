@@ -108,6 +108,42 @@ class Phone(unittest.TestCase):
         self.assertIn("error", self.call("phone_notify", title="Hi"))
         e = json.loads((self.root / "inbox.jsonl").read_text("utf-8").splitlines()[0])
         self.assertEqual((e["kind"], e["title"], e["session_id"]), ("note", "Hi", "s1"))
+        self.assertNotIn("ask", e)
+
+    def test_a_note_that_asks_is_sent_as_a_question(self):
+        """A helper waited four times in one night for a code it had asked for with a plain note."""
+        (self.root / "devices" / "d.json").write_text(json.dumps({"id": "d", "ntfy": {"topic": "abcdefgh123"}}), "utf-8")
+        if not D.devices():
+            self.skipTest("device format")
+        self.call("phone_notify", title="Backup finished", body="Three files changed since yesterday.")
+        self.call("phone_notify", title="Need your 6-digit code", body="A code was texted to you. Reply with it.")
+        self.call("phone_notify", title="Heads up", body="Pick a seat when you can.", needs_reply=True)
+        news, by_words, by_flag = [json.loads(l) for l in (self.root / "inbox.jsonl").read_text("utf-8").splitlines()]
+        self.assertNotIn("ask", news)
+        self.assertTrue(by_words["ask"] and by_flag["ask"])
+        # It gets through the hours the person asked to be left alone, as an approval would, and is marked urgent.
+        quiet = {"id": "d", "quiet": {"from": "00:00", "to": "23:59"}, "kinds": {"note": False}}
+        self.assertFalse(D.wants(quiet, news))
+        self.assertTrue(D.wants(quiet, by_words))
+        self.assertFalse(D.wants({**quiet, "kinds": {"approval": False}}, by_words))
+        self.assertEqual(D.apns_payload({"preview": True}, by_words)["aps"]["interruption-level"], "time-sensitive")
+        self.assertEqual(D.apns_payload({"preview": True}, news)["aps"]["interruption-level"], "active")
+
+    def test_names_an_automation_for_the_phone(self):
+        """A job called "cc-jobwatch" says nothing to its owner. Hermes can say what the phone should call it."""
+        cron = D.home() / "cron"
+        cron.mkdir(parents=True, exist_ok=True)
+        (cron / "jobs.json").write_text(json.dumps({"jobs": [{"id": "a1", "name": "cc-jobwatch"}]}), "utf-8")
+        self.assertEqual(self.call("phone_save", kind="name", job="CC-Jobwatch", title="Clinic job watch"),
+                         {"saved": "name", "id": "cc-jobwatch"})
+        self.assertEqual(self.call("phone_overview")["automation_names"], {"cc-jobwatch": "Clinic job watch"})
+        self.assertEqual(F.merged()["names"][0]["title"], "Clinic job watch")
+        # A name that is still a program's name is turned back, and so is a job that isn't there.
+        self.assertIn("error", self.call("phone_save", kind="name", job="cc-jobwatch", title="cc_job_watch"))
+        self.assertIn("error", self.call("phone_save", kind="name", job="cc-jobwatch", title="clinic-job-watch"))
+        self.assertIn("error", self.call("phone_save", kind="name", job="nothing-here", title="Something"))
+        self.call("phone_remove", kind="name", id="cc-jobwatch")
+        self.assertEqual(F.merged()["names"], [])
 
     def test_nonsense(self):
         for a in ({}, {"kind": 5}, {"kind": "goal"}, {"kind": "playbook", "title": "x", "steps": [1]},

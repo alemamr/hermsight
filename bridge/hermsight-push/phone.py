@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from . import delivery, watch
 
-KINDS = {"goal": "goals", "alert": "rules", "playbook": "playbooks"}
+KINDS = {"goal": "goals", "alert": "rules", "playbook": "playbooks", "name": "names"}
 RULES = ("new_item", "equals", "below", "above", "changed", "stale")
 PERIODS = ("week", "month", "total")
 LIMIT, MOST = 100, 2_000_000
@@ -64,6 +64,16 @@ def _boards() -> dict[str, dict]:
 def _keeps_a_board(job: dict) -> bool:
     prompt = str(job.get("prompt") or "")
     return str(job.get("name") or "").startswith("Board: ") or ("/boards/" in prompt and ".json" in prompt)
+
+
+def _job_names() -> set[str]:
+    """What each scheduled job is called on this computer, in small letters."""
+    try:
+        v = json.loads((delivery.home() / "cron" / "jobs.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return set()
+    v = v.get("jobs") if isinstance(v, dict) else v
+    return {str(j.get("name") or "").strip().lower() for j in v if isinstance(j, dict)} - {""} if isinstance(v, list) else set()
 
 
 def jobs_without_a_board() -> list[dict]:
@@ -170,6 +180,7 @@ def overview(_a: dict | None = None) -> dict:
                     "can_be_counted": countable(b)}
                    for i, b in _boards().items()],
         "goals": m["goals"], "alerts": m["rules"], "playbooks": m["playbooks"],
+        "automation_names": {x["id"]: x.get("title") for x in m["names"]},
         "scheduled_jobs_without_a_board": jobs_without_a_board(),
         "waiting_for_the_user": phone.get("loose") or [], "progress": phone.get("progress") or [],
         "phone_last_seen": phone.get("at"), "phones": len(delivery.devices()),
@@ -179,8 +190,18 @@ def overview(_a: dict | None = None) -> dict:
 def save(a: dict) -> dict:
     kind = a.get("kind")
     if kind not in KINDS:
-        raise Wrong("`kind` must be goal, alert or playbook")
+        raise Wrong("`kind` must be goal, alert, playbook or name")
     key = KINDS[kind]
+    if kind == "name":
+        # What the person's phone calls a scheduled job. The job itself keeps its name.
+        job, known = _text(a, "job", 120).strip().lower(), _job_names()
+        if job not in known:
+            raise Wrong(f"there is no automation named {job!r}. Automations: {', '.join(sorted(known)) or 'none'}")
+        title = _text(a, "title", 60)
+        if re.search(r"[_/\\]|\w-\w+-\w", title) or title == title.lower():
+            raise Wrong("`title` should read as a name a person would use: a few plain words, capitalised, no ids")
+        _put(key, {"id": job, "title": title, "updatedAt": _now(), "deleted": False})
+        return {"saved": kind, "id": job}
     old = _old(key, a)
     if not old and len(merged()[key]) >= LIMIT:
         raise Wrong(f"there are already {LIMIT}. Remove one first")
@@ -226,7 +247,7 @@ def save(a: dict) -> dict:
 def remove(a: dict) -> dict:
     kind = a.get("kind")
     if kind not in KINDS:
-        raise Wrong("`kind` must be goal, alert or playbook")
+        raise Wrong("`kind` must be goal, alert, playbook or name")
     if not a.get("id"):
         raise Wrong("`id` is missing")
     old = _old(KINDS[kind], a)
@@ -244,11 +265,25 @@ def notify(a: dict, session_id: str = "") -> dict:
     _notes.append(now)
     e = {"kind": "note", "title": _text(a, "title", 80), "body": _text(a, "body", 400, False),
          "session_id": str(session_id or "")}
+    # A helper can't put a question on the person's screen, so it sends a note and waits. Sent as any other note,
+    # that request looked like news and went unanswered: four times in one night, for one six-digit code.
+    if a.get("needs_reply") is True or _asks(e["title"] + " " + e["body"]):
+        e["ask"] = True
     board = a.get("board")
     if isinstance(board, str) and board in _boards():
         e["board_id"] = board
     delivery.record(e)
     return {"sent": True}
+
+
+_ASKS = ("reply", "respond", "answer me", "tell me", "send me", "let me know", "what is it", "which one",
+         "need your", "needs your", "need you", "needs you", "waiting for you", "waiting on you", "your go-ahead",
+         "confirm", "choose", "pick one", "?")
+
+
+def _asks(text: str) -> bool:
+    t = text.lower()
+    return any(cue in t for cue in _ASKS)
 
 
 def _tool(work):
@@ -277,9 +312,11 @@ TOOLS = [
     ("phone_save", save, _schema(
         "phone_save", "Add or change something in the user's phone app. Give `id` only to change an existing one. "
         "A goal counts something on a board; an alert tells the phone when a board changes in a certain way; a "
-        "playbook is one or more messages the user sends again and again, with {{blanks}} they fill in. Use it when "
-        "the user asks.",
+        "playbook is one or more messages the user sends again and again, with {{blanks}} they fill in; a name is "
+        "what the phone calls a scheduled automation whose own name was made for a program (give `job`, its current "
+        "name, and `title`, two to four plain words). Use it when the user asks.",
         {"kind": _KIND, "id": _S, "title": _S, "board": {**_S, "description": "board id"},
+         "job": {**_S, "description": "name: the automation's current name"},
          "metric": {**_S, "description": "goal: one of the board's `can_be_counted` names"},
          "target": {"type": "number"}, "period": {"type": "string", "enum": list(PERIODS)},
          "when": {"type": "string", "enum": list(RULES)}, "widget": {**_S, "description": "alert: widget id"},
@@ -291,8 +328,11 @@ TOOLS = [
         {"kind": _KIND, "id": _S}, ["kind", "id"])),
     ("phone_notify", notify, _schema(
         "phone_notify", "Send the user's phone a short note. They already hear when a task ends or needs an answer, so "
-        "use it for something worth knowing meanwhile, or when they asked to be told.",
-        {"title": _S, "body": _S, "board": {**_S, "description": "board id to open"}}, ["title"])),
+        "use it for something worth knowing meanwhile, or when they asked to be told. If you are waiting for "
+        "something only they have (a code, a choice, a yes), set needs_reply: it reaches them as a question they can "
+        "answer, and their answer arrives in the main chat, not in a helper's.",
+        {"title": _S, "body": _S, "board": {**_S, "description": "board id to open"},
+         "needs_reply": {"type": "boolean", "description": "true when you are waiting for their answer"}}, ["title"])),
 ]
 
 
