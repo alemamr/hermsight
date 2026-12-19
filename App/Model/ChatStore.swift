@@ -647,6 +647,16 @@ enum ChatRow: Identifiable, Hashable {
             await answer(p, choice: answers.first?.value.display ?? "")
             return
         }
+        if app.isDemo {
+            // Nothing to send to. The answers are shown, so a person trying the app sees what would have gone.
+            let said = answers.sorted { $0.key < $1.key }.map(\.value.display).joined(separator: "\n")
+            mutate {
+                $0.removePrompt(p.id)
+                $0.addLocal(id: "answers-" + p.id, text: said, attachments: [], date: .now)
+                $0.setDelivery("answers-" + p.id, .sent)
+            }
+            return
+        }
         guard let socket = app.socket else { return }
         do {
             try await socket.answer(p.id, result: ["answers": .object(answers), "outcome": "submitted"])

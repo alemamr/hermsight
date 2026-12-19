@@ -45,6 +45,12 @@ enum DemoData {
                 ]
             ]
         }
+        if asksMany {
+            long.append([
+                "id": "demo-questions", "title": "Plan my week", "preview": "Five things to decide first.",
+                "message_count": 1, "last_active": ago(1), "model": "hermes",
+            ])
+        }
         app.chats.set((live + long + rows).compactMap(SessionRow.init))
         app.commands.setDemo(commands)
         app.automations.set(
@@ -81,6 +87,7 @@ enum DemoData {
         pro(app)
         for (id, snap) in chats { app.chat(id).demo { $0.load(snap) } }
         app.chat("demo-live").demo { working(&$0) }
+        questions(app)
         app.chat("demo-ask").demo {
             $0.load([
                 "display_messages": [
@@ -99,6 +106,57 @@ enum DemoData {
 
     /// A test can ask for a chat with a long history that arrives after the chat is opened, the way a real one does:
     /// first what the phone remembered, then the same from the computer.
+    /// A test can ask for a chat that is waiting on five questions at once, in the words a real model used.
+    static let asksMany = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_ASK"] != nil
+    static func questions(_ app: AppModel) {
+        guard asksMany else { return }
+        let many: JSONValue = [
+            [
+                "qid": "q1", "question": "What would improve your life MOST right now? (I'll go deep on this)",
+                "multi_select": true,
+                "choices": [
+                    "Job search momentum: follow-ups and new openings nearby",
+                    "Game progress: push the next release forward",
+                    "Clear my decision pile: store art and company questions",
+                    "Life admin and the weekend: passport, holidays, reset",
+                ],
+            ],
+            [
+                "qid": "q2",
+                "question": "Eight applications have been silent for 15 to 17 days. Want follow-up emails sent?",
+                "choices": [
+                    "Yes, draft them and I'll review before sending (Recommended)", "Yes, draft and send automatically",
+                    "Wait until after the holidays (Jan 2)", "No follow-ups",
+                ],
+            ],
+            [
+                "qid": "q3",
+                "question": "The 11 store-art sets waiting on your yes or no: how do you want to handle them?",
+                "choices": [
+                    "You review all 11 and recommend yes or no with reasoning, I just approve (Recommended)",
+                    "Show me the list, I'll decide each one", "Park them until January",
+                ],
+            ],
+            ["qid": "q4", "question": "For the company's tax number: what name is printed EXACTLY on your card?"],
+            [
+                "qid": "q5", "question": "Company tax choice: the default, or something else?",
+                "choices": [
+                    "Default: explain why it fits me, then confirm (Recommended)", "C-corp",
+                    "Show me the tradeoffs first",
+                ],
+            ],
+        ]
+        app.chat("demo-questions").demo {
+            $0.load([
+                "display_messages": [
+                    ["role": "user", "text": "Look for ways to improve my week. Ask me anything.", "row_id": 1]
+                ],
+                "running": true, "info": ["title": "Plan my week", "model": "hermes"],
+            ])
+            $0.add(PendingPrompt(request: .init(id: "srq-demo", method: "clarify", params: ["questions": many])))
+        }
+    }
+
     static let longCount = Int(ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_LONG"] ?? "") ?? 0
     static let longEnd = "That is everything so far."
 

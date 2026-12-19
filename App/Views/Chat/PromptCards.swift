@@ -95,7 +95,7 @@ private struct QuestionsForm: View {
     @Binding var typed: [String: String]
     let submit: () -> Void
     @State private var at = 0
-    @ScaledMetric private var tallest = 290
+    @ScaledMetric private var tallest = 340
     @Environment(\.accessibilityReduceMotion) private var still
 
     private func answered(_ q: PendingPrompt.Question) -> Bool {
@@ -136,12 +136,14 @@ private struct QuestionsForm: View {
                         Text("Next").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(answered(q) ? nil : .gray)
                     .disabled(!answered(q))
                 } else {
                     Button(action: submit) {
                         Text(qs.count > 1 ? "Send answers" : "Answer").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(qs.allSatisfy(answered) ? nil : .gray)
                     .disabled(!qs.allSatisfy(answered))
                 }
             }

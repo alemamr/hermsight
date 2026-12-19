@@ -193,6 +193,63 @@ import XCTest
     }
 
     /// An automation that has no board is offered one on the Boards tab, and the offer can be taken or turned down.
+    /// Five questions at once, as a real model asked them. Before, the card ran off both ends of the screen and
+    /// could be neither scrolled nor sent.
+    func testAnswersFiveQuestionsOneAtATime() throws {
+        let a = launch(demo: true, ["HERMSIGHT_DEMO_ASK": "1"])
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        // The chat is named twice: on the card that says it is waiting, and in the list. The list row opens it.
+        XCTAssertTrue(a.staticTexts["Plan my week"].firstMatch.waitForExistence(timeout: 10))
+        let named = a.staticTexts.matching(NSPredicate(format: "label == 'Plan my week'")).allElementsBoundByIndex
+        named.last?.tap()
+        let screen = a.windows.firstMatch.frame
+        let picks = [
+            "Job search momentum: follow-ups and new openings nearby", "Yes, draft and send automatically",
+            "Park them until January", "", "C-corp",
+        ]
+        for (n, pick) in picks.enumerated() {
+            XCTAssertTrue(
+                a.staticTexts["Question \(n + 1) of 5"].waitForExistence(timeout: 5), "question \(n + 1) is shown")
+            let last = n == picks.count - 1
+            let go = a.buttons[last ? "Send answers" : "Next"].firstMatch
+            XCTAssertTrue(go.exists)
+            // The whole point: the way forward is on the screen, whatever the question's length.
+            XCTAssertTrue(go.frame.minY > 90 && go.frame.maxY < screen.maxY, "the button is on screen: \(go.frame)")
+            XCTAssertFalse(go.isEnabled, "nothing chosen yet for question \(n + 1)")
+            if n == 0 { shot("questions-1") }
+            if pick.isEmpty {
+                let field =
+                    a.textFields["Your answer"].firstMatch.exists
+                    ? a.textFields["Your answer"].firstMatch : a.textViews.firstMatch
+                field.tap()
+                field.typeText("Sam Example")
+            } else {
+                let choice = a.buttons[pick].firstMatch
+                XCTAssertTrue(choice.waitForExistence(timeout: 3), "the choice “\(pick)” is shown")
+                XCTAssertTrue(choice.isHittable, "the choice can be tapped")
+                choice.tap()
+            }
+            XCTAssertTrue(go.isEnabled)
+            XCTAssertTrue(go.frame.maxY < screen.maxY, "still on screen with the keyboard up: \(go.frame)")
+            if last { shot("questions-5") }
+            if n == 1 {
+                // Going back keeps what was chosen.
+                a.buttons["Back"].firstMatch.tap()
+                XCTAssertTrue(a.staticTexts["Question 1 of 5"].waitForExistence(timeout: 3))
+                XCTAssertTrue(a.buttons["Next"].firstMatch.isEnabled)
+                a.buttons["Next"].firstMatch.tap()
+                XCTAssertTrue(a.staticTexts["Question 2 of 5"].waitForExistence(timeout: 3))
+            }
+            go.tap()
+        }
+        XCTAssertTrue(a.staticTexts["Question 5 of 5"].waitForNonExistence(timeout: 5))
+        let sent = a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Park them until January'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 5), "the answers were sent")
+        XCTAssertTrue(sent.label.contains("Sam Example") && sent.label.contains("C-corp"))
+        shot("questions-sent")
+    }
+
     func testSuggestsABoardForAnAutomation() throws {
         let a = launch(demo: true)
         XCTAssertTrue(a.tabBars.buttons["Boards"].waitForExistence(timeout: 15))
