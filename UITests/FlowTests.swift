@@ -77,7 +77,10 @@ import XCTest
         let a = launch(demo: true)
         XCTAssertTrue(a.tabBars.buttons["Today"].waitForExistence(timeout: 15))
         a.tabBars.buttons["Today"].tap()
-        let row = a.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning brief'")).firstMatch
+        // The row is led by what the report says first, with the job's name beneath it.
+        let row = a.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Two meetings today' AND label CONTAINS 'Morning brief'")
+        ).firstMatch
         if !row.waitForExistence(timeout: 4) {
             let all = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All results'")).firstMatch
             for _ in 0..<6 where !all.exists { a.swipeUp() }
@@ -91,8 +94,9 @@ import XCTest
         XCTAssertTrue(a.buttons["Copy"].exists)
         shot("scheduled-result")
         try audit(a, "scheduled result")
-        a.buttons["Open automations"].tap()
+        a.buttons["Open the automation"].tap()
         XCTAssertTrue(a.tabBars.buttons["Automations"].isSelected, "and leads on to the job")
+        XCTAssertTrue(a.navigationBars["Morning brief"].waitForExistence(timeout: 5), "the job itself, not the list")
     }
 
     /// Stop sits where Send does, so a tap asks first. Voices and speed are offered where reading aloud is set up.

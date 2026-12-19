@@ -192,7 +192,7 @@ private struct IdeaTile: View {
                 .background(Color(board: idea.accent).opacity(0.15), in: .rect(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(idea.job.name).font(.headline).lineLimit(2)
+                Text(idea.job.displayName).font(.headline).lineLimit(2)
                 Text(idea.job.scheduleText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -200,8 +200,8 @@ private struct IdeaTile: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .font(.subheadline.weight(.semibold))
-                .accessibilityLabel("Make a board for \(idea.job.name)")
-            Button("Don’t suggest \(idea.job.name)", systemImage: "xmark") {
+                .accessibilityLabel("Make a board for \(idea.job.displayName)")
+            Button("Don’t suggest \(idea.job.displayName)", systemImage: "xmark") {
                 withAnimation { boards.turnDown(idea) }
             }
             .labelStyle(.iconOnly)
@@ -228,7 +228,7 @@ struct BoardFromJob: View {
 
     init(idea: BoardIdeas.Idea) {
         self.idea = idea
-        _title = State(initialValue: idea.job.name)
+        _title = State(initialValue: idea.job.displayName)
         _schedule = State(initialValue: idea.schedule)
     }
 

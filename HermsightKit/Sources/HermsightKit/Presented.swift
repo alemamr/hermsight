@@ -1,0 +1,130 @@
+import Foundation
+
+/// How a result is named and summed up wherever it is listed: Today, the results list, the brief, loose ends.
+/// One place, so no screen shows the form it arrived in.
+extension InboxEvent {
+    /// A job's result is named for the job, readably. Hermes's own notes to itself get a name of their own.
+    public var displayTitle: String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("A background fan-out unit") || t.hasPrefix("[ASYNC DELEGATION") {
+            return "Helpers reported back"
+        }
+        if t.hasPrefix("[CONTEXT COMPACTION") { return "Hermes summarized the chat" }
+        if jobID != nil || kind == .cron || PlainName.isMachine(t) && t.contains(where: { "-_".contains($0) }) {
+            return PlainName.title(t)
+        }
+        // A chat is named for how it began, cut to a length. Finish on a whole word.
+        if t.count >= 58, let last = t.last, !".!?…".contains(last), let space = t.lastIndex(where: \.isWhitespace) {
+            return t[..<space].trimmingCharacters(in: CharacterSet(charactersIn: " ,;:—–-")) + "…"
+        }
+        return t
+    }
+
+    /// What a job's report calls itself, when it says. It leads the row, with the job's name small beneath it.
+    public var headline: String? {
+        guard kind == .cron || (jobID != nil && kind == .done) else { return nil }
+        let h = ResultText(body).headline
+        // Longer than a row's title has room for, it is better as the first words of the summary.
+        return h.isEmpty || h.count > 80 ? nil : h
+    }
+
+    /// One or two lines that say what it is, never the first stretch of whatever came.
+    public var displaySummary: String {
+        let b = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !b.isEmpty else { return "" }
+        switch kind {
+        case .approval:
+            let s = CommandExplainer.summary(b)
+            return s.isEmpty ? "Hermes wants to run a command." : s
+        case .failed:
+            let f = Failure(b)
+            if !f.why.isEmpty { return f.why }
+            return HumanText.problems(in: b).isEmpty ? HumanText.shorten(ResultText(b).summary, to: 120) : f.what
+        default:
+            // A length that fits the rows it is shown in, so the screen never has to cut it a second time.
+            let s = HumanText.shorten(ResultText(b).summary, to: 120)
+            return HumanText.problems(in: s).isEmpty ? s : "Open it to read the whole result."
+        }
+    }
+
+    /// What an alert says under its title. A message from Hermes is given whole, since an alert can be pulled
+    /// open; a job's report and a failure are summed up, as in the lists.
+    public var alertBody: String {
+        switch kind {
+        case .note, .question, .done, .stopped, .test, .board:
+            let b = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !b.isEmpty, HumanText.problems(in: b).isEmpty, ResultText(b).sections.allSatisfy(\.items.isEmpty) {
+                return HumanText.shorten(b, to: 300)
+            }
+            return displaySummary
+        default: return displaySummary
+        }
+    }
+
+    /// A note that is really a request: Hermes, or one of its helpers, is waiting for something only the person has.
+    /// A helper cannot put a question on the screen the way the main chat can, so it sends a note and hopes.
+    public var asksForReply: Bool {
+        guard kind == .note else { return false }
+        if asks == true { return true }
+        let t = (title + " " + body).lowercased()
+        let cues = [
+            "reply", "respond", "answer me", "tell me", "send me", "let me know", "what is it", "which one",
+            "need your", "needs your", "need you", "needs you", "waiting for you", "waiting on you", "your go-ahead",
+            "confirm", "choose", "pick one", "?",
+        ]
+        return cues.contains { t.contains($0) }
+    }
+
+    /// True when the answer is a short code, so the number pad is the right keyboard.
+    public var wantsACode: Bool {
+        let t = (title + " " + body).lowercased()
+        return t.contains("-digit") || t.contains("verification code") || t.contains("passcode")
+            || t.firstMatch(of: #/\bcode\b/#) != nil
+    }
+}
+
+extension LooseEnd {
+    /// Why this is on the list, for someone who has never seen it before.
+    public var reason: String {
+        switch kind {
+        case .soon: "It has a date within the next two days."
+        case .overdue: "Its date has passed and it isn’t marked as done."
+        case .noReply: "It has been waiting on someone else, and nothing has moved."
+        case .failing: "Its last run failed, so the thing it normally does for you didn’t happen."
+        case .stale: "Its automation should have brought it up to date by now, and hasn’t."
+        case .unread: "It came in days ago and hasn’t been opened."
+        }
+    }
+
+    /// The one thing most worth doing about it.
+    public var action: String {
+        switch kind {
+        case .noReply: "Check for a reply and draft a follow-up"
+        case .soon: "Help me get ready"
+        case .failing: "Ask Hermes to fix it"
+        case .stale: "Update it now"
+        case .unread: "Read it"
+        case .overdue: "Ask Hermes to help"
+        }
+    }
+}
+
+extension CronJob {
+    /// The job's name as a person would write it. The name it has on the computer is `name`.
+    public var displayName: String { PlainName.title(name) }
+    /// What went wrong on the last run, when something did.
+    public var failure: Failure? { failing ? Failure(lastError) : nil }
+
+    /// What a failure means for what comes next.
+    public func outlook(now: Date = .now) -> String {
+        var parts: [String] = []
+        if failureStreak > 1 { parts.append("It has failed \(failureStreak) times in a row.") }
+        if isPaused {
+            parts.append("It is paused, so it won’t run again until you resume it.")
+        } else if let next = nextRun, next > now {
+            parts.append(
+                "It runs again \(Suggestion.when(next, now)), and will likely fail the same way until this is fixed.")
+        }
+        return parts.joined(separator: " ")
+    }
+}

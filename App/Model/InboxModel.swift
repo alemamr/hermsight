@@ -56,6 +56,12 @@ import Observation
 
     var unreadCount: Int { unread.count }
 
+    /// Notes that are really requests, still unanswered and recent enough to matter. A helper has no other way to
+    /// ask, and the main chat may have moved on by the time the person looks.
+    var asks: [InboxEvent] {
+        unread.filter { $0.asksForReply && Date.now.timeIntervalSince($0.date) < 36 * 3600 }
+    }
+
     func restore() async {
         if let s = await DiskCache.shared.load(Saved.self, "inbox.json") {
             opened = s.opened
@@ -124,7 +130,8 @@ import Observation
         rebuild()
         save()
         if app.isActive {
-            app.banner = Banner(title: e.title, body: e.body, icon: "bell.fill", chatID: nil, board: e.boardID)
+            app.banner = Banner(
+                title: e.displayTitle, body: e.alertBody, icon: "bell.fill", chatID: nil, board: e.boardID)
         } else {
             Notifications.post(e)
             BackgroundRefresh.posted(e.id)

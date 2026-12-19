@@ -7,6 +7,8 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
     public var boardID: String?, sessionID: String?, jobID: String?, eventID: String?
     /// What to ask Hermes for. Always drafts first: nothing is sent to anyone without the person seeing it.
     public var prompt: String
+    /// The computer's own words for what went wrong, for the details and never for the main line.
+    public var technical: String = ""
 
     public static func find(
         boards: [Board], history: [String: BoardHistory], unread: [InboxEvent], jobs: [CronJob], now: Date = .now,
@@ -121,20 +123,22 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
             }
         }
         for j in jobs where j.failing && !j.isPaused {
-            out.append(
-                .init(
-                    id: "failing|\(j.id)|\(Int(j.lastRun?.timeIntervalSince1970 ?? 0))", kind: .failing, title: j.name,
-                    detail: j.lastError.isEmpty ? "The last run failed" : String(j.lastError.prefix(140)),
-                    date: j.lastRun, jobID: j.id,
-                    prompt:
-                        "My automation “\(j.name)” failed: \(j.lastError.prefix(400)). Find out why and tell me how to fix it."
-                ))
+            let f = Failure(j.lastError)
+            let name = PlainName.title(j.name)
+            var end = LooseEnd(
+                id: "failing|\(j.id)|\(Int(j.lastRun?.timeIntervalSince1970 ?? 0))", kind: .failing, title: name,
+                detail: f.line, date: j.lastRun, jobID: j.id, prompt: f.prompt(job: name))
+            end.technical = [f.place, f.raw].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            if j.failureStreak > 1 { end.detail += " It has failed \(j.failureStreak) times in a row." }
+            out.append(end)
         }
         for e in unread where now.timeIntervalSince(e.date) > 2 * day && now.timeIntervalSince(e.date) < 30 * day {
+            let days = Int(now.timeIntervalSince(e.date) / day)
+            let summary = e.displaySummary
             out.append(
                 .init(
-                    id: "unread|\(e.id)", kind: .unread, title: e.title,
-                    detail: "Result waiting since \(e.date.formatted(date: .abbreviated, time: .omitted))",
+                    id: "unread|\(e.id)", kind: .unread, title: e.displayTitle,
+                    detail: "Unread for \(days) days." + (summary.isEmpty ? "" : " " + summary),
                     date: e.date, boardID: e.boardID, sessionID: e.sessionID, eventID: e.id, prompt: ""))
         }
         let rank: [Kind: Int] = [.soon: 0, .overdue: 1, .failing: 2, .noReply: 3, .stale: 4, .unread: 5]

@@ -5,7 +5,11 @@ import UserNotifications
 
 /// Alerts, history, goals, loose ends, playbooks, the brief and progress. Everything here is computed on the phone from data it already has.
 @Observable final class ProModel {
-    private(set) var state = ProState()
+    private(set) var state = ProState() {
+        didSet { if state.chosenNames != oldValue.chosenNames { applyNames() } }
+    }
+    /// Goes up when a job is given a name, so a list showing job names draws itself again.
+    private(set) var namesVersion = 0
     private(set) var histories: [String: BoardHistory] = [:]
     private(set) var loose: [LooseEnd] = []
     private(set) var snoozed: [String: Date] = [:]
@@ -125,7 +129,9 @@ import UserNotifications
                 return
             }
             // Nothing made yet: leave the computer alone.
-            if text == nil, state.rules.isEmpty, state.goals.isEmpty, state.playbooks.isEmpty, state.ledger.isEmpty {
+            if text == nil, state.rules.isEmpty, state.goals.isEmpty, state.playbooks.isEmpty, state.ledger.isEmpty,
+                state.names.isEmpty
+            {
                 return
             }
             try await api.makeDirectory("~/.hermes/hermsight")
@@ -257,6 +263,31 @@ import UserNotifications
         save(p)
     }
 
+    // MARK: Names
+
+    /// One place knows what each job is called, and every screen and alert asks it.
+    private func applyNames() {
+        let names = state.chosenNames
+        PlainName.setChosen(names)
+        JobNamesStore.save(names)
+        namesVersion += 1
+        app?.inbox.rebuild()
+        rethink()
+    }
+
+    /// What the person calls a job. Nothing typed gives the job back the name worked out for it.
+    func rename(job: String, to title: String) {
+        let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        var n = JobName(job: job, title: t, updatedAt: .now, deleted: t.isEmpty)
+        if let i = state.names.firstIndex(where: { $0.id == n.id }) {
+            n.updatedAt = max(.now, state.names[i].updatedAt.addingTimeInterval(1))
+            state.names[i] = n
+        } else {
+            state.names.append(n)
+        }
+        changed()
+    }
+
     func progress(_ g: Goal) -> Double? { g.progress(app.boards.board(g.board), history(g.board)) }
     private func checkGoals() {
         for g in goals {
@@ -335,11 +366,76 @@ import UserNotifications
 
     var brief: Brief {
         Brief(
-            waiting: app.waitingStores.map(\.title), loose: loose,
-            results: app.inbox.unread.filter { Date.now.timeIntervalSince($0.date) < 2 * 86400 },
-            boards: app.boards.visible.map { ($0.title, app.boards.changes[$0.id]?.count ?? 0, $0.summary) },
+            waiting: app.waitingStores.map { s in
+                let p = s.transcript.prompts.first
+                let detail: String =
+                    switch p?.kind {
+                    case .approval: p?.plainWords ?? "Hermes wants to run a command."
+                    case .questions(let q): q.first?.text ?? "Hermes has a question."
+                    case .secret: "Hermes needs a password."
+                    case nil: ""
+                    }
+                return .init(id: "wait|" + s.id, title: s.title, detail: detail, link: .chat(s.id))
+            }
+                + app.inbox.asks.map {
+                    .init(
+                        id: "ask|" + $0.id, title: $0.displayTitle, detail: HumanText.shorten($0.body, to: 160),
+                        link: .result($0.id))
+                }, loose: loose,
+            results: app.inbox.unread.filter { Date.now.timeIntervalSince($0.date) < 2 * 86400 && !$0.asksForReply },
+            boards: app.boards.visible.map { ($0.id, $0.title, app.boards.changes[$0.id]?.count ?? 0, $0.summary) },
             goals: goals.compactMap { g in progress(g).map { (g.title, $0, g.target) } },
-            next: app.automations.upcoming.compactMap { j in j.nextRun.map { (j.name, $0) } })
+            next: app.automations.upcoming.compactMap { j in j.nextRun.map { (j.id, j.name, $0) } })
+    }
+
+    // MARK: Suggestions
+
+    /// Offers that were turned down, by id. Read by the view, so a change redraws it.
+    private(set) var notSuggested = Set(UserDefaults.standard.stringArray(forKey: Prefs.notSuggested) ?? [])
+
+    /// What the app could do for the person right now, given what has been happening.
+    var suggestions: [Suggestion] {
+        let week = app.inbox.events.filter { Date.now.timeIntervalSince($0.date) < 7 * 86400 }
+        return Suggestion.find(
+            jobs: app.automations.jobs, unread: app.inbox.unread, ideas: app.boards.ideas,
+            briefOn: UserDefaults.standard.bool(forKey: Prefs.briefOn) || briefTurnedOn,
+            alertsAreQuiet: app.push.permission == .quiet || app.push.permission == .notAsked,
+            missedAsks: week.filter { [.approval, .question].contains($0.kind) || $0.asksForReply }.count,
+            canNameJobs: Self.atLeast(app.push.bridgeVersion, 1, 11), dismissed: notSuggested)
+    }
+
+    @ObservationIgnored private var briefTurnedOn = false
+
+    /// The plugin on the computer is new enough for something only newer ones can do.
+    static func atLeast(_ version: String?, _ major: Int, _ minor: Int) -> Bool {
+        let p = (version ?? "").split(separator: ".").compactMap { Int($0) }
+        guard p.count >= 2 else { return false }
+        return (p[0], p[1]) >= (major, minor)
+    }
+
+    func turnDown(_ s: Suggestion) {
+        notSuggested.insert(s.id)
+        UserDefaults.standard.set(Array(notSuggested), forKey: Prefs.notSuggested)
+    }
+
+    /// Does what the suggestion offers. The offer goes away, whether or not the thing it pointed at is solved yet.
+    func take(_ s: Suggestion) {
+        switch s.kind {
+        case .fixFailing, .catchUp, .nameJobs:
+            app.newChat(draft: s.prompt, send: true).titleOverride = s.title
+            for id in s.eventIDs { if let e = app.inbox.events.first(where: { $0.id == id }) { app.inbox.markRead(e) } }
+        case .board:
+            // The screen that offers it opens the board sheet itself; taking it there settles the offer.
+            return
+        case .morningBrief:
+            UserDefaults.standard.set(true, forKey: Prefs.briefOn)
+            briefTurnedOn = true
+            rethink()
+            app.toast("Morning brief is on, at 8")
+        case .loudAlerts:
+            Task { await app.push.ask() }
+        }
+        turnDown(s)
     }
 
     /// Reminders and the morning brief, kept in step with what the boards say now.

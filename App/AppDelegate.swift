@@ -82,11 +82,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 choice: r.actionIdentifier == "approve" ? "once" : "deny")
         case "reply":
             guard let session, let text = (r as? UNTextInputNotificationResponse)?.userText else { return }
-            app.chat(session).send(text: text)
+            // A helper's note carries the helper's own chat, which ends with it. The answer goes to the chat that
+            // started the helper, with what it answers, since that chat never saw the question.
+            if info["kind"] as? String == "note" {
+                let asked = r.notification.request.content.title
+                app.chat(await app.rootSession(of: session)).send(text: "You asked: “\(asked)”. My answer: \(text)")
+            } else {
+                app.chat(session).send(text: text)
+            }
             await QuickAction.waitForOutbox()
         default:
             if let session {
-                app.openChat(session)
+                app.openChat(info["kind"] as? String == "note" ? await app.rootSession(of: session) : session)
             } else if info["open"] as? String == "brief" {
                 app.openToday("brief")
             } else if let b = id("board", "board_id") {

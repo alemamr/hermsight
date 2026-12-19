@@ -178,9 +178,11 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
     public var id: String, kind: Kind, title: String, body: String, sessionID: String?, boardID: String?, date: Date
     /// The scheduled job this came from, and whether the computer kept more of the result than the alert holds.
     public var jobID: String?, more: Bool?
+    /// Set by the computer when Hermes is waiting for an answer to this.
+    public var asks: Bool?
     public init(
         id: String, kind: Kind, title: String, body: String, sessionID: String? = nil, boardID: String? = nil,
-        jobID: String? = nil, more: Bool? = nil, date: Date
+        jobID: String? = nil, more: Bool? = nil, asks: Bool? = nil, date: Date
     ) {
         self.id = id
         self.kind = kind
@@ -190,6 +192,7 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
         self.boardID = boardID
         self.jobID = jobID
         self.more = more
+        self.asks = asks
         self.date = date
     }
 
@@ -211,7 +214,7 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
         self.init(
             id: id, kind: k, title: v["title"].string ?? "Hermes", body: v["body"].string ?? "",
             sessionID: v["session_id"].string, boardID: v["board_id"].string, jobID: v["job_id"].string,
-            more: v["more"].bool, date: d)
+            more: v["more"].bool, asks: v["ask"].bool, date: d)
     }
 
     /// The log is JSON Lines; a torn last line is skipped, not fatal.

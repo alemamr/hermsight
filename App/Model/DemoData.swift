@@ -84,6 +84,7 @@ enum DemoData {
                 body: "Two meetings today, and rain after 4 pm.\n\n10:00 Design review\n\n14:30 Call with Sam",
                 jobID: "morning-brief", date: .now.addingTimeInterval(-54000)),
         ])
+        if isRough { rough(app) }
         pro(app)
         for (id, snap) in chats { app.chat(id).demo { $0.load(snap) } }
         app.chat("demo-live").demo { working(&$0) }
@@ -102,6 +103,102 @@ enum DemoData {
                         "description": "Move 214 files out of Downloads", "choices": ["once", "session", "deny"],
                     ]))
         }
+    }
+
+    /// A test can ask for the sample data as a real, untidy Hermes produces it: jobs named for programs, reports
+    /// laid out for a chat app and run together into one line, a script that died with a traceback, results nobody
+    /// opened for days, and a helper asking for a code by way of a note. Every screen has to read well with these.
+    static let isRough = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_ROUGH"] != nil
+
+    static let roughReport = """
+        📋 Job search — daily brief · Dec 19, 9:00 AM
+
+        ✅ Jobs I've prepared (not yet applied):
+        • Biomedical technician at Northwind  · Cleveland OH — I've filled the form and need your go-ahead
+        • Service engineer (field) at Contoso · Akron OH — I've filled the form and need your go-ahead
+        • Equipment specialist at Fabrikam · Columbus OH — I've filled the form and need your go-ahead
+        • Totals: this week (12), all time (48)
+
+        🔴 Needs you (2):
+        • Reply with the newest 6-digit code that was texted to you at 8:09 AM
+        • Choose a location for the second role: Columbus (about 2h) or wait
+
+        📡 Watching:
+        • Three company pages for new openings
+        """
+
+    /// The shape a job should write: a sentence that says it all, then sections in markdown.
+    static let goodReport = """
+        Two things need you today, and everything scheduled ran.
+
+        ## Needs you
+        - Reply with the code for the technician application
+        - Pick a location for the second role
+
+        ## Done for you
+        - Applied to three roles
+        - Updated the job search board
+
+        ## Still moving
+        - The weekly review, due Sunday
+        """
+
+    static let roughStatus =
+        "Manager summary, Sat Dec 19 9:05 AM Status: everything scheduled ran, and one report failed on a change in a log file. Money: $412.80 spent this month across two services, under the limit you set. Next: the weekly review runs Sunday at 6 PM."
+
+    static let roughError = """
+        Script exited with code 1
+        stderr: Traceback (most recent call last):
+          File "/home/sam/.hermes/scripts/manager_job_report.py", line 42, in <module>
+            main()
+          File "/home/sam/.hermes/scripts/manager_job_report.py", line 31, in main
+            for entry in data.get("log", []):
+        AttributeError: 'list' object has no attribute 'get'
+        """
+
+    static func rough(_ app: AppModel) {
+        func ago(_ h: Double) -> JSONValue { .number(Date.now.timeIntervalSince1970 - h * 3600) }
+        let jobs: [JSONValue] = [
+            [
+                "id": "r1", "name": "manager-status-relay", "prompt": "Send me the manager summary.",
+                "schedule_display": "every 3h", "enabled": true, "next_run_at": ago(-2), "last_run_at": ago(1),
+                "last_status": "ok",
+            ],
+            [
+                "id": "r2", "name": "manager-job-report", "prompt": "Run the job report script.",
+                "schedule_display": "0 9 * * *", "enabled": true, "next_run_at": ago(-20), "last_run_at": ago(4),
+                "last_status": "error", "last_error": .string(roughError), "failure_streak": 2,
+            ],
+            [
+                "id": "r3", "name": "proactive-brief", "prompt": "Tell me what needs me today.",
+                "schedule_display": "0 9 * * *", "enabled": true, "next_run_at": ago(-20), "last_run_at": ago(4),
+                "last_status": "ok",
+            ],
+        ]
+        app.automations.set(app.automations.jobs + jobs.compactMap { CronJob($0) })
+        func at(_ hours: Double) -> Date { .now.addingTimeInterval(-hours * 3600) }
+        app.inbox.setDemo([
+            InboxEvent(
+                id: "r-ask", kind: .note, title: "Dexi needs a 6-digit code",
+                body:
+                    "I’m applying to the technician job for you. A 6-digit code was texted to your phone. Reply here with the code and I’ll finish the application.",
+                sessionID: "demo-jobs", date: at(0.3)),
+            InboxEvent(
+                id: "r-brief", kind: .cron, title: "proactive-brief", body: roughReport, jobID: "r3", date: at(4)),
+            InboxEvent(
+                id: "r-good", kind: .cron, title: "manager-status-relay", body: goodReport, jobID: "r1", date: at(0.5)),
+            InboxEvent(
+                id: "r-status", kind: .cron, title: "manager-status-relay", body: roughStatus, jobID: "r1", date: at(1)),
+            InboxEvent(
+                id: "r-failed", kind: .failed, title: "manager-job-report", body: roughError, jobID: "r2", date: at(4)),
+            InboxEvent(
+                id: "r-helpers", kind: .done, title: "A background fan-out unit you dispatched earlier — 1 subagen",
+                body: "All three are reconciled and the board is clean.", sessionID: "demo-trip", date: at(6)),
+            InboxEvent(
+                id: "r-old1", kind: .cron, title: "manager-status-relay", body: roughStatus, jobID: "r1", date: at(97)),
+            InboxEvent(
+                id: "r-old2", kind: .cron, title: "manager-status-relay", body: roughStatus, jobID: "r1", date: at(101)),
+        ])
     }
 
     /// A test can ask for a chat with a long history that arrives after the chat is opened, the way a real one does:

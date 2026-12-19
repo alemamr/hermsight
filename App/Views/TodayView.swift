@@ -12,6 +12,7 @@ struct TodayView: View {
                 SummarySection()
                 WaitingSection()
                 RunningSection()
+                SuggestionsSection()
                 InboxSection()
                 LooseEndsSection()
                 BoardsStrip()
@@ -19,6 +20,7 @@ struct TodayView: View {
                 UpcomingSection()
             }
             .listStyle(.insetGrouped)
+            .id(app.pro.namesVersion)
             .navigationTitle(greeting)
             .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar() }
             .refreshable { await app.refreshAll() }
@@ -98,12 +100,50 @@ private struct GoalsSection: View {
     }
 }
 
+/// A request that came as a note, shown as the question it is, with a place to answer. A sheet has to hang on the
+/// row itself: on a section of a list it never opens.
+private struct AskRow: View {
+    let event: InboxEvent
+    @Environment(AppModel.self) private var app
+    @State private var answering = false
+    var body: some View {
+        Button {
+            answering = true
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(event.displayTitle).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(event.body)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                    Text(event.wantsACode ? "Enter the code" : "Answer")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.top, 2)
+                }
+            } icon: {
+                Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
+            }
+        }
+        .tint(.primary)
+        .swipeActions {
+            Button("No answer needed", systemImage: "checkmark") { app.inbox.markRead(event) }
+        }
+        .sheet(isPresented: $answering) { ReplySheet(event: event) }
+    }
+}
+
 private struct WaitingSection: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let waiting = app.waitingStores
-        if !waiting.isEmpty {
+        let asks = app.inbox.asks
+        if !waiting.isEmpty || !asks.isEmpty {
             Section("Needs you") {
+                // A helper can't put a question on the screen; it sends a note. Here it is treated as the
+                // question it is, with a place to answer.
+                ForEach(asks) { AskRow(event: $0) }
                 ForEach(waiting) { s in
                     Button {
                         app.openChat(s.id)
@@ -173,7 +213,8 @@ private struct RunningSection: View {
 private struct InboxSection: View {
     @Environment(InboxModel.self) private var inbox
     var body: some View {
-        let unread = inbox.unread
+        // A request is under "Needs you" already. Listing it here too would make it look like one more result.
+        let unread = inbox.unread.filter { !$0.asksForReply }
         Section {
             if unread.isEmpty {
                 Label("You’re all caught up", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -194,8 +235,13 @@ struct InboxRow: View {
     let unread: Bool
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var size
+    @State private var answering = false
     var body: some View {
         Button {
+            if event.asksForReply, unread {
+                answering = true
+                return
+            }
             app.inbox.markRead(event)
             if let s = event.sessionID {
                 app.openChat(s)
@@ -214,15 +260,21 @@ struct InboxRow: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    TitleAndDate(title: event.title, date: event.date.relative, bold: unread)
-                    if !event.body.isEmpty {
-                        Text(
-                            event.kind == .approval
-                                ? CommandExplainer.summary(event.body).ifEmpty(event.body) : event.body
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+                    // What the report calls itself leads, with the job it came from small beneath it.
+                    let headline = event.headline
+                    // A headline is a sentence, and gets the room to be read whole.
+                    TitleAndDate(
+                        title: headline ?? event.displayTitle, date: event.date.relative, bold: unread,
+                        lines: headline == nil ? 1 : 3)
+                    if headline != nil {
+                        Text(event.displayTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    let summary = event.displaySummary
+                    if !summary.isEmpty {
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(size.isAccessibilitySize ? 8 : 4)
                     }
                 }
             }
@@ -231,10 +283,13 @@ struct InboxRow: View {
         }
         .tint(.primary)
         .swipeActions { if unread { Button("Read", systemImage: "checkmark") { app.inbox.markRead(event) } } }
+        .renames(job: event.jobID != nil || event.kind == .cron ? event.title : nil)
+        .sheet(isPresented: $answering) { ReplySheet(event: event) }
     }
 
     private var icon: (String, Color) {
-        switch event.kind {
+        if event.asksForReply { return ("questionmark.bubble.fill", .orange) }
+        return switch event.kind {
         case .done: ("checkmark.circle.fill", .green)
         case .failed: ("exclamationmark.triangle.fill", .red)
         case .stopped: ("stop.circle.fill", .secondary)
@@ -251,6 +306,7 @@ struct InboxRow: View {
 /// Side by side when it fits, stacked at the accessibility text sizes.
 struct TitleAndDate: View {
     let title: String, date: String, bold: Bool
+    var lines = 1
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         let layout =
@@ -260,7 +316,7 @@ struct TitleAndDate: View {
         layout {
             Text(title)
                 .font(bold ? .headline : .body)
-                .lineLimit(size.isAccessibilitySize ? 3 : 1)
+                .lineLimit(size.isAccessibilitySize ? max(3, lines + 2) : lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(date).font(.caption).foregroundStyle(.secondary).fixedSize()
         }
@@ -273,6 +329,7 @@ struct InboxList: View {
     var body: some View {
         let all = inbox.events
         List { ForEach(all) { InboxRow(event: $0, unread: inbox.isUnread($0)) } }
+            .id(app.pro.namesVersion)
             .overlay {
                 if all.isEmpty {
                     ContentUnavailableView(
@@ -316,7 +373,7 @@ private struct BoardsStrip: View {
 
 private struct UpcomingSection: View {
     @Environment(AutomationsModel.self) private var automations
-    @Environment(Router.self) private var router
+    @Environment(AppModel.self) private var app
     var body: some View {
         let next = Array(automations.upcoming.prefix(3))
         let bad = automations.failing
@@ -324,23 +381,24 @@ private struct UpcomingSection: View {
             Section("Automations") {
                 ForEach(bad) { j in
                     Button {
-                        router.tab = .automations
+                        app.openAutomation(j.id)
                     } label: {
-                        Label("“\(j.name)” is failing", systemImage: "exclamationmark.triangle.fill").foregroundStyle(
-                            .red)
+                        Label("“\(j.displayName)” is failing", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
                     }
                 }
                 ForEach(next) { j in
                     Button {
-                        router.tab = .automations
+                        app.openAutomation(j.id)
                     } label: {
                         LabeledContent {
                             Text(j.nextRun!, format: .relative(presentation: .named))
                         } label: {
-                            Label(j.name, systemImage: "clock").lineLimit(1)
+                            Label(j.displayName, systemImage: "clock").lineLimit(1)
                         }
                     }
                     .tint(.primary)
+                    .renames(job: j.name)
                 }
             }
         }

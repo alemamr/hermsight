@@ -68,7 +68,7 @@ import Observation
 
     func toggle(_ j: CronJob) async { await act(j, j.isPaused ? "resume" : "pause") }
     func run(_ j: CronJob) async {
-        app.toast("Running “\(j.name)”")
+        app.toast("Running “\(j.displayName)”")
         await act(j, "trigger")
     }
 
@@ -85,7 +85,7 @@ import Observation
         defer { busy.remove(j.id) }
         await app.attempt {
             do { try await api.cron(j.id, action) } catch HermesError.http(404, _) {
-                throw HermesError.http(404, "“\(j.name)” was deleted on your computer.")
+                throw HermesError.http(404, "“\(j.displayName)” was deleted on your computer.")
             }
         }
         await refresh()

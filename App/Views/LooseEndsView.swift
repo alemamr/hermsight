@@ -35,7 +35,7 @@ struct LooseEndRow: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(end.title).font(.body.weight(.medium)).lineLimit(2)
-                    Text(end.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(end.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
                 }
                 Spacer(minLength: 0)
             }
@@ -46,31 +46,7 @@ struct LooseEndRow: View {
             Button("Done", systemImage: "checkmark") { withAnimation { pro.close(end) } }.tint(.green)
             Button("Later", systemImage: "clock") { withAnimation { pro.snooze(end, days: 3) } }.tint(.orange)
         }
-        .confirmationDialog(end.title, isPresented: $confirming, titleVisibility: .visible) {
-            if !end.prompt.isEmpty { Button(ask) { pro.handle(end) } }
-            if let s = end.sessionID {
-                Button("Open result") {
-                    pro.handle(end)
-                    app.openChat(s)
-                }
-            }
-            if let b = end.boardID { Button("Open board") { app.openBoard(b) } }
-            if end.jobID != nil { Button("Open automations") { app.router.tab = .automations } }
-            Button("Done") { withAnimation { pro.close(end) } }
-            Button("Remind me in 3 days") { withAnimation { pro.snooze(end, days: 3) } }
-        } message: {
-            Text(end.prompt.isEmpty ? end.detail : "\(end.detail)\n\nHermes would be asked: \(end.prompt.prefix(260))")
-        }
-    }
-
-    private var ask: String {
-        switch end.kind {
-        case .noReply: "Check for a reply and draft a follow-up"
-        case .soon: "Help me get ready"
-        case .failing: "Find out why"
-        case .stale: "Update it now"
-        default: "Ask Hermes to help"
-        }
+        .sheet(isPresented: $confirming) { LooseEndSheet(end: end) }
     }
 
     private var look: (String, Color) {
@@ -115,10 +91,64 @@ struct LooseEndsList: View {
 
 // MARK: Brief
 
+/// One line of the brief: what it is, a couple of lines about it, and somewhere to go.
+private struct BriefRow: View {
+    let item: Brief.Item
+    let open: (Brief.Item) -> Void
+    var body: some View {
+        Button {
+            open(item)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    if !item.detail.isEmpty {
+                        Text(item.detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if item.link != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(.rect)
+            .accessibilityElement(children: .combine)
+        }
+        .tint(.primary)
+        .disabled(item.link == nil)
+    }
+}
+
 struct BriefView: View {
     @Environment(AppModel.self) private var app
     @Environment(ProModel.self) private var pro
     @State private var speaking = false
+    @State private var loose: LooseEnd?
+    @State private var answering: InboxEvent?
+
+    private func open(_ item: Brief.Item) {
+        switch item.link {
+        case .chat(let id): app.openChat(id)
+        case .board(let id): app.openBoard(id)
+        case .result(let id):
+            if let e = app.inbox.events.first(where: { $0.id == id }), e.asksForReply {
+                answering = e
+            } else {
+                app.openResult(id)
+            }
+        case .automation(let id): app.openAutomation(id)
+        case .loose(let id): loose = pro.loose.first { $0.id == id }
+        case .goals: app.router.todayPath.append("goals")
+        case nil: break
+        }
+    }
+
     var body: some View {
         let b = pro.brief
         List {
@@ -132,12 +162,15 @@ struct BriefView: View {
             }
             ForEach(b.sections) { s in
                 Section {
-                    ForEach(s.lines, id: \.self) { Text($0) }
+                    ForEach(s.items) { BriefRow(item: $0, open: open) }
                 } header: {
                     Label(s.title, systemImage: s.icon)
                 }
             }
         }
+        .id(pro.namesVersion)
+        .sheet(item: $loose) { LooseEndSheet(end: $0) }
+        .sheet(item: $answering) { ReplySheet(event: $0) }
         .overlay {
             if b.isEmpty {
                 ContentUnavailableView(

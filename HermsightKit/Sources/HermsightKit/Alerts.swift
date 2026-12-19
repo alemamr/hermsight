@@ -33,10 +33,14 @@ public struct SealedAlert: Codable, Sendable, Hashable {
     /// Replaces the placeholder with the real alert. Returns false, and changes nothing, when it can't be opened.
     @discardableResult public static func unlock(_ c: UNMutableNotificationContent, key: Data?) -> Bool {
         guard let key, let locked = c.userInfo["e"] as? String, let a = open(locked, key: key) else { return false }
-        c.title = a.title
-        // An approval arrives as the command itself. On a Lock Screen that is noise; say what it does instead.
-        let plain = a.kind == "approval" ? CommandExplainer.summary(a.body) : ""
-        c.body = plain.isEmpty ? a.body : plain
+        // An alert is read at a glance, often on a Lock Screen. A job's own name, a command or a traceback is
+        // noise there; say what it is the way the app's lists do.
+        let e = InboxEvent(
+            id: a.id, kind: InboxEvent.Kind(rawValue: a.kind) ?? .note, title: a.title, body: a.body,
+            sessionID: a.session, boardID: a.board, date: .now)
+        c.title = ["approval", "question"].contains(a.kind) ? a.title : e.displayTitle
+        let words = e.alertBody
+        c.body = words.isEmpty ? a.body : words
         c.threadIdentifier = a.session ?? a.board ?? "hermes"
         c.categoryIdentifier = a.kind == "approval" ? "approval" : a.session == nil ? "" : "chat"
         c.userInfo = a.info

@@ -13,6 +13,7 @@ final class NotificationService: UNNotificationServiceExtension {
         handler = h
         content = c
         if let id = c.userInfo["event"] as? String { AlertReceipts.add(id) }
+        PlainName.setChosen(JobNamesStore.load())
         SealedAlert.unlock(c, key: Secrets.load(.alertKey))
         h(c)
     }

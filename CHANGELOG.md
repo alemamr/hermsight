@@ -50,3 +50,12 @@
 - Every sample chat opens with a conversation, and an empty chat says so
 - The button that moves a set of questions on looks like a button before an answer is chosen
 - The chat list blurs away under the bar at the bottom, the chat's title stays readable over a dark message, and a very long message of yours folds to ten lines
+- Scheduled jobs are shown under names a person would write. Touch and hold one, or a result that came from it, to call it what you like; the name follows it to every screen and alert and is kept with the app's data on your computer. Without one, the job's own name is tidied up ("Manager status relay")
+- A result is led by what the report calls itself, its first heading or first sentence, with the job's name beneath
+- A result's preview says what is in it, and its page lays out headings, lists and labelled lines however the job wrote them
+- A run that failed says what happened, the likely reason and what it means for the next run, with Ask Hermes to fix it and Run again. The error itself is behind Show details
+- Every line of the brief opens what it is about, and a loose end has a page of its own that says why it is listed
+- When Hermes or a helper asks for something by sending a note, it appears under Needs you with a place to answer. The answer, typed in the app or on the alert, goes to the main chat
+- Suggested for you on Today: fix a failing automation, catch up on a pile of unread results, make a board, turn on the morning brief or louder alerts, each in one tap
+- Plugin 1.11.0: a note that asks for an answer is sent as a question, so it gets through quiet hours and is marked time-sensitive. Hermes can name an automation for the phone with `phone_save`, kind `name`, and the app offers to have it name them all
+- docs/UX-BAR.md sets the standard for every screen, and tests read every label against it

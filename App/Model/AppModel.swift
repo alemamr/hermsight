@@ -13,6 +13,7 @@ enum AppTab: String, Hashable { case today, chats, boards, automations, settings
     var chatPath: [String] = []
     var todayPath: [String] = []
     var boardPath: [String] = []
+    var automationPath: [CronJob] = []
     var playbooks = false
     var fixing = false
     var managing = false
@@ -524,6 +525,39 @@ struct Banner: Identifiable, Hashable {
         return s
     }
 
+    /// The chat the person can actually talk to. A helper's own chat ends with the helper, and what is typed
+    /// there reaches nobody.
+    func rootSession(of id: String) async -> String {
+        var current = id
+        for _ in 0..<6 {
+            guard let api, let v = try? await api.call("GET", "/api/sessions/\(current)"),
+                let parent = v["parent_session_id"].string ?? v["session"]["parent_session_id"].string,
+                !parent.isEmpty, parent != current
+            else { break }
+            current = parent
+        }
+        return current
+    }
+
+    /// Answers something Hermes asked by way of a note, in the chat that can still act on it.
+    func reply(to e: InboxEvent, _ text: String) async {
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { return }
+        let said = "You asked: “\(e.displayTitle)”. My answer: \(answer)"
+        inbox.markRead(e)
+        if let s = e.sessionID, !isDemo {
+            let root = await rootSession(of: s)
+            let store = chat(root)
+            store.send(text: said)
+            openChat(root)
+        } else if let s = e.sessionID {
+            chat(s).send(text: said)
+            openChat(s)
+        } else {
+            newChat(draft: said, send: true).titleOverride = e.displayTitle
+        }
+    }
+
     func openChat(_ id: String) {
         router.tab = .chats
         router.chatPath = [liveIDs[id] ?? id]
@@ -571,6 +605,11 @@ struct Banner: Identifiable, Hashable {
             store.send(steps: c.steps, ids: c.stepIDs, attachments: files)
             try? FileManager.default.removeItem(at: dir)
         }
+    }
+
+    func openAutomation(_ id: String) {
+        router.tab = .automations
+        router.automationPath = automations.jobs.first { $0.id == id }.map { [$0] } ?? []
     }
 
     func openBoard(_ id: String) {

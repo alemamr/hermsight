@@ -166,11 +166,31 @@ public protocol Syncable: Identifiable where ID == String {
     var deleted: Bool { get set }
 }
 
+/// What the person calls a scheduled job, when the name it has on the computer was made for a program. The id is
+/// that name, in small letters.
+public struct JobName: Codable, Identifiable, Sendable, Hashable, Syncable {
+    public var id: String, title: String, updatedAt: Date, deleted: Bool
+    public init(job: String, title: String, updatedAt: Date = .now, deleted: Bool = false) {
+        id = PlainName.key(job)
+        self.title = title
+        self.updatedAt = updatedAt
+        self.deleted = deleted
+    }
+}
+
 /// What survives reinstalling the app: kept in one file on the person's own computer.
 public struct ProState: Codable, Sendable {
     public var rules: [WatchRule] = [], goals: [Goal] = [], playbooks: [Playbook] = [], ledger: [Momentum.Entry] = []
+    public var names: [JobName] = []
     public init() {}
-    private enum CodingKeys: String, CodingKey { case rules, goals, playbooks, ledger }
+    private enum CodingKeys: String, CodingKey { case rules, goals, playbooks, ledger, names }
+
+    /// The names in force, by the job's name on the computer.
+    public var chosenNames: [String: String] {
+        Dictionary(
+            names.filter { !$0.deleted && !$0.title.isEmpty }.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }
+        )
+    }
     /// One unreadable entry, perhaps from a newer version, never costs the others.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -178,6 +198,7 @@ public struct ProState: Codable, Sendable {
         goals = c.readable(Goal.self, .goals)
         playbooks = c.readable(Playbook.self, .playbooks)
         ledger = c.readable(Momentum.Entry.self, .ledger)
+        names = c.readable(JobName.self, .names)
     }
 
     public static func decode(_ text: String) -> ProState? {
@@ -221,6 +242,7 @@ public struct ProState: Codable, Sendable {
         s.rules = join(rules, o.rules)
         s.goals = join(goals, o.goals)
         s.playbooks = join(playbooks, o.playbooks)
+        s.names = join(names, o.names)
         var ids = Set<String>()
         s.ledger = (ledger + o.ledger).filter { ids.insert($0.id).inserted }.sorted { ($0.at, $0.id) < ($1.at, $1.id) }
         return s

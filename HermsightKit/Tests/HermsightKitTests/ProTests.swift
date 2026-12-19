@@ -344,11 +344,13 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
     @Test func briefReads() {
         let l = LooseEnd(id: "1", kind: .noReply, title: "Contoso", detail: "Applied, quiet for 9 days", prompt: "")
         let b = Brief(
-            waiting: ["Approve a command"], loose: [l],
+            waiting: [.init(id: "w", title: "Approve a command", link: .chat("s1"))], loose: [l],
             results: [InboxEvent(id: "a", kind: .done, title: "Trip", body: "Booked.", date: at(1))],
-            boards: [("Jobs", 2, "One interview.")], goals: [("Apply", 2, 5)], next: [])
+            boards: [("jobs", "Jobs", 2, "One interview.")], goals: [("Apply", 2, 5)], next: [])
         #expect(b.headline == "1 waiting on you, 1 finished, 1 board changed, 1 slipping")
         #expect(b.spoken.hasPrefix("Needs you. Approve a command. Finished. Trip: Booked."))
+        // Every line leads somewhere.
+        #expect(b.sections.flatMap(\.items).allSatisfy { $0.link != nil })
         #expect(b.sections.map(\.title) == ["Needs you", "Finished", "Changed on your boards", "Slipping", "Goals"])
     }
 

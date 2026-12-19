@@ -56,3 +56,12 @@ nonisolated enum DeepLink {
     static let newChat = URL(string: "hermsight://new")!
     static let boards = URL(string: "hermsight://boards")!
 }
+
+/// The names the person gave their scheduled jobs, kept where the app and its notification extension both read.
+/// An alert is put into words by the extension, which has none of the app's own state.
+nonisolated enum JobNamesStore {
+    private static let key = "jobNames"
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: "group.app.hermsight.ios") }
+    static func save(_ names: [String: String]) { defaults?.set(names, forKey: key) }
+    static func load() -> [String: String] { defaults?.dictionary(forKey: key) as? [String: String] ?? [:] }
+}

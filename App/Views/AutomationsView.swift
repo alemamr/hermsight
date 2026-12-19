@@ -11,7 +11,8 @@ struct AutomationsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        @Bindable var router = app.router
+        NavigationStack(path: $router.automationPath) {
             List {
                 Section {
                     NavigationLink {
@@ -71,6 +72,7 @@ struct AutomationsView: View {
                     }
                 }
             }
+            .id(app.pro.namesVersion)
             .navigationTitle("Automations")
             .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar() }
             .refreshable { await model.refresh() }
@@ -89,7 +91,7 @@ struct AutomationsView: View {
         NavigationLink(value: j) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(j.name).font(.headline).lineLimit(1)
+                    Text(j.displayName).font(.headline).lineLimit(1)
                     if j.isRunning || model.busy.contains(j.id) { ProgressView().controlSize(.mini) }
                     if j.failing && !j.isPaused {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -100,8 +102,12 @@ struct AutomationsView: View {
                 Text(j.scheduleText + (j.isPaused ? "" : j.nextRun.map { " · next \($0.relative)" } ?? ""))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if let f = j.failure, !j.isPaused {
+                    Text(f.line).font(.subheadline).foregroundStyle(.red).lineLimit(2)
+                }
             }
         }
+        .renames(job: j.name)
         .swipeActions(edge: .leading) {
             Button("Run", systemImage: "play.fill") { Task { await model.run(j) } }.tint(.green)
         }
@@ -135,15 +141,29 @@ private struct AutomationDetail: View {
                     }
                     Toggle("Active", isOn: Binding(get: { !j.isPaused }, set: { _ in Task { await model.toggle(j) } }))
                 }
-                if j.failing {
+                if let f = j.failure {
                     Section("Last problem") {
-                        Text(j.lastError.isEmpty ? "The last run failed." : j.lastError)
-                            .font(.subheadline)
-                            .foregroundStyle(.red)
-                            .textSelection(.enabled)
+                        FailureCard(name: j.displayName, failure: f, outlook: j.outlook()) {
+                            Task {
+                                await model.run(j)
+                                await load()
+                            }
+                        }
+                        .listRowInsets(.init())
+                        .listRowBackground(Color.clear)
                     }
                 }
                 Section("What it does") { Text(j.prompt).font(.subheadline).textSelection(.enabled) }
+                Section {
+                    LabeledContent("Shown as", value: j.displayName).renames(job: j.name)
+                    if j.displayName != j.name {
+                        LabeledContent("Name on your computer", value: j.name).font(.subheadline)
+                    }
+                } footer: {
+                    Text(
+                        "Touch and hold “Shown as” to call it something else. The automation on your computer is not changed."
+                    )
+                }
                 Section("Recent runs") {
                     ForEach(runs) { r in
                         Button {
@@ -173,7 +193,7 @@ private struct AutomationDetail: View {
                     }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
                 }
-                .confirmationDialog("Delete “\(j.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                .confirmationDialog("Delete “\(j.displayName)”?", isPresented: $deleting, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) {
                         Task {
                             await model.delete(j)
@@ -185,7 +205,9 @@ private struct AutomationDetail: View {
                 }
             }
         }
-        .navigationTitle(model.jobs.first { $0.id == id }?.name ?? "Automation").navigationBarTitleDisplayMode(.inline)
+        .id(app.pro.namesVersion)
+        .navigationTitle(model.jobs.first { $0.id == id }?.displayName ?? "Automation")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(item: $boarding) { BoardFromJob(idea: $0) }
         .refreshable {

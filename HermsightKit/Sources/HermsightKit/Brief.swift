@@ -2,54 +2,91 @@ import Foundation
 
 /// The state of things in under a minute, from what the app already knows. No model is involved, so it can't make anything up.
 public struct Brief: Sendable, Hashable {
+    /// Where a line of the brief leads. Every line leads somewhere.
+    public enum Link: Sendable, Hashable {
+        case chat(String), board(String), result(String), automation(String), loose(String), goals
+    }
+
+    public struct Item: Sendable, Hashable, Identifiable {
+        public var id: String
+        public var title: String, detail: String
+        public var link: Link?
+        public init(id: String, title: String, detail: String = "", link: Link? = nil) {
+            self.id = id
+            self.title = title
+            self.detail = detail
+            self.link = link
+        }
+        /// For reading aloud, and for the one-line forms.
+        public var line: String { detail.isEmpty ? title : "\(title): \(detail)" }
+    }
+
     public struct Section: Sendable, Hashable, Identifiable {
         public var id: String { title }
-        public var title: String, icon: String, lines: [String]
+        public var title: String, icon: String, items: [Item]
+        public var lines: [String] { items.map(\.line) }
     }
     public var sections: [Section]
     public var isEmpty: Bool { sections.isEmpty }
 
     public init(
-        waiting: [String], loose: [LooseEnd], results: [InboxEvent],
-        boards: [(title: String, changes: Int, summary: String)],
-        goals: [(title: String, value: Double, target: Double)], next: [(name: String, at: Date)], now: Date = .now
+        waiting: [Item], loose: [LooseEnd], results: [InboxEvent],
+        boards: [(id: String, title: String, changes: Int, summary: String)],
+        goals: [(title: String, value: Double, target: Double)], next: [(id: String, name: String, at: Date)],
+        now: Date = .now
     ) {
         var s: [Section] = []
-        func add(_ t: String, _ i: String, _ l: [String]) {
-            if !l.isEmpty { s.append(.init(title: t, icon: i, lines: l)) }
+        func add(_ t: String, _ i: String, _ l: [Item]) {
+            if !l.isEmpty { s.append(.init(title: t, icon: i, items: l)) }
+        }
+        func end(_ l: LooseEnd) -> Item {
+            .init(id: "loose|" + l.id, title: l.title, detail: l.detail, link: .loose(l.id))
         }
         add("Needs you", "hand.raised.fill", waiting)
-        add("Coming up", "calendar", loose.filter { $0.kind == .soon }.prefix(5).map { "\($0.title), \($0.detail)" })
+        add("Coming up", "calendar", loose.filter { $0.kind == .soon }.prefix(5).map(end))
         add(
             "Finished", "checkmark.circle.fill",
             results.filter { [.done, .cron, .failed].contains($0.kind) }
                 .prefix(5)
-                .map { ($0.kind == .failed ? "Stopped early: " : "") + Self.line($0) })
+                .map { e in
+                    let link: Link =
+                        e.sessionID.map(Link.chat) ?? e.boardID.map(Link.board) ?? .result(e.id)
+                    return Item(
+                        id: "result|" + e.id, title: e.headline ?? e.displayTitle,
+                        detail: (e.kind == .failed ? "Stopped early. " : "") + e.displaySummary, link: link)
+                })
         add(
             "Changed on your boards", "square.grid.2x2.fill",
             boards.filter { $0.changes > 0 }
                 .prefix(5)
                 .map {
-                    "\($0.title): \($0.summary.isEmpty ? "\($0.changes) change\($0.changes == 1 ? "" : "s")" : $0.summary)"
+                    Item(
+                        id: "board|" + $0.id, title: $0.title,
+                        detail: $0.summary.isEmpty
+                            ? "\($0.changes) change\($0.changes == 1 ? "" : "s")"
+                            : HumanText.shorten($0.summary, to: 140),
+                        link: .board($0.id))
                 })
         add(
             "Slipping", "link",
-            loose.filter { [.overdue, .noReply, .failing, .stale].contains($0.kind) }
-                .prefix(4)
-                .map { "\($0.title), \($0.detail.prefix(1).lowercased() + $0.detail.dropFirst())" })
+            loose.filter { [.overdue, .noReply, .failing, .stale].contains($0.kind) }.prefix(4).map(end))
         add(
             "Goals", "target",
             goals.prefix(4).map {
-                "\($0.title): \($0.value.formatted(.number.precision(.fractionLength(0...1)))) of \($0.target.formatted(.number.precision(.fractionLength(0...1))))"
+                Item(
+                    id: "goal|" + $0.title, title: $0.title,
+                    detail:
+                        "\($0.value.formatted(.number.precision(.fractionLength(0...1)))) of \($0.target.formatted(.number.precision(.fractionLength(0...1))))",
+                    link: .goals)
             })
         add(
             "Next from Hermes", "clock.fill",
-            next.prefix(2).map { "\($0.name), \($0.at.formatted(date: .omitted, time: .shortened))" })
+            next.prefix(2).map {
+                Item(
+                    id: "next|" + $0.id, title: PlainName.title($0.name),
+                    detail: $0.at.formatted(date: .omitted, time: .shortened), link: .automation($0.id))
+            })
         sections = s
-    }
-
-    private static func line(_ e: InboxEvent) -> String {
-        e.body.isEmpty ? e.title : "\(e.title): \(e.body.prefix(110))" + (e.body.count > 110 ? "…" : "")
     }
 
     public var spoken: String {
@@ -62,7 +99,7 @@ public struct Brief: Sendable, Hashable {
     }
 
     public var headline: String {
-        let n: (String) -> Int = { t in sections.first { $0.title == t }?.lines.count ?? 0 }
+        let n: (String) -> Int = { t in sections.first { $0.title == t }?.items.count ?? 0 }
         var p: [String] = []
         if n("Needs you") > 0 { p.append("\(n("Needs you")) waiting on you") }
         if n("Coming up") > 0 { p.append("\(n("Coming up")) coming up") }
