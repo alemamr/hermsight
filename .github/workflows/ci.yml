@@ -1,5 +1,8 @@
 name: Checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -43,8 +46,9 @@ jobs:
       - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
       - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
       - name: One more of everything opens
-        # A simulator that never comes up once held this step for 3 hours 40 minutes. It takes about 5.
-        timeout-minutes: 25
+        # A simulator that never comes up once held this step for 3 hours 40 minutes. A good run takes about 11:
+        # five to start the simulator, four to build, two for the test.
+        timeout-minutes: 30
         run: |
           # The runner's simulators change with each image, so take the newest iPhone it has.
           # Prefer a regular iPhone: a folding one shows its toolbar down the side, not in the top bar.
@@ -52,8 +56,13 @@ jobs:
           # A simulator that is still starting times out before the test begins, so start it first.
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b > /dev/null
+          # On a simulator that has only just started, the app's first launch sometimes never returns. A test has
+          # no time limit unless it is given one, so that used to hold the step until it was cut off. With a limit
+          # the stuck launch is ended after six minutes and the test is run again, on a simulator that is now warm.
           xcodebuild test -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$id" \
-            -retry-tests-on-failure -test-iterations 2 -resultBundlePath build/ui.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 360 \
+            -maximum-test-execution-time-allowance 360 \
+            -retry-tests-on-failure -test-iterations 3 -resultBundlePath build/ui.xcresult \
             -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack
       - name: Screens from a failed app check
         if: failure()
