@@ -99,7 +99,9 @@ struct MainView: View {
             Tab("Settings", systemImage: "gearshape.fill", value: AppTab.settings) { SettingsView() }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // The full bar, always. Shrunk on scroll, it stayed as one button on screens that don't scroll and sat
+        // over the buttons at the foot of a page.
+        .tabBarMinimizeBehavior(.never)
         .overlay(alignment: .top) { BannerOverlay() }
         .overlay(alignment: .bottom) { ToastOverlay() }
         .sheet(isPresented: $app.needsSignIn) { NavigationStack { SignInForm(existing: app.server) } }
