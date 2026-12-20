@@ -161,10 +161,13 @@ class Browser:
                 for t in self.call("Target.getTargets").get("targetInfos", []) if t.get("type") == "page"]
 
     def close(self) -> None:
-        try:
-            self.s.close()
-        except OSError:
-            pass
+        # The reader keeps the connection open for as long as it lives, so it is closed too. Until both are, the
+        # browser goes on counting whatever this connection was attached to as held.
+        for part in (self.f, self.s):
+            try:
+                part.close()
+            except OSError:
+                pass
 
 
 def endpoint(profile: Path) -> tuple[int, str] | None:
