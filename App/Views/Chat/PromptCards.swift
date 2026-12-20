@@ -33,11 +33,23 @@ private struct PromptCard: View {
                     Spacer()
                     if choices.contains("session") || choices.contains("always") {
                         Menu("More") {
+                            // Both remember the kind of command Hermes flagged, not this one command, so each
+                            // says what it lets through.
                             if choices.contains("session") {
-                                Button("Allow for this chat") { go { await store.answer(prompt, choice: "session") } }
+                                Button {
+                                    go { await store.answer(prompt, choice: "session") }
+                                } label: {
+                                    Text("Allow for this chat")
+                                    Text(prompt.chatWords)
+                                }
                             }
                             if choices.contains("always") {
-                                Button("Always allow this") { go { await store.answer(prompt, choice: "always") } }
+                                Button {
+                                    go { await store.answer(prompt, choice: "always") }
+                                } label: {
+                                    Text("Always allow this kind")
+                                    Text(prompt.alwaysWords)
+                                }
                             }
                         }
                     }
@@ -247,7 +259,9 @@ private struct ApprovalWords: View {
             }
             .font(.headline)
             if steps.isEmpty {
-                if !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.secondary) }
+                if !reason.isEmpty {
+                    Text(CommandExplainer.askedBecause(reason)).font(.subheadline).foregroundStyle(.secondary)
+                }
                 code
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -266,7 +280,7 @@ private struct ApprovalWords: View {
                 }
                 .accessibilityElement(children: .combine)
                 if !reason.isEmpty {
-                    Text("Hermes stopped to ask because: \(reason)").font(.footnote).foregroundStyle(.secondary)
+                    Text(CommandExplainer.askedBecause(reason)).font(.footnote).foregroundStyle(.secondary)
                 }
                 Button {
                     withAnimation(.snappy(duration: 0.2)) { showing.toggle() }

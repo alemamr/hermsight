@@ -490,7 +490,7 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
         #expect(SealedAlert.unlock(c, key: key))
         #expect(c.title == "Approval needed")
         // Shown as what it does. The command itself is one tap away in the app.
-        #expect(c.body == "Delete x and everything inside")
+        #expect(c.body == "Delete the x folder in temporary files")
         #expect(c.categoryIdentifier == "approval")
         #expect(c.userInfo["prompt"] as? String == "p1")
         #expect(c.userInfo["generation"] as? Int == 7)
