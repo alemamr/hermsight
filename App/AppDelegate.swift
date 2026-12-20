@@ -91,6 +91,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 app.chat(session).send(text: text)
             }
             await QuickAction.waitForOutbox()
+        case "again":
+            guard let session else { return }
+            app.chat(session).send(text: "I missed your request for approval. Please ask me again.")
+            app.openChat(session)
         case "fewer":
             guard let job = id("job", "job_id") else { return }
             await app.push.fewer(job: job)

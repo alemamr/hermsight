@@ -793,4 +793,24 @@ struct TodayOrderTests {
         #expect(!InboxEvent(id: "5", kind: .cron, title: "x", body: "Two meetings today.", date: now).needsYou)
         #expect(!InboxEvent(id: "6", kind: .done, title: "x", body: "Done.", date: now).needsYou)
     }
+
+    @Test func anApprovalThatRanOutSaysSoAndOffersAskAgain() throws {
+        let key = SealedAlert.newKey()
+        let a = SealedAlert(
+            id: "e2", kind: "expired", title: "Approval ran out",
+            body: "Hermes stopped waiting after 5 min, so it didn't run this: rm -rf ~/Downloads/old", session: "s1",
+            board: nil, prompt: nil, generation: nil, job: nil, thread: "s1")
+        let plain = try JSONEncoder().encode(a)
+        let box = try AES.GCM.seal(
+            plain, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(), authenticating: Data("locked-alert-1".utf8))
+        let text = box.combined!.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let c = UNMutableNotificationContent()
+        c.userInfo = ["event": "e1", "e": text]
+        #expect(SealedAlert.unlock(c, key: key))
+        #expect(c.title == "Approval ran out")
+        #expect(c.categoryIdentifier == "expired", "Ask again, not Allow and Deny that can no longer work")
+        #expect(c.userInfo["session"] as? String == "s1")
+        #expect(InboxEvent.Kind(rawValue: "expired") == .expired)
+    }
 }

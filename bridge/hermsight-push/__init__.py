@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import re
 import sys
 import threading
 import time
@@ -19,6 +20,8 @@ _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # are kept outside this module so a reload doesn't lose them.
 _KEPT = sys.__dict__.setdefault("_hermsight_push_kept", {"turns": {}, "lock": threading.Lock()})
 _TURNS: dict[str, dict] = _KEPT["turns"]
+# Approvals waiting on the person: when each was asked, the alert it went out as, and what it asked.
+_OPEN: dict[str, tuple[float, str, str]] = _KEPT.setdefault("open", {})
 _LOCK = _KEPT["lock"]
 _REASONS = {"max_iterations_reached": "It hit the step limit.", "budget_exhausted": "It ran out of its run budget.",
             "context_overflow": "It ran out of context space."}
@@ -86,12 +89,48 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
                    or "Open the chat to answer.")
         approval = kind == "approval"
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
-        delivery.record({"kind": "approval" if approval else "question",
-                         "title": title,
-                         "body": body[:400], "session_id": str(session_id or ""), "prompt_id": str(prompt_id or ""),
-                         "generation": int(execution_generation or 0)})
+        e = delivery.record({"kind": "approval" if approval else "question",
+                             "title": title,
+                             "body": body[:400], "session_id": str(session_id or ""),
+                             "prompt_id": str(prompt_id or ""), "generation": int(execution_generation or 0)})
+        if approval and prompt_id:
+            with _LOCK:
+                _OPEN[str(prompt_id)] = (time.time(), e["id"], body[:400])
+                for k in list(_OPEN)[:-50]:
+                    _OPEN.pop(k, None)
     except Exception as ex:
         _LOG.warning("hermsight-push: could not record a prompt (%s)", type(ex).__name__)
+    return None
+
+
+def _wait() -> float:
+    """How long Hermes waits for an approval: approvals.timeout in its config, five minutes if not set."""
+    try:
+        text = (delivery.home() / "config.yaml").read_text("utf-8")
+        m = re.search(r"(?m)^approvals:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+timeout:[ \t]*(\d+)", text + "\n")
+        return float(m.group(1)) if m else 300.0
+    except (OSError, ValueError):
+        return 300.0
+
+
+def _settled(session_id="", kind="", prompt_id="", execution_generation=0, reason="", **kw):
+    """An approval stopped waiting. Answered, the phone already knows. Run out, its alert still offers Allow on
+    the Lock Screen, so it is replaced with one that says it ran out."""
+    try:
+        with _LOCK:
+            o = _OPEN.pop(str(prompt_id or ""), None)
+        if kind != "approval" or not o:
+            return None
+        asked, alert, body = o
+        waited = time.time() - asked
+        if waited < _wait() - 5:
+            return None
+        delivery.record({"kind": "expired", "title": "Approval ran out",
+                         "body": f"Hermes stopped waiting after {max(1, round(waited / 60))} min, so it didn't "
+                                 f"run this: {body}"[:500],
+                         "session_id": str(session_id or ""), "replaces": alert}, log=False)
+    except Exception as ex:
+        _LOG.warning("hermsight-push: could not record an approval that ran out (%s)", type(ex).__name__)
     return None
 
 
@@ -123,6 +162,10 @@ def register(ctx):
     ctx.register_hook("post_llm_call", _answer)
     ctx.register_hook("on_session_end", _done)
     ctx.register_hook("on_session_prompt", _prompt)
+    try:
+        ctx.register_hook("on_session_prompt_settled", _settled)
+    except Exception as ex:  # an older Hermes doesn't say when a prompt closes; approvals still alert
+        _LOG.info("hermsight-push: approvals that run out won't be marked (%s)", type(ex).__name__)
     try:
         phone.register(ctx)
     except Exception as ex:  # an older Hermes without plugin tools still gets alerts

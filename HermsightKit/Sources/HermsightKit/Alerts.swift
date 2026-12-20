@@ -41,14 +41,16 @@ public struct SealedAlert: Codable, Sendable, Hashable {
         let e = InboxEvent(
             id: a.id, kind: InboxEvent.Kind(rawValue: a.kind) ?? .note, title: a.title, body: a.body,
             sessionID: a.session, boardID: a.board, date: .now)
-        c.title = ["approval", "question"].contains(a.kind) ? a.title : e.displayTitle
+        c.title = ["approval", "question", "expired"].contains(a.kind) ? a.title : e.displayTitle
         let words = e.alertBody
         c.body = words.isEmpty ? a.body : words
         c.threadIdentifier = a.thread ?? a.job ?? a.session ?? a.board ?? "hermes"
         c.categoryIdentifier =
             a.kind == "approval"
             ? "approval"
-            : a.session != nil ? "chat" : a.job != nil && ["cron", "failed"].contains(a.kind) ? "result" : ""
+            : a.kind == "expired"
+                ? "expired"
+                : a.session != nil ? "chat" : a.job != nil && ["cron", "failed"].contains(a.kind) ? "result" : ""
         c.userInfo = a.info
         return true
     }

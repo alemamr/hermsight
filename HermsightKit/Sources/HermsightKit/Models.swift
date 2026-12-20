@@ -162,6 +162,8 @@ public struct ModelChoice: Identifiable, Hashable, Sendable {
 public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
     public enum Kind: String, Sendable, Codable {
         case done, failed, stopped, approval, question, cron, board, note, test
+        /// An approval Hermes stopped waiting for. It takes the place of that approval's alert on the phone.
+        case expired
     }
     public var id: String, kind: Kind, title: String, body: String, sessionID: String?, boardID: String?, date: Date
     /// The scheduled job this came from, and whether the computer kept more of the result than the alert holds.

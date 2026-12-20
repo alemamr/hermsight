@@ -423,6 +423,7 @@ struct InboxRow: View {
         case .board: ("square.grid.2x2.fill", .purple)
         case .note: ("text.bubble.fill", .indigo)
         case .test: ("bell.fill", .blue)
+        case .expired: ("clock.badge.xmark", .secondary)
         }
     }
 }

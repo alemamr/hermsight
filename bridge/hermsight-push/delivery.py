@@ -42,12 +42,12 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.13.1"
+VERSION = "1.14.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
 LOG_MAX, LOG_KEEP, LOG_DAYS = 200_000, 200, 14
-STALE = {"approval": 600, "question": 3600}  # seconds; a day for everything else
+STALE = {"approval": 600, "question": 3600, "expired": 3600}  # seconds; a day for everything else
 URGENT = {"approval", "question", "test"}
 
 
@@ -337,7 +337,8 @@ def decide(d: dict, e: dict, now: datetime | None = None) -> str:
         return "send"
     kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
     # A note that asks for an answer is a question, whatever tool sent it.
-    if kinds.get("approval" if asks(e) else kind, True) is False:
+    # An approval that ran out goes, or not, with approvals: it takes the place of one.
+    if kinds.get("approval" if asks(e) or kind == "expired" else kind, True) is False:
         return "off"
     mode = "auto"
     if e.get("job_id"):  # each scheduled job has its own choice
@@ -345,7 +346,7 @@ def decide(d: dict, e: dict, now: datetime | None = None) -> str:
         if m is False or m == "never":
             return "off"
         mode = m if m in MODES else "auto"
-    if kind in URGENT or asks(e):
+    if kind in URGENT or asks(e) or kind == "expired":
         return "send"
     if mode == "failures" and kind != "failed":
         return "off"
@@ -404,6 +405,7 @@ def morning(devs: dict, now: datetime | None = None) -> None:
 
 DISCREET = {
     "approval": "Approval needed",
+    "expired": "Approval ran out",
     "question": "Hermes has a question",
     "failed": "Hermes stopped early",
     "test": "Hermsight test",
@@ -501,7 +503,8 @@ def apns_payload(d: dict, e: dict) -> dict:
     aps = {"alert": {"title": title, "body": body}, "sound": "default", "mutable-content": 1,
            "interruption-level": level,
            "thread-id": e.get("job_id") or e.get("session_id") or e.get("board_id") or "hermes",
-           "category": "approval" if e["kind"] == "approval" else "chat" if e.get("session_id")
+           "category": "approval" if e["kind"] == "approval" else "expired" if e["kind"] == "expired"
+           else "chat" if e.get("session_id")
            else "result" if e.get("job_id") and e["kind"] in ("cron", "failed") else ""}
     out = {"aps": aps, "event": e["id"]}
     if e.get("job_id"):
@@ -528,7 +531,7 @@ def send_apns(d: dict, e: dict) -> None:
         "apns-topic": topic,
         "apns-push-type": "alert",
         "apns-priority": "10",
-        "apns-collapse-id": e["id"][:64],
+        "apns-collapse-id": (e.get("replaces") or e["id"])[:64],
         "apns-expiration": str(int(time.time() + 86400)),
     }
     body = json.dumps(apns_payload(d, e), ensure_ascii=False).encode()
@@ -575,7 +578,8 @@ def send_relay(d: dict, e: dict) -> None:
     u = urlsplit(str(r.get("url") or ""))
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost") or not u.hostname:
         raise ValueError("relay address must use https")
-    out = {"to": str(r["address"]), "id": e["id"][:64], "ttl": STALE.get(e["kind"], 86400),
+    # Under the id of the alert it replaces, when it replaces one: the phone then shows it in that one's place.
+    out = {"to": str(r["address"]), "id": (e.get("replaces") or e["id"])[:64], "ttl": STALE.get(e["kind"], 86400),
            "urgent": asks(e)}
     try:
         out["data"] = seal(d, e)
