@@ -64,7 +64,12 @@ public actor HermesAPI {
                 throw HermesError.unreachable(e.friendly)
             }
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 401 { throw HermesError.signInRequired }
+            if code == 401 {
+                // While Hermes has no sign-in loaded it answers every renewal with "expired". That is the
+                // computer's trouble: the saved sign-in is kept and tried again.
+                throw await Self.signInWorks(session, base, provider: t.provider)
+                    ? HermesError.signInRequired : HermesError.signInDown
+            }
             guard code == 200, let v = try? JSONValue.parse(d), let fresh = HermesTokens(v) else {
                 throw HermesError.http(code, "")
             }
@@ -75,6 +80,19 @@ public actor HermesAPI {
         refreshing = task
         defer { refreshing = nil }
         return try await task.value
+    }
+
+    /// Whether Hermes can check a sign-in at all right now. Only a clear yes lets a refused renewal count as
+    /// a sign-out, so a computer that is starting up or overloaded never costs anyone their sign-in.
+    static func signInWorks(_ session: URLSession, _ base: URL, provider: String) async -> Bool {
+        var r = URLRequest(url: base.appending(path: "/api/auth/providers"), timeoutInterval: 10)
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (d, resp) = try? await session.data(for: r), let code = (resp as? HTTPURLResponse)?.statusCode
+        else { return false }
+        // A Hermes from before this list existed: its answer to the renewal is all there is to go on.
+        if code == 404 { return true }
+        guard code == 200, let listed = (try? JSONValue.parse(d))?["providers"].array else { return false }
+        return provider.isEmpty ? !listed.isEmpty : listed.contains { $0["name"].string == provider }
     }
 
     @discardableResult

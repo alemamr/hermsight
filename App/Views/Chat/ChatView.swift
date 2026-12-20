@@ -172,6 +172,7 @@ private struct ChatTitle: View {
         case .connecting: return "Connecting"
         case .offline: return "Offline, messages will wait"
         case .signInRequired: return "Signed out"
+        case .signInDown: return "Waiting for your computer, messages will wait"
         }
     }
 

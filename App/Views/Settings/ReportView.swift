@@ -105,6 +105,7 @@ struct ReportView: View {
         case .connecting: "Connecting"
         case .offline: "Offline"
         case .signInRequired: "Signed out"
+        case .signInDown: "Computer not accepting sign-ins"
         }
     }
 

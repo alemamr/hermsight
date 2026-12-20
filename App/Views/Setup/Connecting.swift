@@ -101,11 +101,39 @@ struct DoctorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var d: Diagnosis?
     @State private var reporting = false
+    private var waiting: Bool { app.connection == .signInDown }
 
     var body: some View {
         NavigationStack {
-            StepPage(number: nil, title: d?.title ?? "Checking", text: app.server?.url.host() ?? "") {
-                if let d {
+            StepPage(
+                number: nil, title: waiting ? "Hermes isn’t taking sign-ins yet" : d?.title ?? "Checking",
+                text: app.server?.url.host() ?? ""
+            ) {
+                if waiting {
+                    // Hermes answers, but its own sign-in hasn't loaded, as after an update or under heavy load.
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(HermesError.signInDown.friendly)
+                        Text(
+                            "You don’t need to sign in again or type a password. Your sign-in is still saved on this iPhone."
+                        )
+                        .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Checking again by itself").foregroundStyle(.secondary)
+                        }
+                        .font(.subheadline)
+                        Text(
+                            "If this lasts more than a few minutes, open Terminal on your computer and type  hermes hermsight check"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                    .accessibilityIdentifier("doctor.signInDown")
+                } else if let d {
                     if d.isOK {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 72))
@@ -119,7 +147,7 @@ struct DoctorView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(40)
                 }
-                if let d, !d.isOK {
+                if let d, !d.isOK, !waiting {
                     Text("Messages you send meanwhile are kept and go out when it’s back.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -128,7 +156,7 @@ struct DoctorView: View {
                 }
             } actions: {
                 if d?.needsTailscale == true { BigButton("Open Tailscale") { SetupGuide.openTailscale() } }
-                if d?.isOK == true { BigButton("Done") { dismiss() } }
+                if d?.isOK == true, !waiting { BigButton("Done") { dismiss() } }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .sheet(isPresented: $reporting) { ReportView(report: .init(kind: .bug)) }

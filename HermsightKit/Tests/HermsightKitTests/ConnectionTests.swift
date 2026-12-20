@@ -49,6 +49,17 @@ private final class StubServer: @unchecked Sendable {
     }
 }
 
+/// Lets a test change what the server says part way through.
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Bool
+    init(_ v: Bool) { value = v }
+    var on: Bool {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
 struct ConnectionTests {
     private func tokens(_ access: String, expires: Double) -> HermesTokens {
         HermesTokens(
@@ -143,5 +154,91 @@ struct ConnectionTests {
             for _ in 0..<100 where gone != nil { try await Task.sleep(for: .milliseconds(20)) }
             #expect(gone == nil)
         }
+    }
+
+    // On 2026-12-20 Hermes lost its own sign-in for ten minutes. It answered every renewal with "expired",
+    // and the phone asked its owner for a password it never needed.
+    private func renewal(providers: (status: String, body: String)) async throws -> (HermesError?, HermesTokens?) {
+        let server = try await StubServer { path in
+            if path.contains("refresh") { return ("401 Unauthorized", [], #"{"error":"session_expired"}"#, 0) }
+            if path == "/api/auth/providers" { return (providers.status, [], providers.body, 0) }
+            return ("200 OK", [], "{}", 0)
+        }
+        let store = MemoryTokenStore(tokens("old", expires: 1))
+        let api = HermesAPI(base: server.base, store: store)
+        var thrown: HermesError?
+        do { try await api.call("GET", "/api/status") } catch let e as HermesError { thrown = e }
+        return (thrown, await store.load())
+    }
+
+    @Test func aRenewalRefusedWhileTheComputersSignInIsDownIsNotASignOut() async throws {
+        let (error, kept) = try await renewal(
+            providers: ("503 Service Unavailable", #"{"detail":"no auth providers registered"}"#))
+        #expect(error == .signInDown)
+        #expect(kept?.refreshToken == "r-old")
+        #expect(HermesError.signInDown.isRetryable)
+        #expect(HermesError.signInDown.errorDescription?.contains("password") == false)
+    }
+
+    @Test func aSignInMissingFromTheComputersListIsTheComputersTrouble() async throws {
+        let (error, kept) = try await renewal(providers: ("200 OK", #"{"providers":[]}"#))
+        #expect(error == .signInDown)
+        #expect(kept?.refreshToken == "r-old")
+    }
+
+    @Test func aRenewalRefusedWhileSignInWorksAsksForOne() async throws {
+        let (error, _) = try await renewal(
+            providers: ("200 OK", #"{"providers":[{"name":"basic","supports_password":true}]}"#))
+        #expect(error == .signInRequired)
+    }
+
+    @Test func anOlderHermesWithoutTheListStillAsksForASignIn() async throws {
+        let (error, _) = try await renewal(providers: ("404 Not Found", #"{"detail":"Not Found"}"#))
+        #expect(error == .signInRequired)
+    }
+
+    @Test func theConnectionWaitsOutASignInOutageAndComesBackByItself() async throws {
+        let down = Flag(true)
+        let server = try await StubServer { path in
+            if path.contains("refresh") {
+                return down.on
+                    ? ("401 Unauthorized", [], #"{"error":"session_expired"}"#, 0)
+                    : (
+                        "200 OK", [],
+                        #"{"access_token":"new","refresh_token":"n","expires_at":"2099-01-01T00:00:00Z"}"#, 0
+                    )
+            }
+            if path == "/api/auth/providers" {
+                return down.on
+                    ? ("503 Service Unavailable", [], #"{"detail":"no auth providers registered"}"#, 0)
+                    : ("200 OK", [], #"{"providers":[{"name":"basic"}]}"#, 0)
+            }
+            return ("200 OK", [], #"{"ticket":"t"}"#, 0)
+        }
+        let store = MemoryTokenStore(tokens("old", expires: 1))
+        let api = HermesAPI(base: server.base, store: store)
+        let socket = GatewaySocket(api: api)
+        let seen = Task { () -> [SocketState] in
+            var states: [SocketState] = []
+            for await m in socket.messages {
+                if case .state(let s) = m { states.append(s) }
+                if states.contains(.signInDown), await store.load()?.accessToken == "new" { break }
+            }
+            return states
+        }
+        await socket.setWatched(true)
+        await socket.start()
+        for _ in 0..<100 where server.requests.filter({ $0.contains("refresh") }).count < 2 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(await store.load()?.refreshToken == "r-old")
+        down.on = false
+        for _ in 0..<200 where await store.load()?.accessToken != "new" { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(await store.load()?.accessToken == "new")
+        await socket.stop()
+        let states = await seen.value
+        #expect(states.contains(.signInDown))
+        #expect(!states.contains(.signInRequired))
+        await api.close()
     }
 }

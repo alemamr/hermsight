@@ -377,6 +377,8 @@ struct Banner: Identifiable, Hashable {
             switch s {
             case .online:
                 hasConnected = true
+                // A sign-in form opened earlier has nothing left to do once the saved sign-in works again.
+                needsSignIn = false
                 // Only what is on screen or still working catches up now; the rest do when they're opened.
                 for c in stores.values
                 where c.sessionID != nil
@@ -388,7 +390,7 @@ struct Banner: Identifiable, Hashable {
                 commands.refresh()
                 followRunning()
                 Task { await refreshAll() }
-            case .offline: for c in stores.values { c.connectionLost() }
+            case .offline, .signInDown: for c in stores.values { c.connectionLost() }
             case .signInRequired: needsSignIn = true
             case .connecting: break
             }

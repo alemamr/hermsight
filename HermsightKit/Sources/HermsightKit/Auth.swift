@@ -4,6 +4,8 @@ import Foundation
 public enum HermesError: Error, LocalizedError, Equatable, Sendable {
     case badAddress, notHermes, unreachable(String), badCredentials, rateLimited, signInRequired, codeExpired
     case unsupportedSignIn, http(Int, String), rpc(code: Int, reason: String, message: String), closed, timeout(String)
+    /// Hermes is answering, but its own sign-in has not loaded. The saved sign-in is still good.
+    case signInDown
 
     public var errorDescription: String? {
         switch self {
@@ -14,6 +16,8 @@ public enum HermesError: Error, LocalizedError, Equatable, Sendable {
         case .rateLimited: "Too many sign-in attempts. Wait a few minutes and try again."
         case .codeExpired: "That code was already used or ran out. Scan the new one on your computer."
         case .signInRequired: "Your sign-in expired. Sign in again to continue."
+        case .signInDown:
+            "Hermes on your computer isn’t accepting sign-ins right now. Hermsight reconnects by itself as soon as it does."
         case .unsupportedSignIn: "This gateway doesn’t offer username and password sign-in."
         case .http(let code, let detail): detail.isEmpty ? "Hermes returned an error (\(code))." : detail
         case .rpc(_, _, let message): message
@@ -31,7 +35,7 @@ public enum HermesError: Error, LocalizedError, Equatable, Sendable {
 
     public var isRetryable: Bool {
         switch self {
-        case .unreachable, .closed, .timeout, .rateLimited: true
+        case .unreachable, .closed, .timeout, .rateLimited, .signInDown: true
         case .http(let code, _): code == 429 || code >= 500
         default: false
         }

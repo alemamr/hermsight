@@ -215,6 +215,13 @@ struct ConnectionBar: View {
     @Environment(AppModel.self) private var app
     @State private var show = false
     private var down: Bool { !app.isDemo && app.connection != .online }
+    private var barText: String {
+        switch app.connection {
+        case .connecting: "Connecting"
+        case .signInDown: "Your computer isn’t taking sign-ins yet"
+        default: "Can’t reach your computer"
+        }
+    }
     var body: some View {
         ZStack {
             if show && down {
@@ -222,9 +229,9 @@ struct ConnectionBar: View {
                     if app.connection == .connecting {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "wifi.slash")
+                        Image(systemName: app.connection == .signInDown ? "hourglass" : "wifi.slash")
                     }
-                    Text(app.connection == .connecting ? "Connecting" : "Can’t reach your computer").lineLimit(1)
+                    Text(barText).lineLimit(1)
                     Button("Fix") { app.router.fixing = true }.fontWeight(.semibold).frame(minHeight: 32)
                 }
                 .font(.footnote)

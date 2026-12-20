@@ -92,7 +92,7 @@ public enum BrowserProblem: Equatable, Sendable {
 
     public init(_ error: Error) {
         switch error as? HermesError {
-        case .closed, .unreachable, .signInRequired: self = .offline
+        case .closed, .unreachable, .signInRequired, .signInDown: self = .offline
         case .timeout: self = .words("Your computer took too long to answer.")
         case .rpc(let code, let reason, let message):
             let said = (reason + " " + message).lowercased()

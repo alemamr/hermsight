@@ -132,7 +132,13 @@ struct SignInForm: View {
             Section {
                 Button("Scan a code instead", systemImage: "qrcode.viewfinder") { scanning = true }
             } footer: {
-                Text("Run  \(SetupGuide.command)  on your computer. There’s no password to type.")
+                // Someone signing in again already has the add-on: one short command makes a new code.
+                Text(
+                    existing == nil
+                        ? "On your computer, run  \(SetupGuide.command)  It adds Hermsight’s helper to Hermes if it isn’t there yet, then shows a code. There’s no password to type."
+                        : "On your computer, open Terminal and type  hermes hermsight  It shows a code to scan. There’s no password to type."
+                )
+                .textSelection(.enabled)
             }
         }
         .navigationTitle(existing == nil ? "Connect" : "Sign in again")

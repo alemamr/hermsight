@@ -31,7 +31,11 @@ public struct ServerQuestion: Sendable, Hashable {
     }
 }
 
-public enum SocketState: Sendable, Equatable { case offline, connecting, online, signInRequired }
+public enum SocketState: Sendable, Equatable {
+    case offline, connecting, online, signInRequired
+    /// The computer answers but can't check a sign-in right now. Nothing for the person to do; it is tried again.
+    case signInDown
+}
 
 public enum SocketMessage: Sendable {
     case state(SocketState)
@@ -184,6 +188,12 @@ public actor GatewaySocket {
                 out.yield(.state(.signInRequired))
                 loop = nil
                 return
+            } catch HermesError.signInDown {
+                drop(HermesError.closed)
+                if Task.isCancelled { break }
+                out.yield(.state(.signInDown))
+                await pause(backoff.next(limit: watched ? 5 : 30))
+                continue
             } catch {}
             drop(HermesError.closed)
             if Task.isCancelled { break }
