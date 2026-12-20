@@ -100,7 +100,7 @@ public struct ResultText: Sendable, Hashable {
                 continue
             }
             if let m = t.firstMatch(of: #/^([A-Z][\w’'\/&-]*(?: [\w’'\/&-]+){0,2}):\s+(\S.*)$/#), m.1.count <= 24,
-                !t.hasPrefix("http"), !Self.opensASentence(String(m.1))
+                !t.hasPrefix("http"), !Self.opensASentence(String(m.1)), !["AM", "PM"].contains(m.1)
             {
                 open("para")
                 out.append("**\(m.1):** \(m.2)")
@@ -141,7 +141,8 @@ public struct ResultText: Sendable, Hashable {
         // Labelled lines leave no mark of their own, but each began with a short label and a colon, after the
         // end of a sentence or after the time the job stamped on its first line.
         if !s.contains(" • "), !s.contains(where: isSymbol) {
-            let label = #/([.!?]|\d{1,2}:\d{2}(?: ?[AP]M)?) (?=[A-Z][\w’'\/&-]*(?: [\w’'\/&-]+){0,2}: \S)/#
+            // "12:30 PM: 14 new emails" is a time, not a line labelled "PM".
+            let label = #/([.!?]|\d{1,2}:\d{2}(?: ?[AP]M)?) (?![AP]M:)(?=[A-Z][\w’'\/&-]*(?: [\w’'\/&-]+){0,2}: \S)/#
             return s.replacing(label) { "\($0.1)\n" }
         }
         while let c = chars.first {

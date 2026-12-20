@@ -117,6 +117,17 @@ import Testing
         #expect(ResultText(prose).markdown == prose)
     }
 
+    /// "12:30 PM: 14 new emails" lost its time and read "PM: 14 new emails". AM and PM belong to the time.
+    @Test func theTimeKeepsItsPM() {
+        let flat =
+            "Inbox triage, 12:30 PM: 14 new emails. 11 filed (receipts, newsletters, Amazon seller notices). 2 need you personally: Dana Ortega asks to move Thursday's call to Friday."
+        let r = ResultText(flat)
+        #expect(!r.summary.hasPrefix("PM"), "\(r.summary)")
+        #expect(r.summary.contains("12:30 PM: 14 new emails"), "\(r.summary)")
+        #expect(!r.markdown.contains("**PM:**"))
+        #expect(!ResultText("Checked at 9:05\nAM: all quiet").markdown.contains("**AM:**"))
+    }
+
     /// The shape a job should write: a sentence that says it all, then sections in markdown. Nothing to repair.
     static let wellWritten = """
         Two things need you today, and everything scheduled ran.

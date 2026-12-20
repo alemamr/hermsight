@@ -92,7 +92,10 @@ private struct PlaybookRow: View {
                 .background(Color(board: p.accent).opacity(0.15), in: .rect(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(p.title).font(.body.weight(.medium)).lineLimit(size.isAccessibilitySize ? nil : 1)
+                Text(p.title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(size.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)

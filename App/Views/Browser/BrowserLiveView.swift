@@ -506,36 +506,31 @@ private struct HandBackSheet: View {
                             : "Hermes can use its browser again as soon as you hand it back. The page stays as you leave it."
                     )
                 }
-                if let chat {
+                if chat != nil {
                     Section {
                         Toggle("Tell Hermes to carry on", isOn: $tell)
                         if tell {
                             TextField("What you did (optional)", text: $note, axis: .vertical).lineLimit(1...4)
                         }
-                    } footer: {
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 10) {
+                    // Over the button rather than under the list, where the half-height sheet hid it.
+                    if let chat {
                         Text(
                             tell
                                 ? "Sends a short message to “\(name(chat))” saying the browser is free and the page is where you left it."
                                 : "Hermes isn’t told. It finds the browser free the next time it tries."
                         )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
+                    handBack
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button {
-                    busy = true
-                    Task {
-                        await b.give(tell: tell && chat != nil, note: note)
-                        dismiss()
-                        if closeAfter { b.showing = false }
-                    }
-                } label: {
-                    Text(closeAfter ? "Give back control and close" : "Give back control").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(busy)
-                .accessibilityIdentifier("browser.handback")
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .background(.bar)
             }
@@ -548,6 +543,25 @@ private struct HandBackSheet: View {
         .onAppear {
             tell = away > 0 || chat.flatMap { app.openStore($0)?.transcript.isRunning } == true
         }
+    }
+
+    private var handBack: some View {
+        let b = app.browser
+        let chat = b.chat
+        return Button {
+            busy = true
+            Task {
+                await b.give(tell: tell && chat != nil, note: note)
+                dismiss()
+                if closeAfter { b.showing = false }
+            }
+        } label: {
+            Text(closeAfter ? "Give back control and close" : "Give back control").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(busy)
+        .accessibilityIdentifier("browser.handback")
     }
 
     private func name(_ chat: String) -> String {
