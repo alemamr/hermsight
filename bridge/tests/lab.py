@@ -1,7 +1,10 @@
 """Keeps a throwaway Hermes running with a scripted stand-in model, for the app and for probing the gateway.
 
+    tools/lab.sh up --home <empty folder> --port 9300 --scenario day.json     the way to run it: see docs/LAB.md
     python bridge/tests/lab.py            runs until stopped; sign in at http://lab.localhost:9240 as tester / lab-pass-1
     python bridge/tests/lab.py probe      also prints what a second client sees when it joins a chat mid-run
+
+With a scenario (LAB_SCENARIO) the day in that file is played: jobs run, chats start, boards take a while.
 
 The model does what the last message tells it, one step per turn of the tool loop:
 
@@ -11,18 +14,27 @@ The model does what the last message tells it, one step per turn of the tool loo
     ASK             one question          ASKMANY     five questions at once (the most Hermes allows)
     HELP <seconds>  two helpers that each work for that long
     WAIT <seconds>  thinks for that long  SAY <text>  says it
+    BOARD <id>      saves a small board under that id
     PREVIEW         an answer with a preview line        LONG   a long answer
+
+A request from the app for a board is answered without a script: 20 seconds of work, then the file. A scenario
+can make boards slower, make some fail, or make one never finish.
 
 Everything lives in a throwaway HERMES_HOME. Never point it at a Hermes you use.
 """
 import json
 import os
 import pathlib
+import shlex
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import uuid
+from datetime import datetime, timedelta, timezone
 
 # The app reads and writes "~/.hermes/hermsight/…" on the computer it is connected to. So the lab's Hermes gets a home
 # folder of its own, with its Hermes folder at ~/.hermes inside it. Without this, an app signed in to the lab would
@@ -32,42 +44,94 @@ os.environ["LIVE_HOME"] = str(ROOT / ".hermes")
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import live  # noqa: E402
 
-live.ENV["HOME"] = str(ROOT)
-assert live.HOME == ROOT / ".hermes" and pathlib.Path.home() != ROOT, "the lab must not share a home folder with its user"
+import labctl  # noqa: E402
+import scenario  # noqa: E402
 
-MANY = [
-    {"question": "What would help most right now? (I'll go deep on this)", "multi_select": True,
-     "choices": ["Job search momentum, with follow-ups and new openings", "Game progress: push the next release forward",
-                 "Clear my decision pile: store art and company questions", "Life admin and the weekend: passport, holidays, reset"]},
-    {"question": "Eight applications have been silent for 15 to 17 days. Want follow-up emails sent?",
-     "choices": ["Yes, draft them and I'll review before sending (Recommended)", "Yes, draft and send automatically",
-                 "Wait until after the holidays (Jan 2)", "No follow-ups"]},
-    {"question": "The 11 store-art sets waiting on your yes or no: how do you want to handle them?",
-     "choices": ["You review all 11 and recommend yes or no with reasoning, I just approve (Recommended)",
-                 "Show me the list, I'll decide each one", "Park them until January"]},
-    {"question": "For the company's tax number: what name is printed EXACTLY on your card?"},
-    {"question": "Company tax choice: the default, or something else?",
-     "choices": ["Default: explain why it fits me, then confirm (Recommended)", "C-corp", "Show me the tradeoffs first"]},
-]
-LONG = "\n\n".join(f"## Part {n}\n\n" + " ".join(f"Sentence {i} of part {n} says a little more about the plan." for i in range(1, 9))
-                   for n in range(1, 13))
+live.ENV["HOME"] = str(ROOT)
+live.ENV.setdefault("TMPDIR", str(ROOT / "tmp"))
+assert live.HOME == ROOT / ".hermes" and pathlib.Path.home() != ROOT, "the lab must not share a home folder with its user"
+assert not any(live.HOME == real or real in live.HOME.parents or live.HOME in real.parents for real in labctl.real_hermes()), \
+    "the lab must not run in, or around, a real Hermes folder"
+# Confined by macOS when tools/lab.sh started it: every Hermes program the lab runs, and every command those run,
+# can write only inside the lab's folder and can't reach past this computer.
+if os.environ.get("LAB_SANDBOX"):
+    live.HERMES = ["sandbox-exec", "-f", os.environ["LAB_SANDBOX"], *live.HERMES]
+DAY = scenario.load(os.environ["LAB_SCENARIO"]) if os.environ.get("LAB_SCENARIO") else scenario.Scenario()
+if DAY.context:
+    os.environ.setdefault("LAB_CONTEXT", str(DAY.context))
+
+def long_answer(parts=12):
+    """An answer in that many parts. Twelve is a long read; sixty, a few times over, fills a model's window and makes
+    Hermes summarize what came before."""
+    return "\n\n".join(
+        f"## Part {n}\n\n" + " ".join(f"Sentence {i} of part {n} says a little more about the plan." for i in range(1, 9))
+        for n in range(1, int(parts) + 1))
+
+
+def board_command(spec):
+    """Writes a board the way the app asks for it: to a temporary name, then renamed into place."""
+    spec = spec if isinstance(spec, dict) else {"id": str(spec)}
+    name = spec["id"]
+    board = spec.get("board") or {
+        "version": 1, "title": spec.get("title") or name.replace("-", " ").capitalize(), "icon": "briefcase.fill",
+        "accent": "blue", "summary": "Three applications moved this week.",
+        "widgets": [
+            {"id": "numbers", "type": "stats", "title": "This week", "items": [
+                {"label": "Applied", "value": "12", "delta": "+3", "trend": "up", "tone": "good"},
+                {"label": "Interviews", "value": "2"}, {"label": "Offers", "value": "0"}]},
+            {"id": "next", "type": "list", "title": "Next", "items": [
+                {"id": "a", "title": "Reply to the recruiter at Northwind", "detail": "Asked for times on Tuesday"},
+                {"id": "b", "title": "Send the portfolio link", "detail": "Promised by Friday"}]}]}
+    board = {**board, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())}
+    folder = "~/.hermes/hermsight/boards"
+    return (f"mkdir -p {folder} && printf '%s' {shlex.quote(json.dumps(board, ensure_ascii=False))} "
+            f"> {folder}/{name}.json.tmp && mv {folder}/{name}.json.tmp {folder}/{name}.json")
 
 
 def plan(messages):
-    """The step this turn of the tool loop should take, from the last thing the person (or a parent) said."""
-    said = [i for i, m in enumerate(messages) if m.get("role") == "user"]
-    if not said:
-        return None
-    text = messages[said[-1]].get("content") or ""
-    text = text if isinstance(text, str) else " ".join(p.get("text", "") for p in text if isinstance(p, dict))
-    if "DO " not in text:
-        return ("SAY", "You said: " + text[-200:])
-    steps = [s.strip() for s in text.split("DO ", 1)[1].split(";;")]
-    done = sum(1 for m in messages[said[-1]:] if m.get("role") == "tool")
-    if done >= len(steps):
-        return ("SAY", "All steps done.")
-    word, _, rest = steps[done].partition(" ")
-    return (word, rest.strip())
+    """The step this turn of the tool loop should take, from the last thing a person, a parent or the scheduler said."""
+    return DAY.next(messages)
+
+
+def act(step, tools):
+    """A step as the stand-in model gives it: a tool to call, or words to say. Also what to do when it can't."""
+    kind, v = next(iter(step.items()))
+    if kind == "run" and "terminal" in tools:
+        return ("terminal", {"command": str(v)}), ""
+    if kind == "board" and "terminal" in tools:
+        return ("terminal", {"command": board_command(v)}), ""
+    if kind == "ask" and "clarify" in tools:
+        return ("clarify", {"questions": v}), ""
+    if kind == "helpers" and "delegate_task" in tools:
+        for h in v:
+            DAY.said.append((h["goal"], h["steps"]))
+        return ("delegate_task", {"tasks": [{"goal": h["goal"], "context": str(h.get("context") or "A helper.")}
+                                           for h in v]}), ""
+    if kind in ("note", "code") and ("phone_notify" in tools or "tool_call" in tools):
+        note = v if kind == "note" else {
+            "title": f"{v} sent you a code", "needs_reply": True,
+            "body": f"{v} texted a 6-digit code to your phone. Reply with it and I can finish signing in."}
+        # Since the Hermes update of 2026-12-19 a plugin's tools are not handed to the model outright. It reaches
+        # them through tool_call, as a real model now does.
+        if "phone_notify" in tools:
+            return ("phone_notify", note), ""
+        return ("tool_call", {"calls": [{"name": "phone_notify", "arguments": note}]}), ""
+    if kind == "wait":
+        time.sleep(float(v))
+        return (("terminal", {"command": "true"}) if "terminal" in tools else None), "Waited."
+    if kind == "preview":
+        return None, ('Here is the dashboard.\n\n::preview{file="' + str(live.HOME / "dashboard.html")
+                      + '"}\n\nThat is the latest.')
+    if kind == "long":
+        return None, long_answer(12 if v is True else v)
+    if kind == "say":
+        return None, str(v) or "Done."
+    # A tool this chat was not given. Say so plainly, so a scenario that asks for it is easy to put right.
+    return None, f"(The lab could not do this step here: {kind}.)"
+
+
+SEEN: set[str] = set()
+KNOWN: dict[str, dict] = {}
 
 
 class Model(live.Quiet):
@@ -78,29 +142,29 @@ class Model(live.Quiet):
     def do_POST(self):
         q = self.body()
         tools = [t["function"]["name"] for t in q.get("tools", [])]
-        word, rest = plan(q.get("messages", [])) or ("SAY", "Hello.")
-        call, reply = None, ""
-        if word == "RUN" and "terminal" in tools:
-            call = ("terminal", {"command": rest})
-        elif word == "ASK" and "clarify" in tools:
-            call = ("clarify", {"questions": [{"question": "Which city?", "choices": ["Austin", "Denver"]}]})
-        elif word == "ASKMANY" and "clarify" in tools:
-            call = ("clarify", {"questions": MANY})
-        elif word == "HELP" and "delegate_task" in tools:
-            call = ("delegate_task", {"tasks": [
-                {"goal": f"Review the store-art sets. DO WAIT {rest or 10} ;; SAY The art review is finished.",
-                 "context": "A stand-in helper."},
-                {"goal": f"Hunt fresh job leads. DO WAIT {rest or 10} ;; SAY Found three leads.", "context": "A stand-in helper."}]})
-        elif word == "WAIT":
-            time.sleep(float(rest or 1))
-            call = ("terminal", {"command": "true"}) if "terminal" in tools else None
-            reply = "Waited."
-        elif word == "PREVIEW":
-            reply = 'Here is the dashboard.\n\n::preview{file="' + str(live.HOME / "dashboard.html") + '"}\n\nThat is the latest.'
-        elif word == "LONG":
-            reply = LONG
-        else:
-            reply = rest or "Done."
+        fresh = sorted(set(tools) - SEEN)
+        if fresh:  # which tools Hermes hands a chat, for whoever writes a scenario and wonders why a step did nothing
+            SEEN.update(fresh)
+            print("tools   ", " ".join(fresh), flush=True)
+            KNOWN.update({t["function"]["name"]: t["function"] for t in q.get("tools", [])})
+            try:  # and exactly what each takes, in the lab's folder
+                (ROOT / "tools.json").write_text(json.dumps(KNOWN, ensure_ascii=False, indent=1), "utf-8")
+            except OSError:
+                pass
+        messages = q.get("messages", [])
+        step = plan(messages)
+        if "fail" in step:
+            # The provider itself breaks, as when a model server is down. Hermes reports the run as failed.
+            return self.answer(500, {"error": {"message": str(step["fail"]), "type": "server_error"}})
+        if not tools:
+            # Hermes asking for something small on the side: a name for the chat, or a summary of what came before.
+            # It gets a short answer at once, whatever the chat itself is in the middle of.
+            said = " ".join(str(m.get("content") or "") for m in messages)
+            if "title" in said.lower():
+                step = {"say": DAY.title_for(scenario.said_last(messages)[0] or "")}
+            elif "wait" in step or next(iter(step)) not in ("say", "long", "preview"):
+                step = {"say": "Earlier in this chat the plan was agreed and the first steps were taken."}
+        call, reply = act(step, tools)
         if not q.get("stream"):
             m = {"role": "assistant", "content": None if call else reply}
             if call:
@@ -215,9 +279,171 @@ def start():
     live.pair = live.load_pair()
     live.serve(Model, live.MODEL)
     live.serve(live.Inbox, live.SERVER)
-    live.hermes("dashboard", "password", "--username", "tester", "--password-stdin", stdin="lab-pass-1\n")
+    first = live.hermes
+    if os.environ.get("LAB_SANDBOX") and not (live.HOME / "installs").exists():
+        # Hermes keeps its Python libraries under whichever Hermes folder it is started with, and fetches them from
+        # the internet the first time it does real work there: a few hundred megabytes. A confined Hermes can't
+        # fetch, so the lab's first command is run unconfined. It is the same command either way, it runs with the
+        # lab's folder as its home, and what it fetches lands in the lab's folder. Everything after it is confined.
+        print("fetching Hermes's libraries into this lab (once, about a minute)", flush=True)
+        free = [w for w in live.HERMES if w not in ("sandbox-exec", "-f", os.environ["LAB_SANDBOX"])]
+
+        def first(*args, stdin=None):
+            r = subprocess.run([*free, *args], env=live.ENV, input=stdin, capture_output=True, encoding="utf-8",
+                               errors="replace", timeout=900)
+            return r.returncode, r.stdout + r.stderr
+    code, out = first("dashboard", "password", "--username", "tester", "--password-stdin", stdin="lab-pass-1\n")
+    if code != 0 or not (live.HOME / "installs").exists():
+        raise SystemExit("Hermes could not get ready in this lab: " + out[-500:])
     live.phone("iphone", relay={"url": f"http://127.0.0.1:{live.SERVER}", "address": "lab"})
     return live.gateway()
+
+
+SCRIPT = '''"""A scheduled job that is only a script, as many real ones are. The lab tells it what this run does."""
+import builtins
+import json
+import pathlib
+
+
+def load():
+    return json.loads(pathlib.Path(__file__).with_suffix(".next.json").read_text("utf-8"))
+
+
+def report(plan):
+    if plan.get("fails"):
+        kind, _, why = str(plan["fails"]).partition(": ")
+        problem = getattr(builtins, kind, None)
+        if isinstance(problem, type) and issubclass(problem, Exception):
+            raise problem(why)
+        raise RuntimeError(plan["fails"])
+    print(plan.get("says") or "Nothing to report.")
+
+
+def main():
+    report(load())
+
+
+main()
+'''
+
+
+def slug(name):
+    return "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_") or "job"
+
+
+def make_jobs(day):
+    """The scenario's scheduled jobs, made the way a person makes them. Returns each job's id by its name."""
+    for j in day.jobs:
+        if j["script"]:
+            d = live.HOME / "scripts"
+            d.mkdir(exist_ok=True)
+            (d / f"{slug(j['name'])}.py").write_text(SCRIPT, "utf-8")
+            (d / f"{slug(j['name'])}.next.json").write_text(json.dumps({"says": j["says"]}), "utf-8")
+            how = ["--script", f"{slug(j['name'])}.py", "--no-agent"]
+        else:
+            how = [j["prompt"]]
+        code, out = live.hermes("cron", "create", j["schedule"], *how, "--name", j["name"], "--deliver", "local")
+        if code != 0:
+            raise RuntimeError(f"the job {j['name']!r} could not be made: {out[-300:]}")
+    try:
+        saved = json.loads((live.HOME / "cron/jobs.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        saved = []
+    saved = saved.get("jobs", []) if isinstance(saved, dict) else saved
+    return {j.get("name"): j.get("id") for j in saved if isinstance(j, dict)}
+
+
+def seed(day, ids):
+    """What is already there when the day starts: boards, and things that happened before the app was opened. These
+    are written straight into the files the plugin keeps, in the plugin's own shapes, with times in the past."""
+    root = live.HOME / "hermsight"
+    for name, board in day.seed["boards"].items():
+        (root / "boards").mkdir(parents=True, exist_ok=True)
+        whole = {"version": 1, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), **board}
+        (root / "boards" / f"{name}.json").write_text(json.dumps(whole, ensure_ascii=False), "utf-8")
+    now, lines = datetime.now(timezone.utc), []
+    for e in sorted(day.seed["inbox"], key=lambda e: -e["ago"]):
+        ev = {"id": uuid.uuid4().hex, "ts": (now - timedelta(seconds=e["ago"])).isoformat(timespec="seconds"),
+              "kind": e["kind"], "title": str(e["title"])[:120], "body": " ".join(str(e.get("body") or "").split())[:600]}
+        if e.get("ask"):
+            ev["ask"] = True
+        if e.get("job") in ids:
+            ev["job_id"] = ids[e["job"]]
+        whole = str(e.get("whole") or "").strip()
+        if whole:
+            d = root / "results"
+            d.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (d / f"{ev['id']}.md").write_text(whole, "utf-8")
+            ev["more"] = True
+            ev["body"] = ev["body"] or " ".join(whole.split())[:600]
+        lines.append(json.dumps(ev, ensure_ascii=False))
+    if lines:
+        root.mkdir(parents=True, exist_ok=True)
+        with open(root / "inbox.jsonl", "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+
+def start_chat(day, e, keep):
+    """A conversation begins, as if the person had typed its first line on another device."""
+    day.said.append((e["chat"], e["steps"]))
+    if e.get("title"):
+        day.titles[e["chat"]] = str(e["title"])
+    c = Client(live.pair)
+    keep.append(c)
+    c.say(e["chat"])
+    for n in range(e["turns"]):  # a long chat: one more exchange after each answer
+        end = time.time() + 600
+        while c.kinds().count("message.complete") <= n and time.time() < end:
+            time.sleep(1)
+        more = f"Go on with part {n + 2}."
+        if not any(t == more for t, _ in day.said):
+            day.said.append((more, [s for s in e["steps"] if "long" in s][:1] or [{"long": 12}]))
+        c.say(more)
+
+
+def run_job(day, ids, e):
+    j = next(j for j in day.jobs if j["name"] == e["run"])
+    what = {"fails": e["fails"]} if "fails" in e else {"says": e.get("says") or j["says"]}
+    if j["script"]:
+        (live.HOME / "scripts" / f"{slug(j['name'])}.next.json").write_text(json.dumps(what), "utf-8")
+    else:
+        day.outcome[j["name"]] = what
+    code, out = live.hermes("cron", "run", str(ids.get(j["name"]) or j["name"]))
+    if code != 0 and "Triggered" not in out:
+        raise RuntimeError(out[-300:])
+
+
+def play(day):
+    """Plays the scenario's day from its first moment. Each thing happens the way it would for real: a job is run by
+    Hermes's own scheduler, a chat is a chat. Only the model's words come from the file."""
+    try:
+        ids = make_jobs(day)
+        seed(day, ids)
+    except Exception as ex:
+        print(f"could not set the scene: {ex}", flush=True)
+        return
+    if os.environ.get("LAB_HOLD"):
+        # What happened before the app first signed in is shown there as already seen. Held, the day begins when
+        # the tester says, with the app open and watching.
+        print("holding  the scene is set; the day begins at `tools/lab.sh play`", flush=True)
+        while not (ROOT / "play").exists():
+            time.sleep(0.5)
+    print(f"playing  {day.name}: {len(day.events)} event(s), {len(day.jobs)} job(s)", flush=True)
+    keep, began = [], time.time()
+    for e in day.events:
+        wait = began + e["at"] / day.speed - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        what = "chat: " + e["chat"][:60] if "chat" in e else "run: " + e["run"] + (" (fails)" if "fails" in e else "")
+        try:
+            if "chat" in e:
+                threading.Thread(target=start_chat, args=(day, e, keep), daemon=True).start()
+            else:
+                run_job(day, ids, e)
+            print(f"played   {int(time.time() - began)}s  {what}", flush=True)
+        except Exception as ex:
+            print(f"could not play {what}: {ex}", flush=True)
+    print("played   every event in the scenario", flush=True)
 
 
 def short(v, n=140):
@@ -242,12 +468,22 @@ def probe():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so the gateway is stopped on the way out
     g = start()
+    try:
+        code, verifier = live.pair.one_time_code(live.BASE, "tester", "lab-pass-1")
+        print("token", live.pair.call("POST", live.BASE + "/auth/native/token",
+                                      {"code": code, "code_verifier": verifier})[1]["access_token"], flush=True)
+    except Exception as ex:
+        print("no token:", ex, flush=True)
+    if os.environ.get("LAB_SCENARIO"):
+        print("scenario", DAY.name, flush=True)
     print("ready", live.BASE, "home", live.HOME, flush=True)
     try:
         if "probe" in sys.argv:
             probe()
         else:
+            threading.Thread(target=play, args=(DAY,), daemon=True).start()
             threading.Event().wait()
     finally:
         live.stop(g)

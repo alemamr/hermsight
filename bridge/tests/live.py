@@ -27,7 +27,10 @@ HERE = pathlib.Path(__file__).resolve().parents[1]
 HERMES = shlex.split(os.environ["HERMES"]) if os.environ.get("HERMES") else [shutil.which("hermes") or "hermes"]
 HOME = pathlib.Path(os.environ.get("LIVE_HOME") or tempfile.mkdtemp(prefix="hermsight-live-"))
 ENV = {**os.environ, "HERMES_HOME": str(HOME), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-PORT, MODEL, SERVER = 9240, 9981, 9982
+# Where the app signs in, where the stand-in model listens, and where alerts are sent. A lab on a port of its own
+# (LAB_PORT) uses the two after it, so several can run side by side.
+PORT = int(os.environ.get("LAB_PORT") or 9240)
+MODEL, SERVER = (9981, 9982) if PORT == 9240 else (PORT + 1, PORT + 2)
 BASE = f"http://lab.localhost:{PORT}"
 KEY = os.urandom(32)
 got, refuse, fails = [], [0], []

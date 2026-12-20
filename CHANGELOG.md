@@ -65,3 +65,4 @@
 - A board that Hermes has finished now takes the place of its “building” tile at once. It used to stay on “building” until the app was closed and opened again, because the two tiles shared an id
 - A board being built says what Hermes is doing and since when. Tapping it gives every way on: watch, answer a question, try again, ask Hermes what went wrong, or stop and remove. A build that ends with nothing saved says so, with what Hermes said
 - A failed automation’s row is titled with the automation’s plain name, not the name a program gave it
+- A lab for testing (`tools/lab.sh`, `docs/LAB.md`): a throwaway Hermes in its own folder, confined to it by macOS, that plays a scripted day from a scenario file

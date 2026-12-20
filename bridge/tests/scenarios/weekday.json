@@ -1,0 +1,341 @@
+{
+  "name": "A weekday for someone looking for work",
+  "speed": 1,
+  "jobs": [
+    {
+      "name": "proactive-brief",
+      "schedule": "0 7 * * *",
+      "prompt": "Write my morning brief: what changed overnight, what needs me today, and what is scheduled.",
+      "says": "📋 Job search — daily brief · 9:00 AM\n\n✅ Jobs I've prepared (not yet applied):\n• Biomedical technician at Northwind · Cleveland OH — I've filled the form and need your go-ahead\n• Service engineer (field) at Contoso · Akron OH — I've filled the form and need your go-ahead\n• Equipment specialist at Fabrikam · Columbus OH — I've filled the form and need your go-ahead\n• Totals: this week (12), all time (48)\n\n🔴 Needs you (2):\n• Reply with the newest 6-digit code that was texted to you at 8:09 AM\n• Choose a location for the second role: Columbus (about 2h) or wait\n\n📡 Watching:\n• Three company pages for new openings"
+    },
+    {
+      "name": "manager-status-relay",
+      "schedule": "every 2h",
+      "prompt": "Summarize what every scheduled job did since the last summary, in one paragraph.",
+      "says": "Manager summary, 9:05 AM Status: everything scheduled ran, and one report failed on a change in a log file. Money: $412.80 spent this month across two services, under the limit you set. Next: the weekly review runs Sunday at 6 PM."
+    },
+    {
+      "name": "manager-job-report",
+      "schedule": "0 9 * * *",
+      "script": true,
+      "says": "All three applications went out."
+    }
+  ],
+  "boards": {
+    "seconds": 45,
+    "each": [
+      {
+        "match": "price|deal|watch",
+        "outcome": "fail",
+        "says": "The shop's site asked me to sign in, so I could not read the prices and did not save a board."
+      },
+      {
+        "match": "habit|health|sleep",
+        "outcome": "stall"
+      },
+      {
+        "match": "research|compare",
+        "seconds": 150
+      }
+    ]
+  },
+  "seed": {
+    "boards": {
+      "job-search": {
+        "title": "Job search",
+        "icon": "briefcase.fill",
+        "accent": "blue",
+        "summary": "Two interviews this week, and three forms waiting for your go-ahead.",
+        "widgets": [
+          {
+            "id": "numbers",
+            "type": "stats",
+            "title": "This week",
+            "items": [
+              {
+                "label": "Applied",
+                "value": "12",
+                "delta": "+3",
+                "trend": "up",
+                "tone": "good"
+              },
+              {
+                "label": "Interviews",
+                "value": "2"
+              },
+              {
+                "label": "Offers",
+                "value": "0"
+              },
+              {
+                "label": "No reply",
+                "value": "8",
+                "tone": "warn"
+              }
+            ]
+          },
+          {
+            "id": "roles",
+            "type": "kanban",
+            "title": "Roles",
+            "group_by": "status",
+            "columns": [
+              {
+                "key": "role",
+                "label": "Role"
+              },
+              {
+                "key": "company",
+                "label": "Company"
+              },
+              {
+                "key": "status",
+                "label": "Status",
+                "kind": "status"
+              },
+              {
+                "key": "next",
+                "label": "Next step"
+              }
+            ],
+            "editable": [
+              "status"
+            ],
+            "options": {
+              "status": [
+                "Prepared",
+                "Applied",
+                "Interview",
+                "Closed"
+              ]
+            },
+            "rows": [
+              {
+                "id": "r1",
+                "role": "Biomedical technician",
+                "company": "Northwind",
+                "status": "Prepared",
+                "next": "Needs the code"
+              },
+              {
+                "id": "r2",
+                "role": "Field service engineer",
+                "company": "Contoso",
+                "status": "Prepared",
+                "next": "Your go-ahead"
+              },
+              {
+                "id": "r3",
+                "role": "Equipment specialist",
+                "company": "Fabrikam",
+                "status": "Applied",
+                "next": "Wait for a reply"
+              },
+              {
+                "id": "r4",
+                "role": "Clinical engineer",
+                "company": "Adatum",
+                "status": "Interview",
+                "next": "Tuesday 2 PM"
+              }
+            ]
+          },
+          {
+            "id": "soon",
+            "type": "timeline",
+            "title": "Coming up",
+            "items": [
+              {
+                "id": "t1",
+                "title": "Interview with Adatum",
+                "detail": "Video call, 45 minutes",
+                "date": "2026-12-22"
+              },
+              {
+                "id": "t2",
+                "title": "Follow up with Fabrikam",
+                "detail": "If nothing by then",
+                "date": "2026-12-24"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "inbox": [
+      {
+        "ago": 640,
+        "kind": "note",
+        "ask": true,
+        "title": "Northwind Careers sent you a code",
+        "body": "Northwind Careers texted a 6-digit code to your phone. Reply with it and I can finish signing in."
+      },
+      {
+        "ago": 600,
+        "kind": "cron",
+        "job": "proactive-brief",
+        "title": "proactive-brief",
+        "whole": "📋 Job search — daily brief · 9:00 AM\n\n✅ Jobs I've prepared (not yet applied):\n• Biomedical technician at Northwind · Cleveland OH — I've filled the form and need your go-ahead\n• Service engineer (field) at Contoso · Akron OH — I've filled the form and need your go-ahead\n• Equipment specialist at Fabrikam · Columbus OH — I've filled the form and need your go-ahead\n• Totals: this week (12), all time (48)\n\n🔴 Needs you (2):\n• Reply with the newest 6-digit code that was texted to you at 8:09 AM\n• Choose a location for the second role: Columbus (about 2h) or wait\n\n📡 Watching:\n• Three company pages for new openings"
+      },
+      {
+        "ago": 420,
+        "kind": "failed",
+        "job": "manager-job-report",
+        "title": "manager-job-report failed",
+        "whole": "Script exited with code 1\nstderr: Traceback (most recent call last):\n  File \"/home/sam/.hermes/scripts/manager_job_report.py\", line 42, in <module>\n    main()\n  File \"/home/sam/.hermes/scripts/manager_job_report.py\", line 31, in main\n    for entry in data.get(\"log\", []):\nAttributeError: 'list' object has no attribute 'get'"
+      },
+      {
+        "ago": 200,
+        "kind": "done",
+        "title": "Tidy up the Downloads folder",
+        "body": "Moved 214 files into folders by kind and emptied nothing. The list is in the chat."
+      },
+      {
+        "ago": 95,
+        "kind": "cron",
+        "job": "manager-status-relay",
+        "title": "manager-status-relay",
+        "whole": "Manager summary, 9:05 AM Status: everything scheduled ran, and one report failed on a change in a log file. Money: $412.80 spent this month across two services, under the limit you set. Next: the weekly review runs Sunday at 6 PM."
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": 20,
+      "run": "proactive-brief"
+    },
+    {
+      "at": 45,
+      "chat": "Help me plan this week",
+      "title": "Plan the week",
+      "steps": [
+        {
+          "wait": 8
+        },
+        {
+          "ask": "many"
+        },
+        {
+          "say": "Thanks. I have what I need: I'll draft the follow-ups first and show them to you before anything is sent."
+        }
+      ]
+    },
+    {
+      "at": 75,
+      "run": "manager-job-report",
+      "fails": "AttributeError: 'list' object has no attribute 'get'"
+    },
+    {
+      "at": 100,
+      "chat": "Apply to the three roles you prepared yesterday",
+      "title": "Apply to three roles",
+      "steps": [
+        {
+          "helpers": [
+            {
+              "goal": "Apply to the biomedical technician role at Northwind",
+              "steps": [
+                {
+                  "wait": 20
+                },
+                {
+                  "code": "Northwind Careers"
+                },
+                {
+                  "wait": 240
+                },
+                {
+                  "say": "I could not finish: the site wanted a code and none came in time."
+                }
+              ]
+            },
+            {
+              "goal": "Apply to the field service engineer role at Contoso",
+              "seconds": 90,
+              "says": "Applied. The confirmation number is on the board."
+            },
+            {
+              "goal": "Apply to the equipment specialist role at Fabrikam",
+              "seconds": 150,
+              "says": "Applied."
+            }
+          ]
+        },
+        {
+          "say": "Two of the three are in. Northwind is still waiting on a code from your phone."
+        }
+      ]
+    },
+    {
+      "at": 150,
+      "chat": "Clean up my Downloads folder and free some space",
+      "title": "Free up space",
+      "steps": [
+        {
+          "wait": 6
+        },
+        {
+          "run": "du -sh ~/Downloads"
+        },
+        {
+          "run": "rm -rf ~/Downloads/old-installers ~/Downloads/*.dmg"
+        },
+        {
+          "run": "git push --force origin main"
+        },
+        {
+          "say": "Freed 6.2 GB. The installers and disk images are gone; nothing else was touched."
+        }
+      ]
+    },
+    {
+      "at": 210,
+      "run": "manager-status-relay"
+    },
+    {
+      "at": 240,
+      "chat": "Walk me through the whole plan for the move, step by step",
+      "title": "The move, step by step",
+      "turns": 8,
+      "steps": [
+        {
+          "long": 60
+        }
+      ]
+    },
+    {
+      "at": 300,
+      "run": "proactive-brief",
+      "says": "Two things need you today, and everything scheduled ran.\n\n## Needs you\n- Reply with the code for the technician application\n- Pick a location for the second role\n\n## Done for you\n- Applied to two roles\n- Updated the job search board\n\n## Still moving\n- The weekly review, due Sunday"
+    }
+  ],
+  "replies": [
+    {
+      "match": "^\\s*\\d{6}\\s*$",
+      "steps": [
+        {
+          "wait": 5
+        },
+        {
+          "say": "Thanks, the code worked. The application is in."
+        }
+      ]
+    },
+    {
+      "match": "how is it going|status|any news",
+      "steps": [
+        {
+          "say": "Two helpers are still at work. Nothing needs you right now."
+        }
+      ]
+    }
+  ],
+  "otherwise": [
+    {
+      "wait": 4
+    },
+    {
+      "say": "Done. Anything else?"
+    }
+  ]
+}
