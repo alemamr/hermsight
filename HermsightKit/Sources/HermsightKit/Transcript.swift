@@ -1059,9 +1059,10 @@ extension Transcript {
 extension Transcript {
     /// Quiet this long while said to be running, a turn is called what it is. Helpers think longer between steps.
     public static let quietAfter: TimeInterval = 120
-    public static let helpersQuietAfter: TimeInterval = 600
 
     private func quiet(_ now: Date) -> TimeInterval { lastActivity.map { now.timeIntervalSince($0) } ?? 0 }
+    /// How long since anything came from the computer for this chat.
+    public func quietFor(now: Date = .now) -> TimeInterval { quiet(now) }
 
     /// Said to be running, with nothing from the computer for two minutes.
     public func isStalled(now: Date = .now) -> Bool { isRunning && quiet(now) > Self.quietAfter }
@@ -1072,7 +1073,9 @@ extension Transcript {
     /// Working on the reply, or with helpers still out that were heard from lately. A chat is done when neither is.
     public var isBusy: Bool { isBusy(now: .now) }
     public func isBusy(now: Date) -> Bool {
-        isRunning || agents.contains(where: \.isActive) && quiet(now) < Self.helpersQuietAfter
+        // A helper can be killed with no word, and then nothing ever says it ended. Silent this long, it isn't
+        // counted as working; if it was only busy, its next message brings it back.
+        isRunning || agents.contains(where: \.isActive) && quiet(now) < Self.quietAfter
     }
 
     /// What the app says a running chat is doing. Never "working" for a turn that has gone silent.

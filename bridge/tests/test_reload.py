@@ -72,7 +72,7 @@ class T(unittest.TestCase):
     def test_reload_in_the_middle_of_a_task(self):
         sys.argv = ["hermes", "gateway", "run", "--external-supervisor"]
         m, c = load()
-        (m.delivery.root() / "devices" / "p.json").write_text(json.dumps({"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}}))
+        (m.delivery.root() / "devices" / "p.json").write_text(json.dumps({"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}, "quiet": {"on": False}}))
         c.hooks["pre_llm_call"](session_id="s", turn_id="t", user_message="Find jobs")
         for _ in range(4):
             c.unload()

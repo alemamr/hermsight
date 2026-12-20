@@ -278,3 +278,72 @@ struct PhantomWorkTests {
         #expect(t.workingText(now: .now) != "No activity for 0 min")
     }
 }
+
+/// The ways a chat could be called working in daily use while Hermes was doing nothing. Each was seen to fail
+/// before the rule in WorkState was written.
+struct PhantomCausesTests {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private func ev(_ type: String, _ p: JSONValue = [:]) -> GatewayEvent {
+        GatewayEvent(type: type, sessionID: "s", payload: p, seq: nil, epoch: nil, generation: nil)
+    }
+    private func midTurn() -> Transcript {
+        var t = Transcript()
+        t.apply(ev("message.start"), at: start)
+        t.apply(
+            ev("tool.start", ["tool_id": "1", "name": "terminal", "context": "ls"]), at: start.addingTimeInterval(5))
+        return t
+    }
+
+    @Test func backFromTheBackgroundItChecksBeforeSayingWorking() {
+        // The turn ended while the app was suspended. The list and the chat are both as they were when it left.
+        let s = WorkState.of(listed: true, confirmed: false, transcript: midTurn(), now: start.addingTimeInterval(20))
+        #expect(s == .checking)
+    }
+
+    @Test func afterHermesReloadsMidTurnAStaleChatIsNotWorking() {
+        // Hermes restarted and the turn is gone. Until the app looks again it can't tell; once it has, it's idle.
+        let t = midTurn()
+        #expect(
+            WorkState.of(listed: true, confirmed: false, transcript: t, now: start.addingTimeInterval(40)) == .checking)
+        #expect(WorkState.of(listed: false, confirmed: true, transcript: t, now: start.addingTimeInterval(45)) == .idle)
+    }
+
+    @Test func withTheConnectionLostItSaysCheckingNotWorking() {
+        let s = WorkState.of(listed: true, confirmed: false, transcript: midTurn(), now: start.addingTimeInterval(10))
+        #expect(s.text == "Checking…")
+        #expect(!s.isWorking)
+    }
+
+    @Test func aHelperThatWasKilledDoesNotKeepTheChatWorking() {
+        var t = Transcript()
+        t.apply(ev("message.start"), at: start)
+        t.apply(ev("subagent.start", ["subagent_id": "a", "goal": "Check the site"]), at: start.addingTimeInterval(5))
+        t.apply(ev("message.complete", ["text": "A helper is checking."]), at: start.addingTimeInterval(8))
+        // Its process was killed: no word from it again, and Hermes lists nothing running.
+        let later = start.addingTimeInterval(3 * 60)
+        #expect(WorkState.of(listed: false, confirmed: true, transcript: t, now: later) == .idle)
+        #expect(!t.isBusy(now: later), "the Lock Screen card ends too")
+        // A helper heard from a moment ago is still working.
+        #expect(
+            WorkState.of(listed: false, confirmed: true, transcript: t, now: start.addingTimeInterval(30)).isWorking)
+    }
+
+    @Test func runningAndHeardFromLatelyIsWorking() {
+        let t = midTurn()
+        #expect(WorkState.of(listed: true, confirmed: true, transcript: t, now: start.addingTimeInterval(30)).isWorking)
+        #expect(
+            WorkState.of(listed: true, confirmed: true, transcript: t, now: start.addingTimeInterval(200))
+                == .quiet("No activity for 3 min"))
+        #expect(WorkState.of(listed: true, confirmed: true, transcript: nil) == .checking, "not heard from yet")
+    }
+
+    @Test func aCardEndsOnlyWhenHermesAndTheChatAgree() {
+        let t = midTurn()
+        #expect(!WorkState.cardEnds(listed: false, transcript: t, now: start.addingTimeInterval(10)), "list lagging")
+        #expect(!WorkState.cardEnds(listed: true, transcript: t, now: start.addingTimeInterval(10)))
+        var done = t
+        done.apply(ev("message.complete", ["text": "Done."]), at: start.addingTimeInterval(20))
+        #expect(WorkState.cardEnds(listed: false, transcript: done, now: start.addingTimeInterval(25)))
+        #expect(WorkState.cardEnds(listed: false, transcript: nil))
+    }
+}

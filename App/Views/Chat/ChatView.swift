@@ -167,7 +167,10 @@ private struct ChatTitle: View {
     private var status: String {
         let t = store.transcript
         if !t.prompts.isEmpty { return "Needs you" }
-        if t.isRunning { return t.isStalled() ? t.workingText() : "Working" }
+        if t.isRunning || t.isBusy {
+            let s = WorkState.of(listed: t.isRunning, confirmed: app.chats.confirmedAt != nil, transcript: t)
+            if let words = s.text { return s.isWorking ? "Working" : words }
+        }
         if app.isDemo { return "Sample chat" }
         switch app.connection {
         case .online:

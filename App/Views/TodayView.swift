@@ -220,19 +220,19 @@ private struct RunningSection: View {
                     } label: {
                         // Redrawn every half minute, so a turn that has gone silent stops being called working.
                         Ticking {
-                            let stalled = t?.isStalled() ?? false
+                            let state = chats.state(r)
                             HStack(spacing: 12) {
-                                if stalled {
+                                switch state {
+                                case .quiet:
                                     Image(systemName: "pause.circle").foregroundStyle(.secondary).font(.title3)
-                                } else if let k = live?.kind {
-                                    WorkGlyph(kind: k, live: true)
-                                } else {
-                                    ProgressView()
+                                case .checking, .idle:
+                                    Image(systemName: "ellipsis.circle").foregroundStyle(.secondary).font(.title3)
+                                case .working:
+                                    if let k = live?.kind { WorkGlyph(kind: k, live: true) } else { ProgressView() }
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(r.title).font(.body).lineLimit(1)
-                                    // Hermes says it's running but this phone hasn't heard how yet.
-                                    Text(t?.workingText() ?? "Checking…")
+                                    Text(state.text ?? "Checking…")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -256,6 +256,12 @@ private struct InboxSection: View {
         // Listing it here too would make it look like one more result.
         let all = inbox.unread.filter { e in
             if e.asksForReply { return false }
+            // Work handed to a helper is told by the helper's report once that has come.
+            if e.handsOff, let s = e.sessionID,
+                inbox.unread.contains(where: { $0.sessionID == s && $0.date > e.date && $0.id != e.id })
+            {
+                return false
+            }
             guard e.kind == .question || e.kind == .approval, let s = e.sessionID else { return true }
             return app.openStore(s)?.transcript.prompts.isEmpty != false
         }
@@ -355,7 +361,7 @@ struct InboxRow: View {
                     // A headline is a sentence, and gets the room to be read whole.
                     Ticking {
                         TitleAndDate(
-                            title: ranOut ? event.expiredTitle : headline ?? event.displayTitle,
+                            title: ranOut ? event.expiredTitle : headline ?? shownTitle,
                             date: event.date.relative,
                             bold: unread, lines: headline == nil || ranOut ? 1 : 3)
                     }
@@ -411,8 +417,17 @@ struct InboxRow: View {
         .sheet(isPresented: $answering) { ReplySheet(event: event) }
     }
 
+    /// What helpers reported is named for the chat that sent them, when that chat is known.
+    private var shownTitle: String {
+        guard event.isHelperReport, let s = event.sessionID, let row = app.chats.row(for: s) else {
+            return event.displayTitle
+        }
+        return row.title
+    }
+
     private var icon: (String, Color) {
         if event.asksForReply { return ("questionmark.bubble.fill", .orange) }
+        if event.handsOff { return ("hourglass", .secondary) }
         return switch event.kind {
         case .done: ("checkmark.circle.fill", .green)
         case .failed: ("exclamationmark.triangle.fill", .red)

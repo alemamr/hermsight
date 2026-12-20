@@ -445,6 +445,7 @@ struct ChatListRow: View {
     let unread: Bool
     let store: ChatStore?
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(ChatsModel.self) private var chats
 
     var body: some View {
         let live = store?.transcript.live
@@ -476,11 +477,13 @@ struct ChatListRow: View {
                 if let live, live.waiting {
                     pill("Needs you", "hand.raised.fill", .orange)
                 } else if row.isActive {
-                    let t = store?.transcript
-                    let stalled = t?.isStalled() ?? false
+                    let state = chats.state(row)
                     pill(
-                        t?.workingText() ?? "Checking…", stalled ? "pause.circle" : live?.kind?.symbol ?? "bolt.fill",
-                        stalled ? .secondary : .blue)
+                        state.text ?? "Checking…",
+                        state.isWorking
+                            ? live?.kind?.symbol ?? "bolt.fill"
+                            : state == .checking ? "ellipsis.circle" : "pause.circle",
+                        state.isWorking ? .blue : .secondary)
                 } else if !row.preview.isEmpty, row.preview != row.title {
                     Text(row.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -489,7 +492,7 @@ struct ChatListRow: View {
         .padding(.vertical, 6)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(row.isActive ? "Working" : unread ? "New" : "")
+        .accessibilityValue(row.isActive ? chats.state(row).text ?? "" : unread ? "New" : "")
     }
 
     private func pill(_ text: String, _ symbol: String, _ color: Color) -> some View {

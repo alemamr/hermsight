@@ -28,6 +28,7 @@ final class RunActivity {
             }.count
         var state = RunActivityAttributes.ContentState(
             status: t.cardStatus, step: steps, finished: !t.isBusy, waiting: !t.prompts.isEmpty)
+        state.quiet = t.isStalled() ? true : nil
         // An approval can be answered on the card itself. Its words are shown only if previews are allowed.
         if let p = t.prompts.first, case .approval = p.kind, case .prompt(let generation) = p.route {
             let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
@@ -72,6 +73,21 @@ final class RunActivity {
         for a in Activity<RunActivityAttributes>.activities where a.id == id {
             await a.end(
                 s.map { .init(state: $0, staleDate: nil) }, dismissalPolicy: .after(.now.addingTimeInterval(120)))
+        }
+    }
+
+    /// Once Hermes's live list has been read again, a card for a chat it no longer runs ends, even if that chat
+    /// never told the app it stopped: Hermes restarted, or the turn ended while the app was away.
+    func settle(_ app: AppModel) {
+        for (id, card) in cards {
+            let store = app.openStore(id)
+            let listed = store.flatMap { s in app.chats.row(for: s.sessionID ?? s.id) }?.isActive ?? false
+            guard WorkState.cardEnds(listed: listed, transcript: store?.transcript) else { continue }
+            cards[id] = nil
+            var last = card.last
+            last.finished = true
+            last.status = "Stopped"
+            Task { await Self.finish(card.id, last) }
         }
     }
 

@@ -53,7 +53,8 @@ public struct SessionRow: Identifiable, Hashable, Sendable, Codable {
         if let m = line.firstMatch(of: #/^Create a dashboard called “(.{1,80})” for my phone\./#) {
             return "Dashboard: \(m.1)"
         }
-        return line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_` ").union(.whitespaces))
+        return CommandExplainer.readableTitle(
+            line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_` ").union(.whitespaces)))
     }
 }
 

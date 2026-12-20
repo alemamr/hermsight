@@ -248,7 +248,7 @@ struct RunLiveActivity: Widget {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
-                    Image(systemName: icon(c.state, stale: c.isStale))
+                    Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
                         .font(.title2)
                         .foregroundStyle(c.state.waiting ? .orange : c.state.finished ? .green : .accentColor)
                     VStack(alignment: .leading, spacing: 2) {
@@ -262,7 +262,7 @@ struct RunLiveActivity: Widget {
                         .lineLimit(1)
                     }
                     Spacer()
-                    if !c.state.finished, !c.isStale {
+                    if !c.state.finished, !c.isStale, c.state.quiet != true {
                         Text(c.attributes.startedAt, style: .timer)
                             .font(.subheadline.monospacedDigit())
                             .frame(width: 56, alignment: .trailing)
@@ -295,11 +295,11 @@ struct RunLiveActivity: Widget {
         } dynamicIsland: { c in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: icon(c.state, stale: c.isStale)).font(.title2)
+                    Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true)).font(.title2)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     // Out of date, it stops counting: a clock that keeps going looks like work going on.
-                    if !c.state.finished, !c.isStale {
+                    if !c.state.finished, !c.isStale, c.state.quiet != true {
                         Text(c.attributes.startedAt, style: .timer)
                             .monospacedDigit()
                             .frame(width: 56)
@@ -319,17 +319,21 @@ struct RunLiveActivity: Widget {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Image(systemName: icon(c.state, stale: c.isStale))
+                Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
             } compactTrailing: {
-                if !c.isStale { Text("\(c.state.step)").monospacedDigit() }
+                if !c.isStale, c.state.quiet != true { Text("\(c.state.step)").monospacedDigit() }
             } minimal: {
-                Image(systemName: icon(c.state, stale: c.isStale))
+                Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
             }
             .widgetURL(DeepLink.session(c.attributes.sessionID))
         }
     }
 
     private func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
-        s.waiting ? "hand.raised.fill" : s.finished ? "checkmark.circle.fill" : stale ? "pause.circle" : "bolt.fill"
+        s.waiting
+            ? "hand.raised.fill"
+            : s.finished
+                ? (s.status == "Stopped" ? "stop.circle.fill" : "checkmark.circle.fill")
+                : stale ? "pause.circle" : "bolt.fill"
     }
 }

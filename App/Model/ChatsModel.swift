@@ -9,6 +9,16 @@ import Observation
     private(set) var isLoading = false
     private(set) var error: String?
     private(set) var hasMore = true
+    /// When Hermes's live list was last fetched since the app came online or back to the screen. Without it, what
+    /// the app last heard may be from before it went away, and no chat is called working on that alone.
+    private(set) var confirmedAt: Date?
+    func unconfirm() { confirmedAt = nil }
+
+    /// What a chat in the list is doing, by the one rule every screen uses.
+    func state(_ r: SessionRow, now: Date = .now) -> WorkState {
+        WorkState.of(
+            listed: r.isActive, confirmed: confirmedAt != nil, transcript: app.openStore(r.id)?.transcript, now: now)
+    }
     @ObservationIgnored weak var app: AppModel!
     @ObservationIgnored private var soon: Task<Void, Never>?
     @ObservationIgnored private var limit = 60
@@ -52,11 +62,13 @@ import Observation
                 if page.count < 100 { break }
             }
             // The list's own "active" flag only means recently used. The live list knows what is really running.
-            let live =
-                (try? await app.socket?.call("session.list", ["scope": "live", "limit": 100]))?["sessions"].array ?? []
+            let reply = try? await app.socket?.call("session.list", ["scope": "live", "limit": 100])
+            let live = reply?["sessions"].array ?? []
             let running = Set(live.filter { $0["running"].bool == true }.compactMap { $0["id"].string })
             guard app.api === api else { return }
             for i in r.indices { r[i].isActive = running.contains(r[i].id) }
+            confirmedAt = reply != nil && app.connection == .online ? .now : nil
+            if confirmedAt != nil { RunActivity.shared.settle(app) }
             for v in live
             where running.contains(v["id"].string ?? "") && !r.contains(where: { $0.id == v["id"].string }) {
                 if let x = SessionRow(v) { r.insert(x, at: 0) }

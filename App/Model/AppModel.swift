@@ -331,6 +331,8 @@ struct Banner: Identifiable, Hashable {
             where c.sessionID != nil
                 && (c.id == visibleChat || c.transcript.isRunning || !c.transcript.prompts.isEmpty)
             { await c.resync() }
+            // Back from the background, what was running may long be over. Look before saying so.
+            if chats.confirmedAt == nil { await chats.refresh() }
             if Date.now.timeIntervalSince(lastForeground) > 5 {
                 lastForeground = .now
                 await refreshAll()
@@ -343,6 +345,7 @@ struct Banner: Identifiable, Hashable {
 
     func becameInactive() {
         isActive = false
+        chats.unconfirm()
         browser.leftApp()
         Task { await socket?.setWatched(false) }
         updateWidgets()
@@ -384,7 +387,11 @@ struct Banner: Identifiable, Hashable {
 
     /// Asks Hermes again about one chat, by the id Hermes knows it by.
     func resync(session: String) async {
-        await (stores[liveIDs[session] ?? ""] ?? stores[session])?.resync()
+        guard let c = stores[liveIDs[session] ?? ""] ?? stores[session] else { return }
+        await c.resync()
+        // Answered from the Lock Screen: its card and the alerts that asked no longer wait for anything.
+        RunActivity.shared.update(c)
+        if c.transcript.prompts.isEmpty { Notifications.clearAsks(session: c.sessionID ?? session) }
     }
 
     // MARK: Socket
@@ -394,6 +401,7 @@ struct Banner: Identifiable, Hashable {
         case .state(let s):
             guard s != connection else { return }
             connection = s
+            if s != .online { chats.unconfirm() }
             switch s {
             case .online:
                 hasConnected = true

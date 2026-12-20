@@ -4,11 +4,25 @@ import Foundation
 /// One place, so no screen shows the form it arrived in.
 extension InboxEvent {
     /// A job's result is named for the job, readably. Hermes's own notes to itself get a name of their own.
-    public var displayTitle: String {
+    /// What Hermes's helpers sent back to the chat that started them. Listed under that chat's name where known.
+    public var isHelperReport: Bool {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.hasPrefix("A background fan-out unit") || t.hasPrefix("[ASYNC DELEGATION") {
-            return "Helpers reported back"
-        }
+        return t.hasPrefix("A background fan-out unit") || t.hasPrefix("[ASYNC DELEGATION")
+    }
+
+    /// The turn ended by handing the work to a helper: what it said is about work still going on, not an outcome.
+    public var handsOff: Bool {
+        guard kind == .done else { return false }
+        let b = body.lowercased()
+        let pattern =
+            #"\bhelpers?\b[^.!?]{0,40}\b(is|are|will|still|now)\b[^.!?]{0,30}\b(check|look|work|run|search|report|go)"#
+            + #"|\b(started|sent|launched|spun up)\b[^.!?]{0,20}\bhelpers?\b|\b(i'll|i will) (let you know|report back)"#
+        return b.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    public var displayTitle: String {
+        let t = CommandExplainer.readableTitle(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        if isHelperReport { return "Helpers reported back" }
         if t.hasPrefix("[CONTEXT COMPACTION") { return "Hermes summarized the chat" }
         // A failed run comes titled "<job name> failed". The name part is the job's and is read like one.
         if kind == .failed, jobID != nil, t.hasSuffix(" failed") {
@@ -44,6 +58,8 @@ extension InboxEvent {
             let f = Failure(b)
             if f.cause != nil || !f.why.isEmpty { return f.line }
             return HumanText.problems(in: b).isEmpty ? HumanText.shorten(ResultText(b).summary, to: 120) : f.what
+        case .done where handsOff:
+            return "Handed to a helper. Its report comes as its own result."
         default:
             // A length that fits the rows it is shown in, so the screen never has to cut it a second time.
             let s = HumanText.shorten(ResultText(b).summary, to: 120)

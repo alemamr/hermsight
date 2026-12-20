@@ -72,7 +72,10 @@ import XCTest
 
     func testAllowRunsTheCommandOnTheComputer() throws {
         let a = try launch()
-        say(a, "DO RUN mkdir -p ~/Downloads/lab-allow ;; RUN rm -rf ~/Downloads/lab-allow ;; SAY Cleared the folder.")
+        say(
+            a,
+            "Clean up the lab-allow folder in Downloads. DO RUN mkdir -p ~/Downloads/lab-allow ;; RUN rm -rf ~/Downloads/lab-allow ;; SAY Allowed. The lab-allow folder was deleted."
+        )
         XCTAssertTrue(waitFor(self.exists("lab-allow")), "the folder is made first")
         _ = card(a, says: "Delete the lab-allow folder in Downloads")
         shot("approval-1-card")
@@ -84,7 +87,10 @@ import XCTest
 
     func testDenyLeavesTheComputerAsItWas() throws {
         let a = try launch()
-        say(a, "DO RUN mkdir -p ~/Downloads/lab-deny ;; RUN rm -rf ~/Downloads/lab-deny ;; SAY Left it alone.")
+        say(
+            a,
+            "Clean up the lab-deny folder in Downloads. DO RUN mkdir -p ~/Downloads/lab-deny ;; RUN rm -rf ~/Downloads/lab-deny ;; SAY Denied. Nothing was changed."
+        )
         XCTAssertTrue(waitFor(self.exists("lab-deny")))
         _ = card(a, says: "Delete the lab-deny folder in Downloads")
         a.buttons["Deny"].firstMatch.tap()
@@ -98,7 +104,7 @@ import XCTest
         let a = try launch()
         say(
             a,
-            "DO RUN mkdir -p ~/Downloads/lab-a1 ~/Downloads/lab-a2 ;; RUN rm -rf ~/Downloads/lab-a1 ;; RUN rm -rf ~/Downloads/lab-a2 ;; SAY Both gone."
+            "Clean up the two lab folders in Downloads. DO RUN mkdir -p ~/Downloads/lab-a1 ~/Downloads/lab-a2 ;; RUN rm -rf ~/Downloads/lab-a1 ;; RUN rm -rf ~/Downloads/lab-a2 ;; SAY Both folders were deleted."
         )
         XCTAssertTrue(waitFor(self.exists("lab-a1") && self.exists("lab-a2")))
         _ = card(a, says: "Delete the lab-a1 folder in Downloads")
@@ -129,7 +135,7 @@ import XCTest
         let a = try launch()
         say(
             a,
-            "DO RUN mkdir -p ~/Downloads/\(folderName) ;; WAIT 4 ;; RUN rm -rf ~/Downloads/\(folderName) ;; SAY \(reply)"
+            "Clean up the \(folderName) folder in Downloads. DO RUN mkdir -p ~/Downloads/\(folderName) ;; WAIT 4 ;; RUN rm -rf ~/Downloads/\(folderName) ;; SAY \(reply)"
         )
         XCTAssertTrue(waitFor(self.exists(folderName)))
         XCUIDevice.shared.press(.home)
@@ -152,7 +158,8 @@ import XCTest
 
     /// The Lock Screen card's own Allow once button.
     func testApproveFromTheLockScreen() throws {
-        _ = try lockedWithApproval(folderName: "lab-lock-allow", reply: "Cleared from the Lock Screen.")
+        _ = try lockedWithApproval(
+            folderName: "lab-lock-allow", reply: "Allowed. The lab-lock-allow folder was deleted.")
         let allow = springboard.buttons["Allow once"]
         XCTAssertTrue(allow.waitForExistence(timeout: 10), "the Lock Screen card offers Allow once")
         allow.tap()
@@ -166,7 +173,7 @@ import XCTest
 
     /// The alert itself: touch and hold, then Deny.
     func testDenyFromTheLockScreenAlert() throws {
-        _ = try lockedWithApproval(folderName: "lab-lock-deny", reply: "Left it.")
+        _ = try lockedWithApproval(folderName: "lab-lock-deny", reply: "Denied. Nothing was changed.")
         let alert = springboard.buttons.matching(NSPredicate(format: "label CONTAINS 'Approval needed'")).firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "the alert itself")
         alert.press(forDuration: 1.5)
@@ -185,7 +192,7 @@ import XCTest
         let a = try launch()
         say(
             a,
-            "DO RUN mkdir -p ~/Downloads/lab-banner ;; WAIT 4 ;; RUN rm -rf ~/Downloads/lab-banner ;; SAY Cleared from the alert."
+            "Clean up the lab-banner folder in Downloads. DO RUN mkdir -p ~/Downloads/lab-banner ;; WAIT 4 ;; RUN rm -rf ~/Downloads/lab-banner ;; SAY Allowed. The lab-banner folder was deleted."
         )
         XCTAssertTrue(waitFor(self.exists("lab-banner")))
         XCUIDevice.shared.press(.home)
@@ -204,7 +211,7 @@ import XCTest
     /// Hermes ends with a question, and the person answers with the alert's Reply, without opening the app.
     func testAnswerFromTheAlert() throws {
         let a = try launch()
-        say(a, "DO WAIT 4 ;; SAY Which time works for the dentist?")
+        say(a, "Book the dentist for next week. DO WAIT 4 ;; SAY Which time works for the dentist?")
         XCUIDevice.shared.press(.home)
         let alert = springboard.buttons.matching(
             NSPredicate(format: "label CONTAINS 'Which time works for the dentist'")

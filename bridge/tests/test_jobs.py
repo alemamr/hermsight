@@ -186,13 +186,14 @@ class T(unittest.TestCase):
 
     def test_each_job_has_its_own_switch(self):
         e = {"kind": "cron", "job_id": "abc"}
-        self.assertTrue(D.wants({}, e))
-        self.assertFalse(D.wants({"jobs": {"abc": False}}, e))
-        self.assertTrue(D.wants({"jobs": {"other": False}}, e))
-        self.assertFalse(D.wants({"kinds": {"cron": False}, "jobs": {"abc": True}}, e))
-        self.assertTrue(D.wants({"jobs": {"abc": True}}, e))
-        self.assertFalse(D.wants({"jobs": {"abc": False}}, {**e, "kind": "failed"}))
-        self.assertTrue(D.wants({"jobs": "junk"}, e))
+        awake = {"quiet": {"on": False}}  # the switch is what's tested, not the hour it runs at
+        self.assertTrue(D.wants(awake, e))
+        self.assertFalse(D.wants({**awake, "jobs": {"abc": False}}, e))
+        self.assertTrue(D.wants({**awake, "jobs": {"other": False}}, e))
+        self.assertFalse(D.wants({**awake, "kinds": {"cron": False}, "jobs": {"abc": True}}, e))
+        self.assertTrue(D.wants({**awake, "jobs": {"abc": True}}, e))
+        self.assertFalse(D.wants({**awake, "jobs": {"abc": False}}, {**e, "kind": "failed"}))
+        self.assertTrue(D.wants({**awake, "jobs": "junk"}, e))
 
 
 if __name__ == "__main__":

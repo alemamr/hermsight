@@ -51,6 +51,21 @@ enum Notifications {
     }
 
     static func clearDelivered() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+    /// Approvals and questions for a chat that has none open any more. Their buttons would do nothing now.
+    nonisolated static func clearAsks(session: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { all in
+            let done = all.filter {
+                let c = $0.request.content
+                return ["approval", "expired"].contains(c.categoryIdentifier)
+                    && (c.userInfo["session"] as? String == session || c.threadIdentifier == session)
+            }
+            if !done.isEmpty {
+                UNUserNotificationCenter.current()
+                    .removeDeliveredNotifications(withIdentifiers: done.map(\.request.identifier))
+            }
+        }
+    }
+
     /// Only what has been seen goes. Opening the app must not empty Notification Center of everything else.
     nonisolated static func clear(session: String) {
         UNUserNotificationCenter.current().getDeliveredNotifications { all in

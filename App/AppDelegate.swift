@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             await QuickAction.respond(
                 session: session, prompt: prompt, generation: generation,
                 choice: r.actionIdentifier == "approve" ? "once" : "deny")
+            await app.resync(session: session)
         case "reply":
             guard let session, let text = (r as? UNTextInputNotificationResponse)?.userText else { return }
             // A helper's note carries the helper's own chat, which ends with it. The answer goes to the chat that

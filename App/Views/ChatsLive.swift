@@ -31,6 +31,7 @@ private struct LiveCard: View {
     let row: SessionRow
     let store: ChatStore?
     @Environment(AppModel.self) private var app
+    @Environment(ChatsModel.self) private var chats
 
     var body: some View {
         let t = store?.transcript
@@ -40,17 +41,23 @@ private struct LiveCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    WorkGlyph(kind: live?.kind ?? .memory, live: true)
+                    let state = chats.state(row)
+                    if state.isWorking {
+                        WorkGlyph(kind: live?.kind ?? .memory, live: true)
+                    } else {
+                        Image(systemName: state == .checking ? "ellipsis.circle" : "pause.circle")
+                            .font(.title2).foregroundStyle(.secondary)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.headline).lineLimit(1)
-                        Text(t?.workingText() ?? "Checking…")
+                        Text(state.text ?? "Checking…")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .contentTransition(.opacity)
                     }
                     Spacer(minLength: 4)
-                    if let s = live?.startedAt {
+                    if let s = live?.startedAt, state.isWorking {
                         Text(timerInterval: s...Date.distantFuture, countsDown: false)
                             .font(.subheadline.weight(.medium))
                             .monospacedDigit()

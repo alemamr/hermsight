@@ -34,6 +34,8 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         var status: String, step: Int, finished: Bool, waiting: Bool
         /// When what is waiting is an approval the card itself can answer: what it is in plain words, and which one.
         var ask: String? = nil, prompt: String? = nil, generation: Int? = nil
+        /// Hermes says it is running, but nothing has come from the computer for a while.
+        var quiet: Bool? = nil
     }
     var title: String, sessionID: String, startedAt: Date
 }

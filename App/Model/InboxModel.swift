@@ -54,10 +54,15 @@ import Observation
         where !r.isActive && !r.archived && !covered.contains(r.id)
             && r.lastActive > max(started, opened[r.id] ?? .distantPast)
         {
+            // With nothing after the request itself, the turn was cut off (Hermes restarted, or it was stopped). It
+            // isn't a finished result, and the request is no summary of one.
+            let unanswered = r.preview.isEmpty || r.preview == r.title
             out.append(
                 InboxEvent(
-                    id: "s-\(r.id)-\(Int(r.lastActive.timeIntervalSince1970))", kind: .done, title: r.title,
-                    body: r.preview, sessionID: r.id, date: r.lastActive))
+                    id: "s-\(r.id)-\(Int(r.lastActive.timeIntervalSince1970))", kind: unanswered ? .stopped : .done,
+                    title: r.title,
+                    body: unanswered ? "It stopped before answering. Open the chat to see how far it got." : r.preview,
+                    sessionID: r.id, date: r.lastActive))
         }
         return out.sorted { $0.date > $1.date }
     }

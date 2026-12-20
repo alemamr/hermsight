@@ -21,6 +21,27 @@ public enum CommandExplainer {
         }
     }
 
+    private static let starts: Set<String> = [
+        "rm", "mkdir", "mv", "cp", "cd", "ls", "cat", "find", "grep", "git", "python", "python3", "pip", "pip3", "npm",
+        "npx", "node", "brew", "curl", "wget", "chmod", "chown", "sudo", "kill", "pkill", "killall", "open", "touch",
+        "tar", "zip", "unzip", "docker", "ssh", "scp", "rsync", "launchctl", "defaults", "osascript", "echo", "sed",
+    ]
+
+    /// Whether a line is a shell command someone typed, rather than words.
+    public static func looksLikeCommand(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = t.split(separator: " ").first.map(String.init), starts.contains(first) else { return false }
+        // "open the report" is words; a command has a flag, a path or a joiner.
+        return t.contains(" -") || t.contains("/") || t.contains("~") || t.contains("&&") || t.contains("|")
+    }
+
+    /// A chat or result named by a command it began with is named for what the command does instead.
+    public static func readableTitle(_ s: String) -> String {
+        guard looksLikeCommand(s) else { return s }
+        let words = summary(s)
+        return words.isEmpty ? s : words
+    }
+
     /// One line, for an alert: "List files in jobsearch, then run a short Python script".
     public static func summary(_ command: String) -> String {
         let steps = explain(command)
