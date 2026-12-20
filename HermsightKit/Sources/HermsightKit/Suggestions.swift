@@ -27,7 +27,7 @@ public struct Suggestion: Identifiable, Hashable, Sendable {
             out.append(
                 Suggestion(
                     id: "fix|\(j.id)|\(Int(j.lastRun?.timeIntervalSince1970 ?? 0))", kind: .fixFailing,
-                    title: "Fix “\(name)”", why: why, action: "Ask Hermes to fix it",
+                    title: "Fix “\(name)”", why: why, action: f.action,
                     icon: "wrench.and.screwdriver.fill", accent: "red", prompt: f.prompt(job: name), jobID: j.id))
         }
         // A pile of results from one job that nobody has opened: one summary is worth more than five alerts.

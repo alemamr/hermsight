@@ -22,6 +22,9 @@ struct FailureCard: View {
             if !failure.why.isEmpty {
                 Text(failure.why).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
+            if !failure.next.isEmpty {
+                Text(failure.next).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
             if !outlook.isEmpty {
                 Text(outlook).font(.subheadline).foregroundStyle(.secondary).fixedSize(
                     horizontal: false, vertical: true)
@@ -54,7 +57,11 @@ struct FailureCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("Ask Hermes to fix it", systemImage: "wrench.and.screwdriver") {
+        // A rejected email password is fixed by signing in, which Hermes opens in its browser for the person.
+        Button(
+            failure.action,
+            systemImage: failure.cause == .emailSignIn ? "person.badge.key.fill" : "wrench.and.screwdriver"
+        ) {
             app.newChat(draft: failure.prompt(job: name), send: true).titleOverride = "Fix “\(name)”"
         }
         .buttonStyle(.borderedProminent)
