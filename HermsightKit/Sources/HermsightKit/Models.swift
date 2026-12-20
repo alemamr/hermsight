@@ -49,6 +49,10 @@ public struct SessionRow: Identifiable, Hashable, Sendable, Codable {
     public static func clean(_ s: String) -> String {
         let s = ScheduledPrompt.strip(s)
         let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        // The request the Boards screen sends begins this way. The chat is about that board.
+        if let m = line.firstMatch(of: #/^Create a dashboard called “(.{1,80})” for my phone\./#) {
+            return "Dashboard: \(m.1)"
+        }
         return line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_` ").union(.whitespaces))
     }
 }

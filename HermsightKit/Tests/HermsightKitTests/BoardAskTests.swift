@@ -39,4 +39,10 @@ import Testing
         #expect(!BoardPrompts.asksForBoard(BoardBuild.askWhy(id: "reading")))
         #expect(!BoardPrompts.asksForBoard(BoardBuild.askWhy(id: nil)))
     }
+
+    @Test func aChatTheAppStartedForABoardIsNamedForTheBoard() {
+        let own = BoardPrompts.create(id: "habits", title: "Habits and health", about: "Sleep", template: nil)
+        #expect(SessionRow.clean(own) == "Dashboard: Habits and health", "not the instructions the app sent")
+        #expect(SessionRow.clean("Create a dashboard for my team") == "Create a dashboard for my team")
+    }
 }
