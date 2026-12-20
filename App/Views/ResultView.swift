@@ -70,7 +70,7 @@ struct ResultView: View {
                     if let job {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(
-                                "From the automation “\(job.displayName)”, which runs \(job.scheduleText.lowercased())."
+                                "From the automation “\(job.displayName)”, which runs \(ScheduleWords.clause(job.scheduleText))."
                             )
                             if job.displayName != job.name { Text("On your computer it is called \(job.name).") }
                         }

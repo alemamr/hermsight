@@ -322,7 +322,7 @@ struct LooseEndSheet: View {
             if let job {
                 fact(
                     "clock.arrow.2.circlepath", "From the automation",
-                    "\(job.displayName), which runs \(job.scheduleText.lowercased())")
+                    "\(job.displayName), which runs \(ScheduleWords.clause(job.scheduleText))")
                 if end.kind == .failing, let next = job.nextRun, !job.isPaused {
                     fact("forward.end", "Runs again", next.formatted(date: .abbreviated, time: .shortened))
                 }

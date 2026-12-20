@@ -482,7 +482,10 @@ private struct UpcomingSection: View {
                         app.openAutomation(j.id)
                     } label: {
                         LabeledContent {
-                            Text(j.nextRun!, format: .relative(presentation: .named))
+                            // Said once and in words, never "next wk.". Read again every minute so it doesn't freeze.
+                            TimelineView(.periodic(from: .now, by: 60)) { t in
+                                Text(ScheduleWords.next(j.nextRun!, now: t.date).replacingOccurrences(of: "next ", with: ""))
+                            }
                         } label: {
                             Label(j.displayName, systemImage: "clock").lineLimit(1)
                         }
