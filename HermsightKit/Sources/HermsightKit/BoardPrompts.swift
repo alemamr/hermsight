@@ -4,6 +4,17 @@ import Foundation
 public enum BoardPrompts {
     public static let directory = "~/.hermes/hermsight/boards"
 
+    /// Whether a message typed in a chat asks Hermes to make a new board. Mentions of other boards (a board
+    /// meeting, a board game) and requests to change a board that exists don't count.
+    public static func asksForBoard(_ text: String) -> Bool {
+        let t = text.lowercased()
+        if t.contains("hermsight/boards") { return false }
+        let ask =
+            #"\b(make|create|build|set up|setup|start|put together|turn|give me|i want|i need|i'd like|new)\b"#
+            + #"[^.?!\n]{0,60}?\b(a|an|one|new|into|my)\b[^.?!\n]{0,30}?\b(dash)?board\b(?!\s+(meeting|member|game|of directors))"#
+        return t.range(of: ask, options: .regularExpression) != nil
+    }
+
     public struct Template: Identifiable, Sendable, Hashable {
         public var id: String, title: String, icon: String, accent: String, placeholder: String, hint: String,
             schedule: String

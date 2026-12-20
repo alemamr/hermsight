@@ -481,6 +481,7 @@ enum ChatRow: Identifiable, Hashable {
             model: model?.model, provider: model?.provider, createdAt: .now)
         mutate { $0.addLocal(id: item.id, text: text, attachments: files.map(\.name), date: item.createdAt) }
         app.outbox.add(item)
+        app.boards.noticeAsk(text, in: self)
         app.pro.award(.handedOff, item.id)
         deliverPending()
     }

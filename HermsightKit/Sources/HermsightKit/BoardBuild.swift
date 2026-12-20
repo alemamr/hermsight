@@ -39,10 +39,12 @@ public struct BoardBuild: Sendable, Equatable {
         public var online: Bool
         /// Whether the app has caught up with the chat at all. Just after the app opens, it has not yet.
         public var known: Bool
+        /// Said to be running, with nothing from the computer for this long (past ``Transcript/quietAfter``).
+        public var silentFor: TimeInterval?
 
         public init(
             started: Date, running: Bool = false, asking: Bool = false, doing: String? = nil, reply: String? = nil,
-            checked: Bool = false, online: Bool = true, known: Bool = true
+            checked: Bool = false, online: Bool = true, known: Bool = true, silentFor: TimeInterval? = nil
         ) {
             self.started = started
             self.running = running
@@ -52,6 +54,7 @@ public struct BoardBuild: Sendable, Equatable {
             self.checked = checked
             self.online = online
             self.known = known
+            self.silentFor = silentFor
         }
     }
 
@@ -81,6 +84,14 @@ public struct BoardBuild: Sendable, Equatable {
             headline = "Waiting for your answer"
             detail = "Hermes asked something and can’t go on until you answer."
             actions = [.answer, .remove]
+        } else if f.running, let q = f.silentFor, q > Transcript.quietAfter {
+            let m = Int((q / 60).rounded())
+            phase = .slow
+            headline = "No activity for \(m) min"
+            detail =
+                "Hermes still says it is working on this, but nothing has come back from your computer for \(m) min. "
+                + "It may be stuck. You can watch what it is doing, or stop and start again."
+            actions = [.watch, .retry, .remove]
         } else if f.running, elapsed >= Self.slowAfter {
             phase = .slow
             headline = "Still working after \(minutes) min"
@@ -141,8 +152,14 @@ public struct BoardBuild: Sendable, Equatable {
     }
 
     /// What to send Hermes, in the chat that already knows the task, when a build ended with nothing saved.
-    public static func askWhy(id: String) -> String {
-        "The board was not saved. What went wrong? If you can fix it, build the board now and save it to "
+    /// What to ask in the build's chat after it stopped with no board. With no id the board was asked for in a
+    /// chat, so its file name was Hermes's to pick.
+    public static func askWhy(id: String?) -> String {
+        guard let id else {
+            return "The board was not saved. What went wrong? If you can fix it, build the board now and save it in "
+                + "\(BoardPrompts.directory)."
+        }
+        return "The board was not saved. What went wrong? If you can fix it, build the board now and save it to "
             + "\(BoardPrompts.directory)/\(id).json."
     }
 }

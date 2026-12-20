@@ -23,7 +23,8 @@ struct BoardsView: View {
                         case .board(let b):
                             NavigationLink(value: b.id) {
                                 BoardTile(
-                                    board: b, changes: boards.changes[b.id]?.count ?? 0, pinned: boards.isPinned(b.id))
+                                    board: b, changes: boards.changes[b.id]?.count ?? 0, pinned: boards.isPinned(b.id),
+                                    failing: boards.jobs(for: b.id).first?.failing == true)
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -117,6 +118,8 @@ struct BoardTile: View {
     let board: Board
     let changes: Int
     var pinned = false
+    /// The automation that keeps it current failed last time, so what it shows may be out of date.
+    var failing = false
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -185,6 +188,11 @@ struct BoardTile: View {
                         .font(.caption)
                         .foregroundStyle(board.isStale() ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
+            }
+            if failing {
+                Label("The last update didn’t work", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

@@ -27,6 +27,18 @@ import Testing
         #expect(b.actions.first == .answer)
     }
 
+    @Test func aBuildThatHasGoneSilentIsNeverCalledWorking() {
+        let b = at(4, .init(started: start, running: true, doing: "Thinking", silentFor: 3 * 60))
+        #expect(b.phase == .slow)
+        #expect(b.headline == "No activity for 3 min")
+        #expect(b.detail.contains("nothing has come back"))
+        #expect(b.actions.first == .watch && b.actions.contains(.retry))
+        #expect(at(4, .init(started: start, running: true, doing: "Thinking", silentFor: 30)).headline == "Thinking")
+        #expect(
+            at(4, .init(started: start, running: true, asking: true, silentFor: 600)).phase == .needsYou,
+            "waiting on a person is not being stuck")
+    }
+
     @Test func aLongBuildSaysSoAndOffersAFreshStart() {
         let b = at(12, .init(started: start, running: true, doing: "Reading a page"))
         #expect(b.phase == .slow)

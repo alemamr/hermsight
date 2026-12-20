@@ -1066,6 +1066,9 @@ extension Transcript {
     /// Said to be running, with nothing from the computer for two minutes.
     public func isStalled(now: Date = .now) -> Bool { isRunning && quiet(now) > Self.quietAfter }
 
+    /// How long a chat said to be running has gone without a word from the computer, once that is past the limit.
+    public func silentFor(now: Date = .now) -> TimeInterval? { isStalled(now: now) ? quiet(now) : nil }
+
     /// Working on the reply, or with helpers still out that were heard from lately. A chat is done when neither is.
     public var isBusy: Bool { isBusy(now: .now) }
     public func isBusy(now: Date) -> Bool {

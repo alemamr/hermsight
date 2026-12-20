@@ -10,6 +10,15 @@ import Observation
         var prompt: String?
         /// The chat as Hermes knows it, so it can be found again after the app has been closed.
         var sessionID: String?
+        /// Asked for in a chat, so Hermes picks the file name. Any board that wasn't there when it was asked is it.
+        var fromChat: Bool?
+        var boardsBefore: [String]?
+
+        func isDone(with ids: Set<String>, others: Set<String>) -> Bool {
+            if ids.contains(id) { return true }
+            guard fromChat == true else { return false }
+            return !ids.subtracting(boardsBefore ?? []).subtracting(others).isEmpty
+        }
     }
 
     /// One tile on the Boards screen. A board being built and the same board once saved are different tiles with
@@ -159,11 +168,13 @@ import Observation
                 boards.removeAll { !ids.contains($0.id) }
                 touched = true
             }
-            let done = pending.filter { p in ids.contains(p.id) }
+            let others = Set(pending.map(\.id))
+            let done = pending.filter { p in p.isDone(with: ids, others: others) }
             for p in done { app.pro.award(.built, p.id) }
             let named = noteSessions()
             if !done.isEmpty || named {
-                pending.removeAll { p in ids.contains(p.id) }
+                let finished = Set(done.map(\.id))
+                pending.removeAll { p in finished.contains(p.id) }
                 checked.formIntersection(pending.map(\.id))
                 let v = pending
                 await DiskCache.shared.save(v, "boards-pending.json")
@@ -314,6 +325,21 @@ import Observation
         return true
     }
 
+    /// A board asked for in a chat gets a tile here too, while Hermes makes it.
+    func noticeAsk(_ text: String, in chat: ChatStore) {
+        guard !app.isDemo, BoardPrompts.asksForBoard(text),
+            !pending.contains(where: { $0.fromChat == true && $0.chatID == chat.id })
+        else { return }
+        var p = Pending(
+            id: "chat-" + UUID().uuidString.prefix(8).lowercased(), title: "New board", icon: "square.grid.2x2.fill",
+            accent: "blue", chatID: chat.id, createdAt: .now, prompt: text)
+        p.sessionID = chat.sessionID
+        p.fromChat = true
+        p.boardsBefore = boards.map(\.id)
+        pending.insert(p, at: 0)
+        Task { await savePending() }
+    }
+
     private func savePending() async {
         let v = pending
         await DiskCache.shared.save(v, "boards-pending.json")
@@ -340,7 +366,8 @@ import Observation
         return .init(
             started: p.createdAt, running: t.isRunning || t.agents.contains(where: \.isActive),
             asking: !t.prompts.isEmpty, doing: t.live?.text, reply: reply, checked: checked.contains(p.id),
-            online: app.connection == .online, known: c.sessionID == nil || c.hasLoaded || t.isRunning)
+            online: app.connection == .online, known: c.sessionID == nil || c.hasLoaded || t.isRunning,
+            silentFor: t.silentFor())
     }
 
     /// Looks in the boards folder once Hermes has stopped. If the board is there the tile becomes the board; if
@@ -369,9 +396,13 @@ import Observation
         let ask = p.prompt ?? BoardPrompts.create(id: p.id, title: p.title, about: p.title, template: nil)
         let chat = app.newChat(draft: ask, send: true, open: false)
         chat.titleOverride = "Dashboard: \(p.title)"
+        // Sent again in a new chat, a request typed in a chat would be noticed a second time.
+        pending.removeAll { $0.id != p.id && $0.fromChat == true && $0.chatID == chat.id }
+        guard let i = pending.firstIndex(where: { $0.id == p.id }) else { return }
         pending[i].chatID = chat.id
         pending[i].sessionID = nil
         pending[i].prompt = ask
+        if p.fromChat == true { pending[i].boardsBefore = boards.map(\.id) }
         pending[i].createdAt = .now
         checked.remove(p.id)
         await savePending()
@@ -380,7 +411,7 @@ import Observation
     /// Asks Hermes, in the chat that already knows the task, what went wrong and to save the board if it can.
     func askWhy(_ p: Pending) async {
         guard let i = pending.firstIndex(where: { $0.id == p.id }), staged[p.id] == nil else { return }
-        chat(for: p).send(text: BoardBuild.askWhy(id: p.id))
+        chat(for: p).send(text: BoardBuild.askWhy(id: p.fromChat == true ? nil : p.id))
         pending[i].createdAt = .now
         checked.remove(p.id)
         await savePending()

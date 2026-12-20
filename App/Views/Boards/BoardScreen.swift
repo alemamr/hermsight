@@ -123,7 +123,8 @@ struct BoardScreen: View {
             boards.markSeen(id)
             app.visibleChat = nil
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                // A board's update runs on the computer with nothing to listen for, so look often while it's open.
+                try? await Task.sleep(for: .seconds(15))
                 await boards.refresh()
             }
         }
@@ -140,7 +141,13 @@ struct BoardFooter: View {
     @Environment(AutomationsModel.self) private var automations
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let u = board.updatedAt { Text("Updated \(u.formatted(date: .abbreviated, time: .shortened))") }
+            if let u = board.updatedAt {
+                Ticking {
+                    Label("Updated \(u.relative)", systemImage: board.isStale() ? "exclamationmark.clock" : "clock")
+                        .accessibilityLabel(
+                            "Updated \(u.relative), \(u.formatted(date: .abbreviated, time: .shortened))")
+                }
+            }
             if let j = boards.jobs(for: board.id).first {
                 Ticking {
                     Text(
@@ -150,9 +157,14 @@ struct BoardFooter: View {
                     )
                 }
                 if j.failing {
-                    Label("The last update failed. \(j.lastError)", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .lineLimit(3)
+                    let f = Failure(j.lastError)
+                    Label(
+                        "The last update didn’t work, so this may be out of date. \(f.line)"
+                            + (f.next.isEmpty ? "" : " \(f.next)"),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if board.unreadable > 0 {
