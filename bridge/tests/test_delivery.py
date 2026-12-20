@@ -284,6 +284,9 @@ class T(unittest.TestCase):
             self.assertEqual(len(got), 1)
         p = D.apns_payload(d, e)
         self.assertEqual((p["prompt"], p["generation"], p["aps"]["category"]), ("p", 3, "approval"))
+        # A scheduled result offers "Fewer alerts like this", and stacks with that automation's other alerts.
+        r = D.apns_payload(d, {"id": "e2", "kind": "cron", "title": "Price watch", "body": "$479", "job_id": "j1"})
+        self.assertEqual((r["aps"]["category"], r["aps"]["thread-id"], r["job"]), ("result", "j1", "j1"))
 
     def test_log_is_trimmed(self):
         with mock.patch.object(D, "LOG_MAX", 2000), mock.patch.object(D, "LOG_KEEP", 3):

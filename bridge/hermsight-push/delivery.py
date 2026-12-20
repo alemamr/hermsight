@@ -501,8 +501,11 @@ def apns_payload(d: dict, e: dict) -> dict:
     aps = {"alert": {"title": title, "body": body}, "sound": "default", "mutable-content": 1,
            "interruption-level": level,
            "thread-id": e.get("job_id") or e.get("session_id") or e.get("board_id") or "hermes",
-           "category": "approval" if e["kind"] == "approval" else "chat" if e.get("session_id") else ""}
+           "category": "approval" if e["kind"] == "approval" else "chat" if e.get("session_id")
+           else "result" if e.get("job_id") and e["kind"] in ("cron", "failed") else ""}
     out = {"aps": aps, "event": e["id"]}
+    if e.get("job_id"):
+        out["job"] = e["job_id"]
     if e.get("session_id"):
         out["session"] = e["session_id"]
     if e.get("board_id"):
