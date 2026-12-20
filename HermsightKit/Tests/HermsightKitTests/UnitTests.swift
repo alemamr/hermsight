@@ -686,7 +686,12 @@ struct ScheduledQuestionTests {
         #expect(
             cron("Northwind replied: which times work for an interview? Let me know and I'll answer them.").asksForReply
         )
-        #expect(cron("The landlord needs your go-ahead to send the plumber.").asksForReply)
+        #expect(cron("The landlord can come Tuesday. Should I book the plumber?").asksForReply)
+        // A report that lists what needs the person is still a report: it reads as a result, not one question.
+        #expect(
+            !cron("Two things need you today, and everything scheduled ran.\n## Needs you\n- Reply with the code")
+                .asksForReply)
+        #expect(!cron("Jobs I've prepared: Northwind. I've filled the form and need your go-ahead.").asksForReply)
         #expect(
             !cron("Checked 14 emails. Nothing new. Any surprises?").asksForReply,
             "a question mark alone is not a request")

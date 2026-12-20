@@ -204,7 +204,8 @@ private struct WeekDots: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(days.count) productive day\(days.count == 1 ? "" : "s") this week")
+        .accessibilityElement(children: .ignore).accessibilityLabel(
+            "\(days.count) productive day\(days.count == 1 ? "" : "s") this week")
     }
 }
 

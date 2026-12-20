@@ -72,10 +72,9 @@ extension InboxEvent {
         if kind == .cron {
             // A report often ends with a question of its own. Only a plain request counts.
             let t = (title + " " + body).lowercased()
-            let cues = [
-                "let me know", "reply to", "need your", "needs your", "need you to", "your go-ahead", "please confirm",
-                "which times", "which one", "choose", "waiting for you", "waiting on you", "should i",
-            ]
+            // Only a plain question to the person. Reports often list what needs them, and each of those is not a
+            // question of its own.
+            let cues = ["let me know", "please confirm", "which times", "should i ", "do you want", "want me to"]
             return cues.contains { t.contains($0) }
         }
         guard kind == .note else { return false }

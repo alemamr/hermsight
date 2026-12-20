@@ -130,7 +130,8 @@ private struct AskRow: View {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.displayTitle).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    Text(event.body)
+                    // Its words as the results list shows them, never raw Markdown.
+                    Text(event.kind == .cron ? event.displaySummary : event.body)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(4)
