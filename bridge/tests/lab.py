@@ -121,6 +121,12 @@ def act(step, tools):
         if v["name"] in tools:
             return (v["name"], v["arguments"]), ""
         return ("tool_call", {"calls": [{"name": v["name"], "arguments": v["arguments"]}]}), ""
+    if kind == "browse" and ("browser_exec" in tools or "tool_call" in tools):
+        code = 'print(js("document.title"))' if v == "." else (
+            f'new_tab("http://127.0.0.1:{live.MODEL}/page/{v}")\nwait_for_load()\nprint(js("document.title"))')
+        if "browser_exec" in tools:
+            return ("browser_exec", {"code": code}), ""
+        return ("tool_call", {"calls": [{"name": "browser_exec", "arguments": {"code": code}}]}), ""
     if kind == "wait":
         time.sleep(float(v))
         return (("terminal", {"command": "true"}) if "terminal" in tools else None), "Waited."
@@ -139,8 +145,54 @@ SEEN: set[str] = set()
 KNOWN: dict[str, dict] = {}
 
 
+def chrome():
+    """A lab can't fetch a browser of its own, so it is pointed at the one Hermes already fetched for this
+    computer. Only the program is used. Its profile is the lab's, and it is kept away from the keychain."""
+    import glob
+    found = sorted(glob.glob(str(pathlib.Path.home() / ".hermes/tools/chromium-*/chrome-*/Google Chrome for Testing.app"
+                                 "/Contents/MacOS/Google Chrome for Testing")))[-1:]
+    found += [shutil.which(n) for n in ("chromium", "chromium-browser", "google-chrome")]
+    exe = next((f for f in found if f and os.path.exists(f)), None)
+    if not exe:
+        return ""
+    # Chrome's own inner sandbox can't be set up from inside the lab's. The lab's is the stricter of the two.
+    inner = ', "--no-sandbox"' if os.environ.get("LAB_SANDBOX") else ""
+    return (f', executable_path: {json.dumps(exe)}, '
+            f'chromium_args: ["--use-mock-keychain", "--password-store=basic"{inner}]')
+
+
+# Pages for Hermes's browser to open. Plain pages with nothing from outside, since a lab reaches nothing outside.
+PAGES = {
+    "sign-in": """<!doctype html><meta charset=utf-8><title>Sign in · Northwind Careers</title>
+<body style="margin:0;font:18px -apple-system,Helvetica,Arial,sans-serif;color:#111">
+<div style="background:#17335c;color:#fff;padding:18px 40px;font-weight:600;font-size:22px">Northwind Careers</div>
+<div style="max-width:520px;margin:70px auto;padding:0 24px">
+<h1 style="font-size:38px;margin:0 0 12px">Confirm it’s you</h1>
+<p id=say style="color:#555;margin:0 0 28px">Enter the 6-digit code we texted to your phone.</p>
+<input id=code inputmode=numeric autocomplete=off placeholder=Code
+ style="width:100%;box-sizing:border-box;font-size:24px;padding:14px 16px;border:2px solid #bbb;border-radius:10px">
+<button id=go style="width:100%;margin-top:16px;font-size:22px;padding:14px;border:0;border-radius:10px;background:#17335c;color:#fff"
+ onclick="if(code.value.trim().length>=4){document.title='Signed in · Northwind Careers';document.querySelector('h1').textContent='You’re signed in';say.textContent='Thanks. Your application is ready to send.';code.remove();go.remove()}">Continue</button>
+<script>code.addEventListener('keydown',e=>{if(e.key==='Enter')go.click()})</script>
+</div><div style="height:1400px"></div>""",
+    "fares": """<!doctype html><meta charset=utf-8><title>Fares from Cleveland</title>
+<body style="margin:0;font:18px -apple-system,Helvetica,Arial,sans-serif;color:#111">
+<div style="background:#17335c;color:#fff;padding:18px 40px;font-weight:600;font-size:22px">Riverbend Fares</div>
+<div style="max-width:900px;margin:40px auto;padding:0 24px"><h1>Fares from Cleveland</h1>
+<p>Chicago · Fri 8:10 · $118</p><p>Denver · Sat 6:45 · $204</p><p>Boston · Sun 9:30 · $156</p></div>""",
+}
+
+
 class Model(live.Quiet):
     def do_GET(self):
+        if self.path.startswith("/page/"):
+            raw = PAGES.get(self.path[6:].split("?")[0], "<title>Not here</title>Not here").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         self.answer(200, {"object": "list", "data": [
             {"id": "stand-in", "object": "model", "context_length": int(os.environ.get("LAB_CONTEXT", "131072"))}]})
 
@@ -281,6 +333,8 @@ def start():
     # LAB_SESSIONS=legacy runs chats inside the dashboard, where questions and approvals are requests, not events.
     size = os.environ.get("LAB_CONTEXT", "131072")
     extra = f"dashboard: {{sessions: {os.environ['LAB_SESSIONS']}}}\n" if os.environ.get("LAB_SESSIONS") else ""
+    # Hermes's browser may open the lab's own pages, which are on this computer. It can reach nothing else.
+    extra += f"browser: {{headed: {'true' if DAY.headed else 'false'}, allow_private_urls: true{chrome()}}}\n"
     (live.HOME / "config.yaml").write_text(live.CONFIG.replace("131072", size) + extra, "utf-8")
     page(live.HOME)
     shutil.copytree(live.HERE / "hermsight-push", live.HOME / "plugins/hermsight-push", dirs_exist_ok=True,

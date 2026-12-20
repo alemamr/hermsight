@@ -47,6 +47,7 @@ While it runs, `<folder>/lab.log` says what has been played, and `<folder>/tools
 - `down` deletes only a folder a lab made. It looks for the mark the lab left there.
 - On a Mac the gateway, and every command it runs, is confined by the system to the lab's folder. It cannot change a file anywhere else, cannot read anything in the home folder except the Hermes program itself, and cannot connect to anything beyond this computer. The lab's `~` is its own folder, so a scenario's `rm -rf ~/Downloads/old` removes a folder inside the lab and nothing else.
 - The model is a stand-in that runs inside the lab. No real model, local or hosted, is ever asked anything.
+- A day that uses Hermes's browser gets one more thing: Chrome's own lock folder in the Mac's per-user temporary folder, which Chrome insists on. Nothing beside it. The browser is the one Hermes already fetched for this computer, run with the lab's own profile and kept away from the keychain. It can open pages the lab serves and nothing else, since a lab reaches nothing beyond this computer.
 - One step is not confined. Hermes fetches its Python libraries from the internet the first time it works in a new folder, a few hundred megabytes. The lab's first Hermes command does that before the gateway starts. It runs with the lab's folder as its home, and what it fetches lands in the lab's folder.
 
 On a computer without `sandbox-exec` the lab still runs, says plainly that it is not confined, and should only be given scenarios you wrote yourself.
@@ -129,6 +130,8 @@ What the stand-in does in a chat, one step for each turn of Hermes's tool loop.
 | `{"board": "job-search"}` | Saves a small board under that id. |
 | `{"long": true}` | A long answer in twelve parts. `{"long": 60}` is one in sixty. |
 | `{"preview": true}` | An answer with a page to look at. |
+| `{"browse": "sign-in"}` | Hermes's own browser opens one of the lab's pages: `sign-in` (a code to enter and a Continue button) or `fares`. `{"browse": "."}` looks at the page as it is now. |
+| `{"tool": {"name": "…", "arguments": {…}}}` | Any other tool Hermes has, by name. |
 
 A step can also be written as a word, which is handy when typing to the lab by hand: `"ASKMANY"`, `"WAIT 20"`, `"RUN ls"`, `"HELP 60"`, `"CODE Northwind"`, `"SAY done"`. A message that contains `DO` followed by words separated by `;;` is played as steps, whatever the scenario says:
 
@@ -177,6 +180,16 @@ Seeded items are written straight into the files the plugin keeps, in its own sh
 
 `replies` are tried in order against what was said, ignoring case. `otherwise` covers the rest. With neither, the stand-in says back what it heard.
 
+### The browser
+
+```json
+"browser": {"headed": true}
+```
+
+With `"headed": true` Hermes's browser runs in a window, as it does on a desk. Leave the key out and it runs without one. `bridge/tests/scenarios/browser.json` is a whole day for the app's browser view: Hermes opens a sign-in page it cannot finish alone and keeps looking at it for three minutes. Open the view from the app's Today screen, take control, enter any code, hand it back, and Hermes carries on from the page you left. A loop can repeat a look at the page: `{"loop": {"browse": ".", "times": 20, "every": 9}}`.
+
+Hermes closes a browser it has not used for two minutes. While you have control it stays open. Type `open it again` to the chat to have it opened afresh.
+
 ## Limits worth knowing
 
 - Times of day cannot be chosen. A seeded item can be placed any number of minutes back; a live event happens when it happens.
@@ -184,4 +197,5 @@ Seeded items are written straight into the files the plugin keeps, in its own sh
 - A scenario that names a step the chat was not given a tool for gets a plain line saying so in the chat, so it is easy to put right.
 - Since the Hermes update of 2026-12-19, a plugin's tools are not handed to the model outright. The stand-in reaches the phone tools through `tool_call`, as a real model now does. The app is still told the step by its own name.
 - A question nobody answers is given up on by Hermes after a couple of minutes, and the chat goes on without it.
+- A lab that uses the browser needs a folder whose path is under 68 characters. Hermes's browser helper keeps a socket inside the lab, and the whole path of a socket has to fit in about a hundred characters. `up` says so before starting anything.
 - Alerts go to a stand-in for Apple's service inside the lab. Nothing is pushed to a real phone.

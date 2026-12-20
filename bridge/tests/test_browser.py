@@ -56,6 +56,84 @@ class WhoHasIt(unittest.TestCase):
             B.renew(token, now=NOW + 4)
         self.assertIn("Take control", str(ex.exception), "says what to do, not just no")
 
+    def test_looking_without_touching_only_keeps_it_so_long(self):
+        token = B.take({}, now=NOW)["token"]
+        at = NOW
+        while at < NOW + B.IDLE - 20:  # the view is open and asking, and nobody touches the page
+            at += 10
+            B.renew(token, now=at)
+        self.assertEqual(B.who(at), "you")
+        self.assertEqual(B.who(NOW + B.IDLE + 1), "hermes", "a phone left open on the table gives it back")
+        with self.assertRaises(B.Wrong) as ex:
+            B.renew(token, now=NOW + B.IDLE + 1)
+        self.assertIn("without a touch", str(ex.exception))
+        # A touch starts the count again.
+        token = B.take({}, now=NOW)["token"]
+        B.renew(token, now=NOW + 40)
+        B.renew(token, now=NOW + 80)
+        B.renew(token, now=NOW + 100, touch=True)
+        for at in range(110, int(100 + B.IDLE) - 10, 30):
+            B.renew(token, now=NOW + at)
+        self.assertEqual(B.who(NOW + 100 + B.IDLE - 20), "you")
+
+    def test_it_says_when_hermes_was_turned_away_and_handing_back_twice_is_fine(self):
+        token = B.take({}, now=NOW)["token"]
+        self.assertIsNone(B.status({}, home=pathlib.Path(tempfile.mkdtemp()), now=NOW + 1)["waiting"])
+        B.hold("browser_exec", args={"code": "page.fill('#card', '4111')"}, session_id="s7", now=NOW + 2)
+        B.hold("browser_exec", session_id="s7", now=NOW + 3)
+        waiting = B.status({}, home=pathlib.Path(tempfile.mkdtemp()), now=NOW + 4)["waiting"]
+        self.assertEqual(waiting, {"session": "s7", "count": 2})
+        self.assertNotIn("4111", json.dumps(waiting), "which chat and how often, never what it was trying to do")
+        self.assertEqual(B.give({"token": token}, now=NOW + 5)["waiting"], {"session": "s7", "count": 2})
+        again = B.give({"token": token}, now=NOW + 6)
+        self.assertEqual(again["control"], "hermes", "already back: nothing to refuse")
+        self.assertEqual(B.give({}, now=NOW + 60)["waiting"]["session"], "s7",
+                         "still waiting to hear, however the browser came back")
+        self.assertIsNone(B.hold("browser_exec", session_id="s7", now=NOW + 70))
+        self.assertIsNone(B.status({}, home=pathlib.Path(tempfile.mkdtemp()), now=NOW + 71)["waiting"],
+                          "Hermes is back in the browser, so nobody is waiting")
+        B.take({}, now=NOW + 100)
+        B.hold("browser_exec", session_id="s7", now=NOW + 101)
+        self.assertIsNone(B.waiting(now=NOW + 101 + 3600), "and an hour later it is old news")
+
+    def test_hermes_is_kept_from_closing_the_browser_while_the_person_is_in_it(self):
+        # Stand-ins for the two parts of Hermes that decide when an idle browser is closed.
+        seen = []
+        theirs = types.ModuleType("browser.session")
+        theirs._cleanup_lock = __import__("threading").Lock()
+        theirs._session_last_activity = {"chat-1": 0.0, "chat-2": 0.0}
+        life = types.ModuleType("browser.session_lifecycle")
+        life.update_session_activity = seen.append
+        top = types.ModuleType("browser")
+        top.session, top.session_lifecycle = theirs, life
+        was = {k: sys.modules.get(k) for k in ("browser", "browser.session", "browser.session_lifecycle")}
+        sys.modules.update({"browser": top, "browser.session": theirs, "browser.session_lifecycle": life})
+        try:
+            self.assertIsNone(B.hold("browser_exec", now=NOW))
+            self.assertEqual(seen, [], "nobody has taken it: Hermes's own clock is left alone")
+            token = B.take({}, now=NOW)["token"]
+            self.assertEqual(sorted(seen), ["chat-1", "chat-2"], "taken: every browser Hermes has open stays open")
+            del seen[:]
+            for at in range(1, 9):  # the view asks several times a second; Hermes is told now and then
+                B.renew(token, now=NOW + at)
+            self.assertEqual(seen, [])
+            B.renew(token, now=NOW + 12)
+            self.assertEqual(len(seen), 2)
+            del seen[:]
+            B.give({"token": token}, now=NOW + 13)
+            self.assertEqual(len(seen), 2, "handed back: Hermes has its usual while to carry on")
+            del seen[:]
+            B.give({}, now=NOW + 14)
+            self.assertEqual(seen, [], "nothing was held, so nothing is kept open")
+        finally:
+            for k, v in was.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        # A Hermes that keeps this elsewhere: the view still works.
+        self.assertEqual(B.take({}, now=NOW + 50)["control"], "you")
+
     def test_taking_it_again_makes_the_old_key_useless(self):
         first = B.take({}, now=NOW)["token"]
         second = B.take({}, now=NOW + 1)["token"]
@@ -89,11 +167,54 @@ class WhoHasIt(unittest.TestCase):
         home = pathlib.Path(tempfile.mkdtemp())
         (home / "config.yaml").write_text("browser:\n  use_real_profile: true\n", "utf-8")
         with self.assertRaises(B.Wrong) as ex:
-            B.door(home)
+            B.doors(home)
         self.assertIn("your own Chrome", str(ex.exception))
+        self.assertIn("your own Chrome", B.status({}, home=home)["why"], "and the app is told why there is no view")
         (home / "config.yaml").write_text("browser:\n  use_real_profile: false\n", "utf-8")
-        self.assertIsNone(B.door(home), "its own browser, and it isn't running")
+        self.assertEqual(B.doors(home), [], "its own browser, and it isn't running")
         shutil.rmtree(home, ignore_errors=True)
+
+    def test_it_looks_where_hermes_keeps_its_browsers_and_nowhere_else(self):
+        home = pathlib.Path(tempfile.mkdtemp())
+
+        def note(place, port, age):
+            place.mkdir(parents=True)
+            (place / "DevToolsActivePort").write_text(f"{port}\n/devtools/browser/{port}\n", "utf-8")
+            os.utime(place / "DevToolsActivePort", (NOW - age, NOW - age))
+        # With nothing named, Hermes starts a fresh browser per chat in a throwaway profile under its own cache.
+        note(home / "cache" / "browser" / "chromium" / "0123456789abcdef-101-5", 41001, age=300)
+        note(home / "cache" / "browser" / "chromium" / "fedcba9876543210-101-5", 41002, age=20)
+        (home / "cache" / "browser" / "chromium" / "empty-one").mkdir()
+        note(home / "somewhere-else" / "profile", 41009, age=1)
+        self.assertEqual([p for p, _ in B.doors(home)], [41002, 41001], "the newest first, and only Hermes's own")
+        # A profile named in the config is shared by every chat. A relative name is inside Hermes's own folder.
+        (home / "config.yaml").write_text("browser:\n  headed: true\n  user_data_dir: pin\n", "utf-8")
+        note(home / "pin", 41003, age=5)
+        self.assertEqual(B.profile(home), home / "pin")
+        self.assertIn(41003, [p for p, _ in B.doors(home)])
+        self.assertEqual(B.status({}, home=home)["tabs"], [], "notes left by browsers that are gone show nothing")
+        shutil.rmtree(home, ignore_errors=True)
+
+    def test_the_mark_hermes_puts_on_its_tab_is_not_part_of_the_title(self):
+        self.assertEqual(B._title({"title": "\U0001F434 Sign in"}), "Sign in")
+        self.assertEqual(B._title({"title": "Horses \U0001F434"}), "Horses \U0001F434")
+        self.assertEqual(B._title({}), "")
+        self.assertEqual(len(B._title({"title": "x" * 500})), 120)
+
+    def test_a_proxy_set_for_the_system_is_never_asked(self):
+        was = {k: os.environ.get(k) for k in ("http_proxy", "HTTP_PROXY")}
+        os.environ["http_proxy"] = os.environ["HTTP_PROXY"] = "http://proxy.invalid:9"
+        try:
+            import urllib.request
+            self.assertTrue(urllib.request.getproxies().get("http"), "the system has a proxy set")
+            carried = [h for h in B._direct.handlers if getattr(h, "proxies", None)]
+            self.assertEqual(carried, [], "the browser's door is on this computer and is reached directly")
+        finally:
+            for k, v in was.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def test_a_page_is_named_by_its_site_and_nothing_else(self):
         self.assertEqual(B.site("https://jobs.example.com/apply?name=Sam&ssn=123"), "jobs.example.com")
@@ -126,9 +247,10 @@ class AgainstARealBrowser(unittest.TestCase):
         B.reset()
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="hermsight-view-")).resolve()
         self.home = self.root / "hermes"
-        self.profile = self.root / "profile"
-        self.home.mkdir()
-        (self.home / "config.yaml").write_text(f"browser:\n  headed: true\n  user_data_dir: {self.profile}\n", "utf-8")
+        # Where Hermes puts a chat's browser when its config names no profile, which is how it comes.
+        self.profile = self.home / "cache" / "browser" / "chromium" / "0123456789abcdef-1-1"
+        self.profile.mkdir(parents=True)
+        (self.home / "config.yaml").write_text("browser:\n  headed: true\n", "utf-8")
         loose = ["--no-sandbox"] if os.environ.get("CI") and sys.platform.startswith("linux") else []
         self.browser = subprocess.Popen(
             [chrome(), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run",
@@ -151,7 +273,8 @@ class AgainstARealBrowser(unittest.TestCase):
         if self.mine is None:
             self.browser.terminate()
             self.skipTest("the test's browser didn't answer on this machine")
-        self.tab = self.mine.call("Target.createTarget", url=PAGE)["targetId"]
+        self.target = self.mine.call("Target.createTarget", url=PAGE)["targetId"]
+        self.tab = f"{T.endpoint(self.profile)[0]}:{self.target}"
         time.sleep(0.5)
 
     def tearDown(self):
@@ -163,7 +286,7 @@ class AgainstARealBrowser(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def title(self):
-        return next(p["title"] for p in self.mine.pages() if p["id"] == self.tab)
+        return next(p["title"] for p in self.mine.pages() if p["id"] == self.target)
 
     def wait(self, what, ok, seconds=10):
         end = time.time() + seconds
@@ -184,6 +307,8 @@ class AgainstARealBrowser(unittest.TestCase):
         self.assertEqual(jpeg[:2], b"\xff\xd8", "a picture of the page")
         self.assertGreater(len(jpeg), 500)
         self.assertLessEqual(f["width"], 400)
+        self.assertGreaterEqual(f["view_width"], f["width"], "the page's own size, so a swipe can be turned into a scroll")
+        self.assertIsNone(f["idle_left"], "nobody has taken it")
         self.assertEqual(f["tab"], self.tab)
 
         # Touching is not, until it has been taken.
@@ -201,7 +326,7 @@ class AgainstARealBrowser(unittest.TestCase):
         # Typing goes into whatever was tapped.
         B.act({"token": token, "do": "tap", "x": 0.25, "y": 0.55, "tab": self.tab}, home=self.home)
         B.act({"token": token, "do": "text", "text": "482913", "tab": self.tab}, home=self.home)
-        sid = self.mine.call("Target.attachToTarget", targetId=self.tab, flatten=True)["sessionId"]
+        sid = self.mine.call("Target.attachToTarget", targetId=self.target, flatten=True)["sessionId"]
 
         def typed():
             self.mine.n += 1
@@ -223,17 +348,31 @@ class AgainstARealBrowser(unittest.TestCase):
             B.act({"token": token, "do": "tap", "x": 0.25, "y": 0.15, "tab": self.tab}, home=self.home)
 
     def test_tabs_can_be_switched_and_closed_and_a_bad_request_is_refused(self):
-        other = self.mine.call("Target.createTarget", url="data:text/html,<title>Second</title>two")["targetId"]
+        target = self.mine.call("Target.createTarget", url="data:text/html,<title>Second</title>two")["targetId"]
+        other = f"{T.endpoint(self.profile)[0]}:{target}"
         time.sleep(0.4)
         token = B.take({}, home=self.home)["token"]
         self.assertIn("Second", [t["title"] for t in B.status({}, home=self.home)["tabs"]])
         self.assertEqual(B.frame({"tab": other}, home=self.home)["title"], "Second")
         B.act({"token": token, "do": "close", "tab": other}, home=self.home)
-        self.wait("the closed tab is gone", lambda: other not in [p["id"] for p in self.mine.pages()])
+        self.wait("the closed tab is gone", lambda: target not in [p["id"] for p in self.mine.pages()])
+        # A tab is only ever one the plugin itself listed. A made-up door is not knocked on.
+        with self.assertRaises(B.Wrong):
+            B.frame({"tab": f"9:{self.target}"}, home=self.home)
         for bad in ({"do": "tap", "x": 2, "y": 0.5}, {"do": "dance"}, {"do": "text", "text": "x" * 5000},
                     {"do": "key", "key": "F13"}, {"do": "tap", "x": 0.5, "y": 0.5, "tab": "no-such-tab"}):
             with self.assertRaises(B.Wrong, msg=str(bad)):
                 B.act({"token": token, "tab": self.tab, **bad}, home=self.home)
+
+    def test_a_note_left_by_a_browser_that_is_gone_opens_nothing(self):
+        port = T.endpoint(self.profile)[0]
+        stale = self.home / "cache" / "browser" / "chromium" / "aaaaaaaaaaaaaaaa-2-2"
+        stale.mkdir()
+        # Its port has since been handed to something else: here, the test's own browser.
+        (stale / "DevToolsActivePort").write_text(f"{port}\n/devtools/browser/not-this-one\n", "utf-8")
+        ids = [t["id"] for t in B.status({}, home=self.home)["tabs"]]
+        self.assertEqual(len(ids), len(set(ids)), "what answers there is not the browser that wrote the note")
+        self.assertIn(self.tab, ids)
 
     def test_with_no_browser_it_says_so(self):
         self.browser.terminate()

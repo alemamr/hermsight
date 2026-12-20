@@ -87,6 +87,22 @@ class WhereALabMayLive(unittest.TestCase):
         self.assertFalse(loose, "a socket file is reachable only inside the lab's folder, or the system's own")
 
     @unittest.skipIf(sys.platform == "win32", "the confinement is a Mac's")
+    def test_a_browser_gets_its_own_lock_folder_and_nothing_beside_it(self):
+        import re
+        lab = self.elsewhere / "lab"
+        plain = L.profile(lab, home=self.home).splitlines()
+        with_browser = L.profile(lab, home=self.home, browser=True).splitlines()
+        extra = [r for r in with_browser if r not in plain and not r.startswith(";")]
+        self.assertEqual(len(extra), 4)
+        self.assertTrue(all("chrome" in r for r in extra), "only when a day uses the browser, and only Chrome's own")
+        allowed = re.compile(extra[0].split('#"', 1)[1].rsplit('"', 1)[0])
+        temp = "/var/folders/ab/cdef0123/T/"
+        self.assertTrue(allowed.search(temp + "com.google.chrome.for.testing.Ab12Cd/SingletonSocket"))
+        for other in (temp + "notes.txt", temp + "com.apple.something/x", temp + "com.google.chrome.for.testing/x",
+                      str(self.home / "Documents"), "/var/folders/ab/cdef0123/C/com.google.chrome.for.testing.Ab12Cd/x"):
+            self.assertIsNone(allowed.search(other), other)
+
+    @unittest.skipIf(sys.platform == "win32", "the confinement is a Mac's")
     def test_only_the_program_is_readable_never_a_folder_around_the_home_folder(self):
         bin_ = self.home / ".local" / "bin"
         bin_.mkdir(parents=True)
@@ -120,6 +136,18 @@ class WhatAScenarioMeans(unittest.TestCase):
         self.assertEqual([e["how"] for e in day.events if "offline" in e], ["asleep", "closed"])
         self.assertEqual(day.jobs[0]["catch_up"], "off")
         self.assertEqual(day.jobs[2]["paused"], "Paused until the shop's site is back")
+
+    def test_the_browser_day_loads(self):
+        day = S.load(HERE / "scenarios" / "browser.json")
+        self.assertTrue(day.headed and day.browses)
+        work = day.events[0]["steps"]
+        self.assertEqual(work[0], {"browse": "sign-in"}, "Hermes's own browser opens a page the lab serves")
+        self.assertEqual(sum(1 for s in work if s == {"browse": "."}), 20, "then keeps looking at it, as a run would")
+        self.assertFalse(S.Scenario({"events": []}).browses, "a day without the browser opens no door for it")
+        self.assertTrue(S.Scenario({"otherwise": ["BROWSE sign-in"]}).browses)
+        for bad in ({"browser": {"headed": "yes"}}, {"browser": {"window": True}}, {"otherwise": [{"browse": "google"}]}):
+            with self.assertRaises(S.Wrong, msg=str(bad)):
+                S.Scenario(bad)
 
     def test_a_run_that_says_done_after_a_step_failed(self):
         day = S.Scenario({"jobs": [{"name": "backup", "prompt": "Check the backup and file the report"}],

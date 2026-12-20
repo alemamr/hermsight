@@ -6,8 +6,9 @@ refused with a line telling it the person is driving. Control goes back when the
 short while after the app stops asking, as it does when the phone is locked or the app is put away.
 
 What this may reach, and how:
-- Only the browser Hermes runs for itself, found through the profile folder Hermes's own config names. If Hermes
-  has been set to use the person's own Chrome profile, there is no view of it and no control.
+- Only the browsers Hermes runs for itself. They are found where Hermes keeps them: the profile folder its own
+  config names, or the throwaway profiles it makes under its own cache folder, one per chat. If Hermes has been
+  set to use the person's own Chrome profile, there is no view of it and no control.
 - Only on this computer: the browser's DevTools door on 127.0.0.1. That door is never opened to anything else.
 - Only for the app: these are plugin calls on the gateway's own signed-in connection. Nothing here goes through
   the alert relay, and nothing is written to disk. A picture lives until the next one replaces it on the phone.
@@ -30,6 +31,9 @@ from urllib.parse import urlparse
 # How long control stays with the person after the app last asked for anything. The app asks several times a
 # second while the view is open, so this is how soon a closed or locked phone gives the browser back.
 LEASE = 45.0
+# How long control stays with the person when they are looking and not touching. A phone left open on a table
+# must not keep Hermes waiting all afternoon.
+IDLE = 180.0
 # Hermes's tools that drive the browser. These wait while the person has it.
 TOOLS = ("browser_exec", "browser_cdp", "browser_dialog", "browser_vault")
 KEYS = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27, "Delete": 46, "ArrowLeft": 37, "ArrowUp": 38,
@@ -41,8 +45,10 @@ HELD = ("Refused, and nothing was done to the page: the person is using the brow
         "in this chat when to carry on.")
 
 _lock = threading.RLock()
+_stayed = 0.0
 _lease: dict | None = None
 _last: dict | None = None
+_waiting: dict | None = None
 _pages: dict[str, "Page"] = {}
 
 
@@ -51,9 +57,10 @@ class Wrong(Exception):
 
 
 def reset() -> None:
-    global _lease, _last
+    global _lease, _last, _waiting
     with _lock:
-        _lease = _last = None
+        _lease = _last = _waiting = None
+        _known.clear()
         for p in list(_pages.values()):
             p.close()
         _pages.clear()
@@ -61,51 +68,105 @@ def reset() -> None:
 
 # ---- who has it ----------------------------------------------------------------------------------------------------
 
+def _stay(now: float, at_once: bool = False) -> None:
+    """Hermes closes a browser it has not used for a couple of minutes. While the person is in it, Hermes is
+    not using it, so without this the page would shut under their fingers in the middle of a sign-in. Hermes is
+    told the browser is in use for as long as they hold it, and once more as they hand it back, so it has the
+    usual while to get going again. If a later Hermes keeps this somewhere else, the view still works; the
+    browser then only stays open as long as Hermes itself would keep it."""
+    global _stayed
+    if not at_once and now - _stayed < 10:
+        return
+    _stayed = now
+    try:
+        from browser import session as theirs, session_lifecycle as life  # Hermes's own, not this file
+        with theirs._cleanup_lock:
+            keys = list(theirs._session_last_activity)
+        for key in keys:
+            life.update_session_activity(key)
+    except Exception:
+        pass
+
+
+def _left(now: float) -> float:
+    """Seconds until control goes back by itself: when the app stops asking, or when nothing has been touched."""
+    return min(_lease["until"], _lease["touched"] + IDLE) - now if _lease else 0.0
+
+
 def who(now: float | None = None) -> str:
     with _lock:
-        return "you" if _lease and (now or time.time()) < _lease["until"] else "hermes"
+        return "you" if _left(now or time.time()) > 0 else "hermes"
 
 
 def take(params=None, home: Path | None = None, now: float | None = None) -> dict:
     """The person takes the browser. Any earlier key stops working."""
-    global _lease
+    global _lease, _waiting
     now = now or time.time()
     with _lock:
-        _lease = {"token": secrets.token_urlsafe(24), "until": now + LEASE}
-        return {"control": "you", "token": _lease["token"], "seconds": LEASE}
+        _lease = {"token": secrets.token_urlsafe(24), "until": now + LEASE, "touched": now}
+        _waiting = None
+        _stay(now, at_once=True)
+        return {"control": "you", "token": _lease["token"], "seconds": LEASE, "idle_seconds": IDLE}
 
 
-def renew(token, now: float | None = None) -> None:
-    """Checks the key and keeps control with the person a while longer. Anything else is refused."""
+def renew(token, now: float | None = None, touch: bool = False) -> None:
+    """Checks the key and keeps control with the person a while longer. Anything else is refused. Looking keeps
+    it only so long; a touch starts that count again."""
+    global _lease
     now = now or time.time()
     with _lock:
         if not _lease or now >= _lease["until"]:
             raise Wrong("Hermes has the browser. Tap Take control to use it yourself.")
         if not isinstance(token, str) or not secrets.compare_digest(token, _lease["token"]):
             raise Wrong("Control was taken from another screen. Tap Take control to use it here.")
+        if now >= _lease["touched"] + IDLE:
+            _lease = None
+            raise Wrong("Control went back to Hermes after 3 minutes without a touch. Tap Take control to carry on.")
         _lease["until"] = now + LEASE
+        if touch:
+            _lease["touched"] = now
+    _stay(now)
 
 
 def give(params=None, home: Path | None = None, now: float | None = None) -> dict:
+    """The person hands the browser back. Says whether Hermes tried to use it meanwhile, so the app can offer to
+    tell it to carry on. Handing back what has already gone back is not an error."""
     global _lease
-    renew((params or {}).get("token"), now)
+    now = now or time.time()
     with _lock:
+        held = _left(now) > 0
+        if held:
+            renew((params or {}).get("token"), now)
         _lease = None
-    return {"control": "hermes"}
+    if held:
+        _stay(now, at_once=True)
+    return {"control": "hermes", "waiting": waiting(now)}
 
 
 def hold(tool_name: str = "", args=None, session_id: str = "", now: float | None = None, **_) -> dict | None:
     """Before each tool Hermes runs. A browser tool is refused while the person has the browser. Otherwise it is
     only noted that Hermes is at work there, so the app can show its view without being asked to."""
-    global _last
+    global _last, _waiting
     if tool_name not in TOOLS:
         return None
     now = now or time.time()
     if who(now) == "you":
+        with _lock:  # which chat was turned away and how often, never what it was trying to do
+            _waiting = {"session": str(session_id or ""), "count": (_waiting or {}).get("count", 0) + 1, "at": now}
         return {"action": "block", "message": HELD}
     with _lock:
         _last = {"session": str(session_id or ""), "at": now}
+        _waiting = None  # it is back in the browser, so it is no longer waiting to hear
     return None
+
+
+def waiting(now: float | None = None) -> dict | None:
+    """The chat whose browser steps were turned away and has not been back since. Old news after half an hour."""
+    now = now or time.time()
+    with _lock:
+        if not _waiting or now - _waiting["at"] > 1800:
+            return None
+        return {"session": _waiting["session"], "count": _waiting["count"]}
 
 
 def doing(now: float | None = None) -> dict | None:
@@ -133,21 +194,63 @@ def _config(home: Path) -> str:
     return block.group(1) if block else ""
 
 
-def profile(home: Path) -> Path:
+def profile(home: Path) -> Path | None:
+    """The one profile every chat shares, when Hermes's config names one. A relative name is inside Hermes's own
+    folder, as Hermes reads it."""
     named = re.search(r"^\s+user_data_dir:\s*['\"]?([^'\"\n#]+)", _config(home), re.M)
-    return Path(named.group(1).strip()).expanduser() if named and named.group(1).strip() else home / "agent-browser-profile"
+    if not named or not named.group(1).strip():
+        return None
+    place = Path(named.group(1).strip()).expanduser()
+    return place if place.is_absolute() else home / place
 
 
-def door(home: Path) -> tuple[int, str] | None:
-    """The DevTools door of Hermes's own browser, or None when it isn't running. Never the person's own Chrome."""
+def doors(home: Path) -> list[tuple[int, str]]:
+    """The DevTools doors of the browsers Hermes keeps for itself, the newest first. Never the person's own Chrome.
+
+    With nothing named in its config, Hermes starts a fresh browser for each chat in a throwaway profile under its
+    own cache folder. With a profile named, every chat shares that one."""
     if re.search(r"^\s+use_real_profile:\s*(true|yes|on)\s*$", _config(home), re.M | re.I):
         raise Wrong("Hermes is set to use your own Chrome profile, so there is no view of it here. "
                     "The view only ever shows the browser Hermes keeps for itself.")
+    places = [p for p in (profile(home), home / "agent-browser-profile") if p]
     try:
-        port, path = (profile(home) / "DevToolsActivePort").read_text("utf-8").split()[:2]
-        return int(port), path
+        places += [p for p in (home / "cache" / "browser" / "chromium").iterdir() if p.is_dir()]
+    except OSError:
+        pass
+    found = {}
+    for place in places:
+        try:
+            note = place / "DevToolsActivePort"
+            port, path = note.read_text("utf-8").split()[:2]
+            found[(int(port), path)] = max(found.get((int(port), path), 0), note.stat().st_mtime)
+        except (OSError, ValueError):
+            continue
+    return sorted(found, key=found.get, reverse=True)
+
+
+_known: dict[tuple[int, str], float] = {}
+
+
+def _is(port: int, path: str, now: float | None = None) -> bool:
+    """Whether the browser answering at this door is the one that wrote the note. A browser that died leaves its
+    note behind, and its port can be handed to something else."""
+    now = now or time.time()
+    if now - _known.get((port, path), 0) < 15:
+        return True
+    try:
+        told = _ask(port, "version", timeout=2.0)
     except (OSError, ValueError):
-        return None
+        return False
+    if not isinstance(told, dict) or not str(told.get("webSocketDebuggerUrl") or "").endswith(path):
+        return False
+    _known[(port, path)] = now
+    return True
+
+
+def _title(tab: dict) -> str:
+    """A page's title. Hermes marks the tab it is working in with a horse at the front, which is taken off."""
+    title = str(tab.get("title") or "")
+    return (title[1:].lstrip() if title[:1] == "\U0001F434" else title)[:120]
 
 
 def site(url: str) -> str:
@@ -159,9 +262,13 @@ def site(url: str) -> str:
         return ""
 
 
+# Straight to this computer. A proxy set for the rest of the system is never asked to carry a word of this.
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _ask(port: int, what: str, timeout: float = 4.0):
-    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/json/{what}", method="PUT"),
-                                timeout=timeout) as r:
+    with _direct.open(urllib.request.Request(f"http://127.0.0.1:{port}/json/{what}", method="PUT"),
+                      timeout=timeout) as r:
         body = r.read()
     try:
         return json.loads(body)
@@ -169,12 +276,21 @@ def _ask(port: int, what: str, timeout: float = 4.0):
         return body.decode("utf-8", "replace")
 
 
-def _tabs(port: int) -> list[dict]:
-    try:
-        listed = _ask(port, "list")
-    except OSError:
-        return []
-    return [t for t in listed if isinstance(t, dict) and t.get("type") == "page"] if isinstance(listed, list) else []
+def _tabs(home: Path) -> list[dict]:
+    """Every tab of every browser Hermes has open. A tab's name here carries which browser it is in, and only a
+    name from this list is ever acted on."""
+    out = []
+    for port, path in doors(home):
+        if not _is(port, path):
+            continue
+        try:
+            listed = _ask(port, "list")
+        except (OSError, ValueError):
+            continue
+        for t in listed if isinstance(listed, list) else []:
+            if isinstance(t, dict) and t.get("type") == "page" and t.get("id"):
+                out.append({**t, "port": port, "tab": str(t["id"]), "id": f"{port}:{t['id']}"})
+    return out
 
 
 class Page:
@@ -234,16 +350,16 @@ class Page:
                 pass
 
 
-def _page(port: int, tab: str) -> Page:
+def _page(tab: dict) -> Page:
     """The connection to a tab, kept between pictures and dropped when nobody has asked for a while."""
     with _lock:
         for k, p in list(_pages.items()):
-            if time.time() - p.used > 20 and k != tab:
+            if time.time() - p.used > 20 and k != tab["id"]:
                 p.close()
                 del _pages[k]
-        p = _pages.get(tab)
+        p = _pages.get(tab["id"])
         if p is None:
-            p = _pages[tab] = Page(port, tab)
+            p = _pages[tab["id"]] = Page(tab["port"], tab["tab"])
         return p
 
 
@@ -254,18 +370,15 @@ def _drop(tab: str) -> None:
         p.close()
 
 
-def _on(home: Path | None, tab=None) -> tuple[int, dict, list[dict]]:
-    """The browser's door, the tab meant, and all its tabs. Says so plainly when there is nothing to show."""
-    where = door(home or _home())
-    tabs = _tabs(where[0]) if where else []
-    if not where or not tabs:
+def _on(home: Path | None, tab=None) -> tuple[dict, list[dict]]:
+    """The tab meant, and the tabs of the browser it is in. Says so plainly when there is nothing to show."""
+    tabs = _tabs(home or _home())
+    if not tabs:
         raise Wrong("Hermes’s browser isn’t open right now.")
-    if tab is None:
-        return where[0], tabs[0], tabs
-    for t in tabs:
-        if t.get("id") == tab:
-            return where[0], t, tabs
-    raise Wrong("That tab has closed.")
+    mine = tabs[0] if tab is None else next((t for t in tabs if t["id"] == tab), None)
+    if mine is None:
+        raise Wrong("That tab has closed.")
+    return mine, [t for t in tabs if t["port"] == mine["port"]]
 
 
 def _try(tab: str, work):
@@ -285,24 +398,24 @@ def status(params=None, home: Path | None = None, now: float | None = None) -> d
     """Whether there is a browser to look at, who has it, and its tabs by title and site."""
     now = now or time.time()
     out = {"open": False, "control": who(now), "tabs": [], "doing": doing(now)}
+    out["waiting"] = waiting(now)
     with _lock:
-        if _lease and now < _lease["until"]:
-            out["seconds_left"] = int(_lease["until"] - now)
+        if _left(now) > 0:
+            out["idle_left"] = int(_lease["touched"] + IDLE - now)
     try:
-        where = door(home or _home())
+        tabs = _tabs(home or _home())
     except Wrong as ex:
         return {**out, "why": str(ex)}
-    tabs = _tabs(where[0]) if where else []
     out["open"] = bool(tabs)
-    out["tabs"] = [{"id": t["id"], "title": str(t.get("title") or "")[:120], "site": site(str(t.get("url") or ""))}
-                   for t in tabs if t.get("id")]
+    out["tabs"] = [{"id": t["id"], "title": _title(t), "site": site(str(t.get("url") or ""))}
+                   for t in tabs]
     return out
 
 
 def frame(params=None, home: Path | None = None, now: float | None = None) -> dict:
     """A picture of one tab as it is now, small enough to send a few times a second."""
     q = params or {}
-    port, tab, _ = _on(home, q.get("tab"))
+    tab, _ = _on(home, q.get("tab"))
     width = q.get("width") if isinstance(q.get("width"), int) and not isinstance(q.get("width"), bool) else 720
     width = max(160, min(1600, width))
     quality = q.get("quality") if isinstance(q.get("quality"), int) and not isinstance(q.get("quality"), bool) else 55
@@ -314,7 +427,7 @@ def frame(params=None, home: Path | None = None, now: float | None = None) -> di
             pass
 
     def shoot():
-        page = _page(port, tab["id"])
+        page = _page(tab)
         view = page.call("Page.getLayoutMetrics").get("cssVisualViewport") or {}
         w, h = float(view.get("clientWidth") or 0), float(view.get("clientHeight") or 0)
         if w < 1 or h < 1:
@@ -323,9 +436,17 @@ def frame(params=None, home: Path | None = None, now: float | None = None) -> di
         shot = page.call("Page.captureScreenshot", format="jpeg", quality=quality, optimizeForSpeed=True, clip={
             "x": float(view.get("pageX") or 0), "y": float(view.get("pageY") or 0), "width": w, "height": h,
             "scale": scale})
-        return {"jpeg": shot["data"], "width": int(w * scale), "height": int(h * scale)}
-    return {**_try(tab["id"], shoot), "tab": tab["id"], "title": str(tab.get("title") or "")[:120],
-            "site": site(str(tab.get("url") or "")), "control": who(now), "at": int((now or time.time()) * 1000)}
+        return {"jpeg": shot["data"], "width": int(w * scale), "height": int(h * scale), "view_width": int(w),
+                "view_height": int(h)}
+    return {**_try(tab["id"], shoot), "tab": tab["id"], "title": _title(tab),
+            "site": site(str(tab.get("url") or "")), "control": who(now), "at": int((now or time.time()) * 1000),
+            "idle_left": _idle_left(now)}
+
+
+def _idle_left(now: float | None) -> int | None:
+    now = now or time.time()
+    with _lock:
+        return int(_lease["touched"] + IDLE - now) if _left(now) > 0 else None
 
 
 def _share(v, name: str) -> float:
@@ -337,20 +458,20 @@ def _share(v, name: str) -> float:
 def act(params=None, home: Path | None = None, now: float | None = None) -> dict:
     """One thing the person did on the picture, passed to the page. Refused unless they hold the browser."""
     q = params or {}
-    renew(q.get("token"), now)
+    renew(q.get("token"), now, touch=True)
     do = q.get("do")
     if do not in ("tap", "scroll", "text", "key", "back", "forward", "reload", "switch", "close"):
         raise Wrong("The app asked for something the browser view doesn’t do.")
-    port, tab, tabs = _on(home, q.get("tab"))
+    tab, tabs = _on(home, q.get("tab"))
     tid = tab["id"]
     if do == "switch":
-        _ask(port, f"activate/{tid}")
+        _ask(tab["port"], f"activate/{tab['tab']}")
         return {"ok": True, "tab": tid}
     if do == "close":
         if len(tabs) <= 1:
             raise Wrong("That is the browser’s last tab. It stays, so the browser keeps a window.")
         _drop(tid)
-        _ask(port, f"close/{tid}")
+        _ask(tab["port"], f"close/{tab['tab']}")
         return {"ok": True}
     if do == "text":
         text = q.get("text")
@@ -362,7 +483,7 @@ def act(params=None, home: Path | None = None, now: float | None = None) -> dict
         x, y = _share(q.get("x"), "x"), _share(q.get("y"), "y")
 
     def work():
-        page = _page(port, tid)
+        page = _page(tab)
         if do in ("tap", "scroll"):
             view = page.call("Page.getLayoutMetrics").get("cssVisualViewport") or {}
             px, py = x * float(view.get("clientWidth") or 0), y * float(view.get("clientHeight") or 0)

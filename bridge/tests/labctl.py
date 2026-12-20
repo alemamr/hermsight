@@ -107,7 +107,7 @@ def install(hermes=None, home=None):
     return sorted(r for r in roots if r != home and r not in home.parents and len(r.parts) > 2)
 
 
-def profile(folder, home=None, reads=()):
+def profile(folder, home=None, reads=(), browser=False):
     """The macOS sandbox rules for a lab's gateway and everything it starts. Later rules win over earlier ones."""
     home = (home or real_home()).resolve()
     q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
@@ -138,6 +138,17 @@ def profile(folder, home=None, reads=()):
         '(allow network-outbound (remote unix-socket (subpath "/private/var/run")) '
         '(remote unix-socket (subpath "/var/run")))',
     ]
+    if browser:
+        # Chrome will not start without a lock of its own, which it keeps in the Mac's per-user temporary folder
+        # whatever it is told about temporary folders. That one folder of Chrome's, and nothing beside it.
+        own = r'#"^(/private)?/var/folders/[^/]+/[^/]+/T/(com\.google\.chrome\.for\.testing|org\.chromium\.Chromium)\.[A-Za-z0-9]+(/|$)"'
+        lines += [
+            "; Chrome's own lock folder, so Hermes's browser can run inside the lab.",
+            f"(allow file-write* (regex {own}))",
+            f"(allow network-bind (local unix-socket (regex {own})))",
+            f"(allow network-inbound (local unix-socket (regex {own})))",
+            f"(allow network-outbound (remote unix-socket (regex {own})))",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -166,10 +177,12 @@ def alive(pid):
 
 def up(a):
     folder = guard(a.home)
+    browses = False
     if a.scenario:
         sys.path.insert(0, str(HERE))
         import scenario
-        scenario.load(a.scenario)  # a mistake in the file is reported now, before anything is started
+        # A mistake in the file is reported now, before anything is started.
+        browses = scenario.load(a.scenario).browses
     folder.mkdir(parents=True, exist_ok=True)
     mark = folder / MARK
     if mark.is_file():
@@ -179,11 +192,19 @@ def up(a):
     (folder / "tmp").mkdir(exist_ok=True)
     sandbox = folder / "lab.sb"
     if sys.platform == "darwin" and shutil.which("sandbox-exec"):
-        sandbox.write_text(profile(folder, reads=install()), "utf-8")
+        sandbox.write_text(profile(folder, reads=install(), browser=browses), "utf-8")
     else:
         print("This computer has no sandbox-exec, so the lab is NOT confined to its folder.", file=sys.stderr)
     (folder / "play").unlink(missing_ok=True)
+    # Hermes's browser helper talks over a socket that is a file, and such a file's whole path has to fit in about
+    # a hundred characters. It gets the shortest folder the lab can offer.
+    (folder / "r").mkdir(exist_ok=True)
+    if browses and len(str(folder)) > 68:
+        raise Refused(f"{folder} is too long a path for a lab that uses the browser. Its browser helper keeps a "
+                      "socket inside the lab, and the whole path of a socket has to fit in about a hundred "
+                      "characters. Pick a folder whose path is under 68 characters.")
     env = {**os.environ, "LAB_ROOT": str(folder), "LAB_PORT": str(a.port), "TMPDIR": str(folder / "tmp"),
+           "BH_RUNTIME_DIR": str(folder / "r"),
            "LAB_HOLD": "1" if a.hold and a.scenario else "",
            "LAB_SANDBOX": str(sandbox) if sandbox.exists() else "", "LAB_SCENARIO": str(pathlib.Path(a.scenario).resolve())
            if a.scenario else ""}

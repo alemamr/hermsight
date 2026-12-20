@@ -1,0 +1,66 @@
+{
+ "name": "A sign-in Hermes needs a hand with",
+ "browser": {
+  "headed": true
+ },
+ "events": [
+  {
+   "at": 4,
+   "chat": "Send my application to Northwind",
+   "title": "Apply to Northwind",
+   "steps": [
+    {
+     "browse": "sign-in"
+    },
+    {
+     "loop": {
+      "browse": ".",
+      "times": 20,
+      "every": 9
+     }
+    },
+    {
+     "say": "The site wants a 6-digit code it texted to you, and I can’t read your texts. Open the browser from here and enter it, then tell me to carry on."
+    }
+   ]
+  }
+ ],
+ "replies": [
+  {
+   "match": "handed it back|carry on",
+   "steps": [
+    {
+     "wait": 2
+    },
+    {
+     "browse": "."
+    },
+    {
+     "say": "Thanks. The page says you’re signed in, so I sent the application."
+    }
+   ]
+  },
+  {
+   "match": "open|again",
+   "steps": [
+    {
+     "browse": "sign-in"
+    },
+    {
+     "wait": 20
+    },
+    {
+     "browse": "."
+    },
+    {
+     "say": "The page is open."
+    }
+   ]
+  }
+ ],
+ "otherwise": [
+  {
+   "say": "Done."
+  }
+ ]
+}

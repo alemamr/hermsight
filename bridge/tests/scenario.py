@@ -19,7 +19,10 @@ import re
 CHUNK = 20
 # Hermes refuses a model with a smaller window than this (since the update of 2026-12-19).
 LEAST_CONTEXT = 64000
-KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail", "tool")
+KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail", "tool",
+         "browse")
+# Pages the lab serves itself, for Hermes's browser to open. A lab reaches nothing beyond this computer.
+PAGES = ("sign-in", "fares")
 MANY = [
     {"question": "What would help most right now? (I'll go deep on this)", "multi_select": True,
      "choices": ["Job search momentum, with follow-ups and new openings", "Game progress: push the next release forward",
@@ -81,6 +84,8 @@ def _word(text):
         return {"tool": {"name": rest.split()[0] if rest else "", "arguments": {}}}
     if w == "CODE":
         return {"code": rest or "the site"}
+    if w == "BROWSE":
+        return {"browse": rest or "."}
     if w == "SAY":
         return {"say": rest or "Done."}
     return {"say": text.strip() or "Done."}
@@ -136,19 +141,28 @@ def steps(v, where="steps"):
             # The same thing again and again: a run that has stopped getting anywhere and goes on spending.
             lp = s["loop"] if isinstance(s["loop"], dict) else {}
             times = lp.get("times", 20)
-            if not str(lp.get("run") or "").strip() or isinstance(times, bool) or not isinstance(times, int) \
-                    or not 2 <= times <= 200:
-                raise Wrong(f"{here}: loop is {{\"run\": \"a command\", \"times\": 2 to 200, \"every\": seconds}}")
+            again = {"run": str(lp["run"])} if str(lp.get("run") or "").strip() else \
+                {"browse": "."} if lp.get("browse") == "." else None
+            if again is None or isinstance(times, bool) or not isinstance(times, int) or not 2 <= times <= 200:
+                raise Wrong(f"{here}: loop is {{\"run\": \"a command\", \"times\": 2 to 200, \"every\": seconds}}, "
+                            "or the same with \"browse\": \".\" in place of the command")
             gap = min(CHUNK, seconds(lp.get("every", 3), here))
             for _ in range(times):
                 if gap > 0:
                     out.append({"wait": gap})
-                out.append({"run": str(lp["run"])})
+                out.append(dict(again))
         elif kind == "tool":
             t = s["tool"] if isinstance(s["tool"], dict) else {}
             if not str(t.get("name") or "").strip() or not isinstance(t.get("arguments", {}), dict):
                 raise Wrong(f"{here}: tool is {{\"name\": \"a tool Hermes has\", \"arguments\": {{…}}}}")
             out.append({"tool": {"name": str(t["name"]).strip(), "arguments": t.get("arguments") or {}}})
+        elif kind == "browse":
+            # Hermes's own browser opens one of the lab's pages, or with "." looks at the page as it is now.
+            page = str(s["browse"] or ".").strip()
+            if page != "." and page not in PAGES:
+                raise Wrong(f"{here}: browse is one of the lab's pages ({', '.join(PAGES)}), or \".\" to look at "
+                            "the page as it is")
+            out.append({"browse": page})
         elif kind == "long":
             parts = 12 if s["long"] is True else s["long"]
             if isinstance(parts, bool) or not isinstance(parts, int) or not 1 <= parts <= 400:
@@ -174,7 +188,7 @@ class Scenario:
         d = d if d is not None else {}
         if not isinstance(d, dict):
             raise Wrong(f"{name}: the file must hold one object")
-        unknown = sorted(set(d) - {"name", "speed", "context", "jobs", "boards", "seed", "events", "replies", "otherwise"})
+        unknown = sorted(set(d) - {"name", "speed", "context", "jobs", "boards", "seed", "events", "replies", "otherwise", "browser"})
         if unknown:
             raise Wrong(f"{name}: unknown key(s) {', '.join(unknown)}")
         self.name = str(d.get("name") or name)
@@ -192,6 +206,13 @@ class Scenario:
         if len(set(names)) != len(names):
             raise Wrong(f"{name}: two jobs share a name")
         self.boards = self._boards(d.get("boards") or {})
+        # How Hermes's own browser runs in this lab: in a window, as on a desk, or without one.
+        b = d.get("browser") or {}
+        if not isinstance(b, dict) or set(b) - {"headed"} or not isinstance(b.get("headed", False), bool):
+            raise Wrong(f"{name}: browser is {{\"headed\": true or false}}")
+        self.headed = bool(b.get("headed", False))
+        # Whether Hermes's browser is used at all. The lab opens one more door for it, and only then.
+        self.browses = "browser" in d or '"browse"' in json.dumps(d) or "BROWSE" in json.dumps(d)
         self.seed = self._seed(d.get("seed") or {})
         self.events = sorted((self._event(e, i, names) for i, e in enumerate(d.get("events") or [])), key=lambda e: e["at"])
         self.replies = []
