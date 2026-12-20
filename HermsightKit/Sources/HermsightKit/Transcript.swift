@@ -174,6 +174,8 @@ public struct Transcript: Sendable, Equatable {
     /// Changes whenever `items` does, so views can react without comparing a whole conversation.
     public private(set) var version = 0
     public private(set) var isRunning = false
+    /// When the computer last said anything about this chat. Hermes can report a turn as running that does nothing.
+    public private(set) var lastActivity: Date?
     public private(set) var generation = 0
     public private(set) var lastSeq = 0
     public private(set) var epoch = ""
@@ -330,6 +332,8 @@ public struct Transcript: Sendable, Equatable {
             items.append(it)
         }
         isRunning = v["running"].bool ?? false
+        // Opened while Hermes says it is running: nothing is known about the turn but its last message.
+        lastActivity = items.compactMap(\.date).max() ?? (isRunning ? .now : nil)
         generation = v["execution_generation"].int ?? generation
         lastSeq = v["last_sequence"].int ?? 0
         epoch = v["replay_epoch"].string ?? ""
@@ -533,7 +537,24 @@ public struct Transcript: Sendable, Equatable {
     // MARK: Events
 
     /// Replayed and live events go through the same path; numbers already seen are ignored.
-    public mutating func apply(_ e: GatewayEvent) {
+    public mutating func apply(_ e: GatewayEvent) { apply(e, at: .now) }
+
+    /// Events that say how a chat stands, sent while it is running whether or not anything is happening.
+    static let chatter: Set<String> = [
+        "status.update", "session.info", "session.usage", "session.title", "session.control.update",
+        "notification.show",
+    ]
+
+    /// An event that happened earlier, fetched to catch up. It changes what is shown, not when the chat was last heard
+    /// from: a turn replayed on opening could otherwise look busy for minutes after it went silent.
+    public mutating func replay(_ e: GatewayEvent) {
+        let heard = lastActivity
+        apply(e, at: .now)
+        lastActivity = heard
+    }
+
+    public mutating func apply(_ e: GatewayEvent, at now: Date) {
+        if !Self.chatter.contains(e.type) { lastActivity = now }
         if let s = e.seq {
             if let ep = e.epoch, !epoch.isEmpty, ep != epoch {
                 needsReplay = true
@@ -1036,15 +1057,34 @@ extension Transcript {
 }
 
 extension Transcript {
-    /// Working on the reply, or with helpers still out. A chat is done only when both are.
-    public var isBusy: Bool { isRunning || agents.contains(where: \.isActive) }
+    /// Quiet this long while said to be running, a turn is called what it is. Helpers think longer between steps.
+    public static let quietAfter: TimeInterval = 120
+    public static let helpersQuietAfter: TimeInterval = 600
+
+    private func quiet(_ now: Date) -> TimeInterval { lastActivity.map { now.timeIntervalSince($0) } ?? 0 }
+
+    /// Said to be running, with nothing from the computer for two minutes.
+    public func isStalled(now: Date = .now) -> Bool { isRunning && quiet(now) > Self.quietAfter }
+
+    /// Working on the reply, or with helpers still out that were heard from lately. A chat is done when neither is.
+    public var isBusy: Bool { isBusy(now: .now) }
+    public func isBusy(now: Date) -> Bool {
+        isRunning || agents.contains(where: \.isActive) && quiet(now) < Self.helpersQuietAfter
+    }
+
+    /// What the app says a running chat is doing. Never "working" for a turn that has gone silent.
+    public func workingText(now: Date = .now) -> String {
+        if isStalled(now: now) { return "No activity for \(Int((quiet(now) / 60).rounded())) min" }
+        return live?.text ?? "Working"
+    }
 
     /// What the Lock Screen card says.
-    public var cardStatus: String {
-        if let l = live?.text, isRunning { return l }
-        if isRunning { return "Writing" }
+    public var cardStatus: String { cardStatus(now: .now) }
+    public func cardStatus(now: Date) -> String {
+        if isRunning { return isStalled(now: now) ? workingText(now: now) : live?.text ?? "Writing" }
         let n = agents.filter(\.isActive).count
-        if n > 0 { return n == 1 ? "1 helper working" : "\(n) helpers working" }
+        if n > 0, isBusy(now: now) { return n == 1 ? "1 helper working" : "\(n) helpers working" }
+        if n > 0 { return "No activity for \(Int((quiet(now) / 60).rounded())) min" }
         return "Done"
     }
 }

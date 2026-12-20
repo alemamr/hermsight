@@ -213,23 +213,33 @@ private struct RunningSection: View {
         if !rows.isEmpty {
             Section("Working now") {
                 ForEach(rows) { r in
-                    let live = app.openStore(r.id)?.transcript.live
+                    let t = app.openStore(r.id)?.transcript
+                    let live = t?.live
                     Button {
                         app.openChat(r.id)
                     } label: {
-                        HStack(spacing: 12) {
-                            if let k = live?.kind { WorkGlyph(kind: k, live: true) } else { ProgressView() }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.title).font(.body).lineLimit(1)
-                                if let s = live?.text ?? (r.model.isEmpty ? nil : r.model) {
-                                    Text(s)
+                        // Redrawn every half minute, so a turn that has gone silent stops being called working.
+                        Ticking {
+                            let stalled = t?.isStalled() ?? false
+                            HStack(spacing: 12) {
+                                if stalled {
+                                    Image(systemName: "pause.circle").foregroundStyle(.secondary).font(.title3)
+                                } else if let k = live?.kind {
+                                    WorkGlyph(kind: k, live: true)
+                                } else {
+                                    ProgressView()
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(r.title).font(.body).lineLimit(1)
+                                    // Hermes says it's running but this phone hasn't heard how yet.
+                                    Text(t?.workingText() ?? "Checking…")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                             }
+                            .accessibilityElement(children: .combine)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                     .tint(.primary)
                 }

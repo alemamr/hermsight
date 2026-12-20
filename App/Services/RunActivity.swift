@@ -43,7 +43,7 @@ final class RunActivity {
         if let card = cards[s.id] {
             guard state != card.last else { return }
             cards[s.id]?.last = state
-            Task { await Self.push(card.id, state) }
+            Task { await Self.push(card.id, state, quietBy: t.lastActivity) }
             return
         }
         // Short answers don't need a Lock Screen card; tool work does.
@@ -55,9 +55,16 @@ final class RunActivity {
         if let made { cards[s.id] = Card(id: made.id, last: state) }
     }
 
-    nonisolated private static func push(_ id: String, _ s: RunActivityAttributes.ContentState) async {
+    /// Marked out of date two minutes after the computer last said anything, so even a card the app can't redraw
+    /// stops looking busy.
+    nonisolated private static func push(
+        _ id: String, _ s: RunActivityAttributes.ContentState, quietBy last: Date?
+    )
+        async
+    {
+        let stale = (last ?? .now).addingTimeInterval(Transcript.quietAfter)
         for a in Activity<RunActivityAttributes>.activities where a.id == id {
-            await a.update(.init(state: s, staleDate: .now.addingTimeInterval(15 * 60)))
+            await a.update(.init(state: s, staleDate: max(stale, .now.addingTimeInterval(5))))
         }
     }
 

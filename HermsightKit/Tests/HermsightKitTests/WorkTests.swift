@@ -210,3 +210,71 @@ private func tool(_ t: Transcript) -> ToolRun? {
         #expect(!a.running && a.code == 1 && a.lines == ["bad"])
     }
 }
+
+/// The owner often saw "working" while Hermes did nothing. Reproduced in the lab: after a restart Hermes marked a chat
+/// as running to deliver a helper's report, then never ran the turn. Hermes kept saying "running" for minutes.
+struct PhantomWorkTests {
+    private func ev(_ type: String, _ p: JSONValue = [:]) -> GatewayEvent {
+        GatewayEvent(type: type, sessionID: "s", payload: p, seq: nil, epoch: nil, generation: nil)
+    }
+
+    @Test func aTurnThatSaysNothingForTwoMinutesIsNotCalledWorking() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var t = Transcript()
+        t.apply(ev("message.start"), at: start)
+        #expect(t.workingText(now: start.addingTimeInterval(30)) != "")
+        #expect(!t.isStalled(now: start.addingTimeInterval(110)))
+        #expect(t.isStalled(now: start.addingTimeInterval(130)))
+        #expect(t.workingText(now: start.addingTimeInterval(4 * 60 + 10)) == "No activity for 4 min")
+        // Hermes keeps saying how a running chat stands. That isn't progress, and in the lab it hid a silent turn.
+        for type in ["status.update", "session.info", "session.usage", "session.control.update"] {
+            t.apply(ev(type, ["running": true]), at: start.addingTimeInterval(200))
+        }
+        #expect(t.isStalled(now: start.addingTimeInterval(210)))
+        // Real work from the computer for this chat means it is doing something again.
+        t.apply(ev("message.delta", ["text": "Still here"]), at: start.addingTimeInterval(300))
+        #expect(!t.isStalled(now: start.addingTimeInterval(320)))
+    }
+
+    @Test func aChatOpenedWhileHermesSaysRunningCountsFromItsLastMessage() {
+        let now = Date.now
+        var t = Transcript()
+        t.load([
+            "running": true,
+            "display_messages": [
+                [
+                    "role": "user", "text": "Check the sites", "row_id": 1,
+                    "timestamp": .number(now.timeIntervalSince1970 - 600),
+                ]
+            ],
+        ])
+        #expect(t.isRunning)
+        #expect(t.isStalled(now: now))
+        #expect(t.workingText(now: now) == "No activity for 10 min")
+        #expect(t.cardStatus(now: now) == "No activity for 10 min")
+    }
+
+    @Test func catchingUpOnOpeningIsNotNewActivity() {
+        let now = Date.now
+        var t = Transcript()
+        t.load([
+            "running": true,
+            "display_messages": [
+                [
+                    "role": "user", "text": "Check the sites", "row_id": 1,
+                    "timestamp": .number(now.timeIntervalSince1970 - 400),
+                ]
+            ],
+        ])
+        t.replay(ev("message.start"))
+        t.replay(ev("message.delta", ["text": "Starting"]))
+        #expect(t.isStalled(now: now), "what happened minutes ago, fetched now, is not activity now")
+    }
+
+    @Test func aRealTurnStaysWorking() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        #expect(!t.isStalled(now: .now))
+        #expect(t.workingText(now: .now) != "No activity for 0 min")
+    }
+}

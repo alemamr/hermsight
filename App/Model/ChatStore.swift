@@ -136,7 +136,7 @@ enum ChatRow: Identifiable, Hashable {
                 var trusted = false
                 if r["snapshot_required"].bool != true, r["truncated"].bool != true {
                     mutate { t in
-                        for e in r["events"].array ?? [] { if let e = GatewayEvent(e) { t.apply(e) } }
+                        for e in r["events"].array ?? [] { if let e = GatewayEvent(e) { t.replay(e) } }
                         t.replayed(
                             upTo: r["last_sequence"].int ?? t.lastSeq, epoch: r["replay_epoch"].string ?? t.epoch)
                         for q in r["open_requests"].array ?? [] {
@@ -356,7 +356,7 @@ enum ChatRow: Identifiable, Hashable {
         mutate { t in
             for var e in events[start...] where ["message.delta", "tool.start", "tool.complete"].contains(e.type) {
                 e.seq = nil
-                t.apply(e)
+                t.replay(e)
             }
         }
     }

@@ -374,6 +374,10 @@ struct Banner: Identifiable, Hashable {
                 try? await Task.sleep(for: .seconds(20))
                 guard let self, !Task.isCancelled, self.connection == .online else { return }
                 if self.isActive { await self.inbox.refresh() }
+                // The Lock Screen card is redrawn too, so a turn that went silent stops saying it's working.
+                for c in self.stores.values where c.transcript.isRunning || !c.transcript.agents.isEmpty {
+                    RunActivity.shared.update(c)
+                }
             }
         }
     }

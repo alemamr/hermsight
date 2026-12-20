@@ -476,7 +476,11 @@ struct ChatListRow: View {
                 if let live, live.waiting {
                     pill("Needs you", "hand.raised.fill", .orange)
                 } else if row.isActive {
-                    pill(live?.text ?? "Working", live?.kind?.symbol ?? "bolt.fill", .blue)
+                    let t = store?.transcript
+                    let stalled = t?.isStalled() ?? false
+                    pill(
+                        t?.workingText() ?? "Checking…", stalled ? "pause.circle" : live?.kind?.symbol ?? "bolt.fill",
+                        stalled ? .secondary : .blue)
                 } else if !row.preview.isEmpty, row.preview != row.title {
                     Text(row.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }

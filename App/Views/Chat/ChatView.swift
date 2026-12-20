@@ -151,9 +151,11 @@ private struct ChatTitle: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(store.title).font(.headline).lineLimit(1)
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(status).contentTransition(.opacity)
+            Ticking {
+                HStack(spacing: 5) {
+                    Circle().fill(color).frame(width: 7, height: 7)
+                    Text(status).contentTransition(.opacity)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -165,7 +167,7 @@ private struct ChatTitle: View {
     private var status: String {
         let t = store.transcript
         if !t.prompts.isEmpty { return "Needs you" }
-        if t.isRunning { return "Working" }
+        if t.isRunning { return t.isStalled() ? t.workingText() : "Working" }
         if app.isDemo { return "Sample chat" }
         switch app.connection {
         case .online:
@@ -181,7 +183,7 @@ private struct ChatTitle: View {
     private var color: Color {
         let t = store.transcript
         if !t.prompts.isEmpty { return .orange }
-        if t.isRunning { return .blue }
+        if t.isRunning { return t.isStalled() ? .secondary : .blue }
         return app.connection == .online ? .green : .secondary
     }
 }

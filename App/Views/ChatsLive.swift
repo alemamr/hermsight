@@ -43,7 +43,7 @@ private struct LiveCard: View {
                     WorkGlyph(kind: live?.kind ?? .memory, live: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.headline).lineLimit(1)
-                        Text(live?.text ?? "Working")
+                        Text(t?.workingText() ?? "Checking…")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
