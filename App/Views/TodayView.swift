@@ -325,9 +325,12 @@ struct InboxRow: View {
                     // What the report calls itself leads, with the job it came from small beneath it.
                     let headline = event.headline
                     // A headline is a sentence, and gets the room to be read whole.
-                    TitleAndDate(
-                        title: ranOut ? event.expiredTitle : headline ?? event.displayTitle, date: event.date.relative,
-                        bold: unread, lines: headline == nil || ranOut ? 1 : 3)
+                    Ticking {
+                        TitleAndDate(
+                            title: ranOut ? event.expiredTitle : headline ?? event.displayTitle,
+                            date: event.date.relative,
+                            bold: unread, lines: headline == nil || ranOut ? 1 : 3)
+                    }
                     if ranOut {
                         Text(event.expiredDetail).font(.subheadline).foregroundStyle(.secondary)
                         Text("Ask again").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
@@ -487,7 +490,9 @@ private struct UpcomingSection: View {
                         LabeledContent {
                             // Said once and in words, never "next wk.". Read again every minute so it doesn't freeze.
                             TimelineView(.periodic(from: .now, by: 60)) { t in
-                                Text(ScheduleWords.next(j.nextRun!, now: t.date).replacingOccurrences(of: "next ", with: ""))
+                                Text(
+                                    ScheduleWords.next(j.nextRun!, now: t.date).replacingOccurrences(
+                                        of: "next ", with: ""))
                             }
                         } label: {
                             Label(j.displayName, systemImage: "clock").lineLimit(1)

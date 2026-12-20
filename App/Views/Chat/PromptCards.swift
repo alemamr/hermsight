@@ -261,6 +261,7 @@ private struct ApprovalWords: View {
             if steps.isEmpty {
                 if !reason.isEmpty {
                     Text(CommandExplainer.askedBecause(reason)).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 code
             } else {
@@ -281,6 +282,7 @@ private struct ApprovalWords: View {
                 .accessibilityElement(children: .combine)
                 if !reason.isEmpty {
                     Text(CommandExplainer.askedBecause(reason)).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
                     withAnimation(.snappy(duration: 0.2)) { showing.toggle() }

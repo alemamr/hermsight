@@ -1,5 +1,5 @@
 name: hermsight-push
-version: "1.13.0"
+version: "1.13.1"
 description: "Tells the Hermsight iPhone app when a task finishes, fails, or needs an answer. Every event is logged before it is sent, and sending is retried."
 author: "Hermsight"
 kind: standalone

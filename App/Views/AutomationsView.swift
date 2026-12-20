@@ -286,7 +286,7 @@ private struct RunRow: View {
             }
             Spacer(minLength: 8)
             if !(run.isMissed && explains) {
-                Text(run.time()).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                Ticking { Text(run.time()).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
             }
         }
         .accessibilityElement(children: .combine)
