@@ -3,8 +3,27 @@ import HermsightKit
 import Observation
 
 @Observable final class BoardsModel {
+    /// A board Hermes has been asked for and has not saved yet.
     nonisolated struct Pending: Codable, Sendable, Identifiable, Hashable {
         var id: String, title: String, icon: String, accent: String, chatID: String, createdAt: Date
+        /// What Hermes was asked, so the same thing can be asked again.
+        var prompt: String?
+        /// The chat as Hermes knows it, so it can be found again after the app has been closed.
+        var sessionID: String?
+    }
+
+    /// One tile on the Boards screen. A board being built and the same board once saved are different tiles with
+    /// different ids. They once shared the board's id, and the screen went on drawing "building" over a board
+    /// that was long finished, until the app was closed and opened again.
+    enum Tile: Identifiable {
+        case building(Pending)
+        case board(Board)
+        var id: String {
+            switch self {
+            case .building(let p): "building:" + p.id
+            case .board(let b): "board:" + b.id
+            }
+        }
     }
 
     nonisolated struct Cached: Codable, Sendable { var id: String, json: String, modified: Date?, edits: String? }
@@ -17,6 +36,10 @@ import Observation
     private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: "pinnedBoards") ?? []
     /// Jobs the reader said no to, or already made a board from, so they aren't offered again.
     private(set) var turnedDown: Set<String> = []
+    /// Builds whose folder has been looked at since Hermes stopped. Only then is "nothing was saved" a fact.
+    private(set) var checked: Set<String> = []
+    /// Builds acted out for the sample data, so every state can be seen and tested without a computer.
+    private(set) var staged: [String: BoardBuild.Facts] = [:]
     @ObservationIgnored unowned var app: AppModel!
     @ObservationIgnored private var edits: [String: BoardEdits] = [:]
     @ObservationIgnored private var unsaved: Set<String> = []
@@ -25,6 +48,7 @@ import Observation
     @ObservationIgnored private var soon: Task<Void, Never>?
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var flushing = false
+    @ObservationIgnored private var listedAt: Date?
 
     /// Pinned first, then most recently updated.
     var visible: [Board] {
@@ -39,6 +63,8 @@ import Observation
     }
 
     var waiting: [Pending] { pending.filter { p in !boards.contains { $0.id == p.id } } }
+    /// Everything the Boards screen shows, in order: what is being built, then what is there.
+    var tiles: [Tile] { waiting.map(Tile.building) + visible.map(Tile.board) }
     func board(_ id: String) -> Board? { boards.first { $0.id == id } }
     func isPinned(_ id: String) -> Bool { pinned.contains(id) }
 
@@ -57,6 +83,8 @@ import Observation
     func clear() {
         boards = []
         pending = []
+        checked = []
+        staged = [:]
         edits = [:]
         unsaved = []
         modified = [:]
@@ -133,11 +161,14 @@ import Observation
             }
             let done = pending.filter { p in ids.contains(p.id) }
             for p in done { app.pro.award(.built, p.id) }
-            if !done.isEmpty {
+            let named = noteSessions()
+            if !done.isEmpty || named {
                 pending.removeAll { p in ids.contains(p.id) }
+                checked.formIntersection(pending.map(\.id))
                 let v = pending
                 await DiskCache.shared.save(v, "boards-pending.json")
             }
+            listedAt = .now
             error = nil
             let waiting = !unsaved.isEmpty
             await flushEdits()
@@ -146,6 +177,23 @@ import Observation
                 app.updateWidgets()
             }
         } catch { if !error.isCancellation { self.error = boards.isEmpty ? error.friendly : nil } }
+    }
+
+    /// Keeps hold of the chat each build runs in, and catches up with any the app has not looked at since it
+    /// opened. Without this a build that failed while the app was closed has nothing to go on.
+    private func noteSessions() -> Bool {
+        var changed = false
+        for i in pending.indices where staged[pending[i].id] == nil {
+            if pending[i].sessionID == nil, let sid = app.openStore(pending[i].chatID)?.sessionID {
+                pending[i].sessionID = sid
+                changed = true
+            }
+            if let sid = pending[i].sessionID {
+                let c = app.chat(sid)
+                if !c.hasLoaded { c.open() }
+            }
+        }
+        return changed
     }
 
     func refreshSoon() {
@@ -220,34 +268,178 @@ import Observation
 
     func create(title: String, about: String, template: BoardPrompts.Template?, schedule: String) async throws -> String
     {
-        var id = BoardPrompts.slug(title)
+        let id = freshID(title)
+        try await begin(
+            id: id, title: title, icon: template?.icon ?? "sparkles", accent: template?.accent ?? "indigo",
+            ask: BoardPrompts.create(id: id, title: title, about: about, template: template),
+            keepCurrent: BoardPrompts.refresh(id: id, title: title, about: about), schedule: schedule)
+        return id
+    }
+
+    private func freshID(_ title: String) -> String {
+        let id = BoardPrompts.slug(title)
         if board(id) != nil || pending.contains(where: { $0.id == id }) {
-            id += "-" + UUID().uuidString.prefix(4).lowercased()
+            return id + "-" + UUID().uuidString.prefix(4).lowercased()
         }
+        return id
+    }
+
+    /// Asks Hermes for the board and puts a tile up for it at once. False when nothing was asked.
+    @discardableResult
+    private func begin(
+        id: String, title: String, icon: String, accent: String, ask: String, keepCurrent: String, schedule: String
+    ) async throws -> Bool {
         if app.isDemo {
+            #if DEBUG
+                if Self.stagesBuilds {
+                    stage(.init(id: id, title: title, icon: icon, accent: accent, chatID: "demo-live", createdAt: .now))
+                    return true
+                }
+            #endif
             app.toast("Connect your Hermes to create real dashboards")
-            return id
+            return false
         }
         guard let api = app.api else { throw HermesError.closed }
         try await api.makeDirectory("~/.hermes/hermsight")
         try await api.makeDirectory(BoardPrompts.directory)
         if !schedule.isEmpty {
-            try await api.createCron(
-                name: "Board: \(title)", prompt: BoardPrompts.refresh(id: id, title: title, about: about),
-                schedule: schedule)
+            try await api.createCron(name: "Board: \(title)", prompt: keepCurrent, schedule: schedule)
         }
-        let chat = app.newChat(
-            draft: BoardPrompts.create(id: id, title: title, about: about, template: template), send: true, open: false)
+        let chat = app.newChat(draft: ask, send: true, open: false)
         chat.titleOverride = "Dashboard: \(title)"
         pending.append(
-            .init(
-                id: id, title: title, icon: template?.icon ?? "sparkles", accent: template?.accent ?? "indigo",
-                chatID: chat.id, createdAt: .now))
+            .init(id: id, title: title, icon: icon, accent: accent, chatID: chat.id, createdAt: .now, prompt: ask))
+        await savePending()
+        app.automations.refreshSoon()
+        return true
+    }
+
+    private func savePending() async {
         let v = pending
         await DiskCache.shared.save(v, "boards-pending.json")
-        app.automations.refreshSoon()
-        return id
     }
+
+    // MARK: A board being built
+
+    /// The chat a build runs in.
+    func chat(for p: Pending) -> ChatStore { app.chat(p.sessionID ?? p.chatID) }
+
+    /// What is known right now about a build.
+    func facts(_ p: Pending) -> BoardBuild.Facts {
+        if let f = staged[p.id] { return f }
+        let c = chat(for: p)
+        let t = c.transcript
+        var reply: String?
+        for item in t.items.reversed() {
+            if case .assistant(let text, let streaming) = item.content {
+                if !streaming, !text.isEmpty { reply = text }
+                break
+            }
+            if case .user = item.content { break }
+        }
+        return .init(
+            started: p.createdAt, running: t.isRunning || t.agents.contains(where: \.isActive),
+            asking: !t.prompts.isEmpty, doing: t.live?.text, reply: reply, checked: checked.contains(p.id),
+            online: app.connection == .online, known: c.sessionID == nil || c.hasLoaded || t.isRunning)
+    }
+
+    /// Looks in the boards folder once Hermes has stopped. If the board is there the tile becomes the board; if
+    /// not, that is now known and can be said.
+    func settle(_ id: String) async {
+        guard staged[id] == nil else { return }
+        let asked = Date.now
+        for _ in 0..<20 where refreshing { try? await Task.sleep(for: .milliseconds(250)) }
+        await refresh()
+        if let l = listedAt, l >= asked, pending.contains(where: { $0.id == id }) { checked.insert(id) }
+    }
+
+    /// Asks for the same board again, in a new chat. A run that is still going is stopped first.
+    func retry(_ p: Pending) async {
+        guard let i = pending.firstIndex(where: { $0.id == p.id }) else { return }
+        #if DEBUG
+            if staged[p.id] != nil {
+                pending[i].createdAt = .now
+                // The second try works, so the way out of a failure can be seen through to its end.
+                stage(pending[i], outcome: "")
+                return
+            }
+        #endif
+        let old = chat(for: p)
+        if old.transcript.isRunning { await old.stop() }
+        let ask = p.prompt ?? BoardPrompts.create(id: p.id, title: p.title, about: p.title, template: nil)
+        let chat = app.newChat(draft: ask, send: true, open: false)
+        chat.titleOverride = "Dashboard: \(p.title)"
+        pending[i].chatID = chat.id
+        pending[i].sessionID = nil
+        pending[i].prompt = ask
+        pending[i].createdAt = .now
+        checked.remove(p.id)
+        await savePending()
+    }
+
+    /// Asks Hermes, in the chat that already knows the task, what went wrong and to save the board if it can.
+    func askWhy(_ p: Pending) async {
+        guard let i = pending.firstIndex(where: { $0.id == p.id }), staged[p.id] == nil else { return }
+        chat(for: p).send(text: BoardBuild.askWhy(id: p.id))
+        pending[i].createdAt = .now
+        checked.remove(p.id)
+        await savePending()
+    }
+
+    /// Gives up on a build: stops the run if it is still going and takes away the automation made for the board,
+    /// so it does not turn up on its own later.
+    func remove(_ p: Pending) async {
+        if staged[p.id] == nil {
+            let c = chat(for: p)
+            if c.transcript.isRunning { await c.stop() }
+            if let api = app.api {
+                for j in jobs(for: p.id) { _ = try? await api.deleteCron(j.id) }
+            }
+        }
+        staged[p.id] = nil
+        checked.remove(p.id)
+        pending.removeAll { $0.id == p.id }
+        await savePending()
+        app.automations.refreshSoon()
+    }
+
+    #if DEBUG
+        /// With this set, the sample data acts out a build: three seconds of work, then a board. A title with
+        /// "fail" in it ends with nothing saved, "slow" is still going after a quarter of an hour, "lost" was
+        /// never answered and "question" stops to ask.
+        static let stagesBuilds = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_BUILDS"] != nil
+
+        private func stage(_ p: Pending, outcome: String? = nil) {
+            if !pending.contains(where: { $0.id == p.id }) { pending.append(p) }
+            let id = p.id
+            let how = outcome ?? p.title.lowercased()
+            staged[id] = .init(started: .now, running: true, doing: "Gathering what it needs")
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard pending.contains(where: { $0.id == id }) else { return }
+                let long = Date.now.addingTimeInterval(-15 * 60)
+                if how.contains("fail") {
+                    staged[id] = .init(
+                        started: p.createdAt, reply: "I could not reach the site, so I did not save a board.",
+                        checked: true)
+                } else if how.contains("slow") {
+                    staged[id] = .init(started: long, running: true, doing: "Reading a long page")
+                } else if how.contains("lost") {
+                    staged[id] = .init(started: long)
+                } else if how.contains("question") {
+                    staged[id] = .init(started: p.createdAt, running: true, asking: true)
+                } else {
+                    let json =
+                        #"{"version":1,"title":"\#(p.title)","icon":"\#(p.icon)","accent":"\#(p.accent)","#
+                        + #""summary":"Built just now.","widgets":[{"id":"n","type":"stats","title":"Now","items":"#
+                        + #"[{"label":"Found","value":"3"}]}]}"#
+                    put(id, json)
+                    pending.removeAll { $0.id == id }
+                    staged[id] = nil
+                }
+            }
+        }
+    #endif
 
     // MARK: Boards offered for scheduled jobs
 
@@ -262,36 +454,12 @@ import Observation
 
     /// Has Hermes build a board from what the job has reported, and keeps it current on `schedule`.
     func create(from idea: BoardIdeas.Idea, title: String, schedule: String) async throws {
-        var id = BoardPrompts.slug(title)
-        if board(id) != nil || pending.contains(where: { $0.id == id }) {
-            id += "-" + UUID().uuidString.prefix(4).lowercased()
-        }
-        if app.isDemo {
-            app.toast("Connect your Hermes to create real dashboards")
-            return
-        }
-        guard let api = app.api else { throw HermesError.closed }
-        try await api.makeDirectory("~/.hermes/hermsight")
-        try await api.makeDirectory(BoardPrompts.directory)
-        if !schedule.isEmpty {
-            try await api.createCron(
-                name: "Board: \(title)", prompt: BoardIdeas.refresh(id: id, title: title, job: idea.job),
-                schedule: schedule)
-        }
-        let chat = app.newChat(draft: BoardIdeas.create(id: id, title: title, job: idea.job), send: true, open: false)
-        chat.titleOverride = "Dashboard: \(title)"
-        pending.append(
-            .init(id: id, title: title, icon: idea.icon, accent: idea.accent, chatID: chat.id, createdAt: .now))
-        let v = pending
-        await DiskCache.shared.save(v, "boards-pending.json")
-        turnDown(idea)
-        app.automations.refreshSoon()
-    }
-
-    func dismissPending(_ id: String) {
-        pending.removeAll { $0.id == id }
-        let v = pending
-        Task { await DiskCache.shared.save(v, "boards-pending.json") }
+        let id = freshID(title)
+        let asked = try await begin(
+            id: id, title: title, icon: idea.icon, accent: idea.accent,
+            ask: BoardIdeas.create(id: id, title: title, job: idea.job),
+            keepCurrent: BoardIdeas.refresh(id: id, title: title, job: idea.job), schedule: schedule)
+        if asked, !app.isDemo { turnDown(idea) }
     }
 
     func jobs(for id: String) -> [CronJob] {

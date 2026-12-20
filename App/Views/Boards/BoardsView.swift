@@ -15,18 +15,25 @@ struct BoardsView: View {
             ScrollView {
                 let columns = [GridItem(.adaptive(minimum: 320), spacing: 14)]
                 LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(boards.waiting) { PendingTile(p: $0) }
-                    ForEach(boards.visible) { b in
-                        NavigationLink(value: b.id) {
-                            BoardTile(
-                                board: b, changes: boards.changes[b.id]?.count ?? 0, pinned: boards.isPinned(b.id))
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(boards.isPinned(b.id) ? "Unpin" : "Pin to top", systemImage: "pin") {
-                                boards.togglePin(b.id)
+                    // One list with one id for each tile. A board being built and the board it becomes must never
+                    // share an id here, or the grid keeps drawing the old tile.
+                    ForEach(boards.tiles) { tile in
+                        switch tile {
+                        case .building(let p): PendingTile(p: p)
+                        case .board(let b):
+                            NavigationLink(value: b.id) {
+                                BoardTile(
+                                    board: b, changes: boards.changes[b.id]?.count ?? 0, pinned: boards.isPinned(b.id))
                             }
-                            Button("Update now", systemImage: "arrow.clockwise") { Task { await boards.refreshNow(b) } }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(boards.isPinned(b.id) ? "Unpin" : "Pin to top", systemImage: "pin") {
+                                    boards.togglePin(b.id)
+                                }
+                                Button("Update now", systemImage: "arrow.clockwise") {
+                                    Task { await boards.refreshNow(b) }
+                                }
+                            }
                         }
                     }
                 }
@@ -280,48 +287,205 @@ struct BoardFromJob: View {
     }
 }
 
+/// A board Hermes is still building: what it is doing, for how long, and whether anything is wrong. Tapping it
+/// opens everything that can be done about it.
 private struct PendingTile: View {
     let p: BoardsModel.Pending
     @Environment(AppModel.self) private var app
     @Environment(BoardsModel.self) private var boards
-    /// Finished, yet no board file appeared: say so instead of spinning forever.
-    private var gaveUp: Bool {
-        let chat = app.chat(p.chatID)
-        return Date.now.timeIntervalSince(p.createdAt) > 20 && !chat.transcript.isRunning
-            && chat.transcript.items.contains {
-                if case .assistant = $0.content { return true }
-                return false
+    @State private var open = false
+    @State private var removing = false
+
+    var body: some View {
+        // The state depends on the clock as well as on Hermes, so it is looked at again as time passes.
+        TimelineView(.periodic(from: .now, by: 15)) { time in
+            let facts = boards.facts(p)
+            let build = BoardBuild(facts, now: time.date)
+            Button {
+                open = true
+            } label: {
+                HStack(spacing: 12) {
+                    BuildGlyph(build: build)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.title).font(.headline)
+                        Text(build.headline).font(.subheadline).foregroundStyle(.secondary)
+                        if build.isTicking {
+                            Text("Started \(Text(p.createdAt, style: .relative)) ago")
+                                .font(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                        } else if build.isProblem {
+                            Text("Tap for what you can do").font(.caption).foregroundStyle(.tint)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                .contentShape(.rect)
+                .accessibilityElement(children: .combine)
             }
+            .buttonStyle(.plain)
+            .contextMenu {
+                // A menu draws its own rows, so these are plain; the page behind the tile has the same choices.
+                ForEach(build.actions, id: \.self) { a in
+                    switch a {
+                    case .watch, .answer:
+                        Button(BuildActions.name(a, running: facts.running), systemImage: "text.bubble") {
+                            app.openChat(boards.chat(for: p).id)
+                        }
+                    case .retry:
+                        Button(BuildActions.name(a, running: facts.running), systemImage: "arrow.clockwise") {
+                            Task { await boards.retry(p) }
+                        }
+                    case .ask:
+                        Button(BuildActions.name(a, running: facts.running), systemImage: "questionmark.bubble") {
+                            Task { await boards.askWhy(p) }
+                        }
+                    case .remove:
+                        Button(BuildActions.name(a, running: facts.running), systemImage: "xmark", role: .destructive) {
+                            removing = true
+                        }
+                    }
+                }
+            }
+            .removes(p, running: facts.running, asking: $removing)
+            // Hermes has stopped: look for the board now, so "nothing was saved" is said only once it is true.
+            .task(id: !facts.running && facts.reply != nil && !facts.checked) {
+                if !facts.running, facts.reply != nil, !facts.checked { await boards.settle(p.id) }
+            }
+        }
+        .sheet(isPresented: $open) { BuildSheet(p: p) }
+    }
+}
+
+private struct BuildGlyph: View {
+    let build: BoardBuild
+    var body: some View {
+        switch build.phase {
+        case .working, .slow: ProgressView()
+        case .needsYou: Image(systemName: "questionmark.bubble.fill").foregroundStyle(.tint)
+        case .offline: Image(systemName: "wifi.slash").foregroundStyle(.secondary)
+        case .failed, .lost: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+}
+
+/// The things that can be done about a board being built, as buttons. Used in the tile's menu and on its page.
+private struct BuildActions: View {
+    let p: BoardsModel.Pending
+    let build: BoardBuild
+    let running: Bool
+    var done: () -> Void = {}
+    @Environment(AppModel.self) private var app
+    @Environment(BoardsModel.self) private var boards
+    @State private var removing = false
+
+    /// What each choice is called, wherever it is offered.
+    static func name(_ a: BoardBuild.Action, running: Bool) -> String {
+        switch a {
+        case .watch: running ? "Watch it work" : "See what Hermes said"
+        case .answer: "Answer Hermes"
+        case .retry: "Try again"
+        case .ask: "Ask Hermes what went wrong"
+        case .remove: running ? "Stop and remove" : "Remove"
+        }
     }
 
     var body: some View {
-        Button {
-            app.openChat(p.chatID)
-        } label: {
-            HStack(spacing: 12) {
-                if gaveUp {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                } else {
-                    ProgressView()
+        ForEach(build.actions, id: \.self) { a in
+            let name = Self.name(a, running: running)
+            let main = a == build.actions.first
+            switch a {
+            case .watch: Button(name, systemImage: "text.bubble") { show() }.buttonStyle(ActionTile(main: main))
+            case .answer:
+                Button(name, systemImage: "arrowshape.turn.up.left") { show() }.buttonStyle(ActionTile(main: main))
+            case .retry:
+                Button(name, systemImage: "arrow.clockwise") {
+                    Task { await boards.retry(p) }
+                    done()
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(p.title)
-                        .font(.headline)
-                    Text(
-                        gaveUp
-                            ? "Hermes finished without saving the board. Tap to see why."
-                            : "Hermes is building this. Tap to watch."
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(ActionTile(main: main))
+            case .ask:
+                Button(name, systemImage: "questionmark.bubble") {
+                    Task { await boards.askWhy(p) }
+                    done()
                 }
-                Spacer()
+                .buttonStyle(ActionTile())
+            case .remove:
+                Button(name, systemImage: "xmark") { removing = true }
+                    .buttonStyle(ActionTile(destructive: true))
+                    .removes(p, running: running, asking: $removing, then: done)
             }
-            .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .contextMenu { Button("Stop waiting for it", systemImage: "xmark") { boards.dismissPending(p.id) } }
+    }
+
+    private func show() {
+        done()
+        app.openChat(boards.chat(for: p).id)
+    }
+}
+
+extension View {
+    /// Asks before giving up on a board being built, and says what else goes with it.
+    fileprivate func removes(
+        _ p: BoardsModel.Pending, running: Bool, asking: Binding<Bool>, then done: @escaping () -> Void = {}
+    ) -> some View {
+        confirmationDialog(
+            running ? "Stop building “\(p.title)”?" : "Remove “\(p.title)”?", isPresented: asking,
+            titleVisibility: .visible
+        ) {
+            Button(running ? "Stop and remove" : "Remove", role: .destructive) {
+                Task { await AppModel.shared.boards.remove(p) }
+                done()
+            }
+        } message: {
+            Text("The automation that would have kept this board up to date is removed too.")
+        }
+    }
+}
+
+/// One board being built, in full: where it stands, why, since when, and every way on from here.
+private struct BuildSheet: View {
+    let p: BoardsModel.Pending
+    @Environment(BoardsModel.self) private var boards
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 15)) { time in
+                let facts = boards.facts(p)
+                let build = BoardBuild(facts, now: time.date)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 12) {
+                            BuildGlyph(build: build).font(.title2)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(p.title).font(.title2.weight(.semibold))
+                                Text(build.headline).font(.headline).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(build.detail).font(.body).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 10) {
+                            LabeledContent("Asked for") { Text("\(Text(p.createdAt, style: .relative)) ago") }
+                            if facts.running, let d = facts.doing, !d.isEmpty, d != build.headline {
+                                LabeledContent("Right now", value: d)
+                            }
+                        }
+                        .font(.subheadline)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                        ActionGrid { BuildActions(p: p, build: build, running: facts.running) { dismiss() } }
+                    }
+                    .padding()
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Building a board").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        // Once the board is there, this page has nothing left to say.
+        .onChange(of: boards.waiting.contains { $0.id == p.id }) { _, still in if !still { dismiss() } }
     }
 }
