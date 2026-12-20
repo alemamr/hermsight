@@ -7,7 +7,8 @@ A scenario says what the stand-in model does when something is said to it, and w
      "jobs":   [{"name": "Morning brief", "schedule": "0 7 * * *", "prompt": "...", "says": "..."}],
      "boards": {"seconds": 45, "each": [{"match": "price", "outcome": "fail", "says": "..."}]},
      "seed":   {"boards": {"job-search": {...}}, "inbox": [{"ago": 430, "kind": "note", "title": "...", "body": "..."}]},
-     "events": [{"at": 30, "run": "Morning brief"}, {"at": "2m", "chat": "Plan my week", "steps": [...]}],
+     "events": [{"at": 30, "run": "Morning brief"}, {"at": "2m", "chat": "Plan my week", "steps": [...]},
+                {"at": "4m", "offline": 90}],
      "replies": [{"match": "status|how is it going", "steps": [{"say": "All three are still running."}]}],
      "otherwise": [{"say": "Done."}]}
 """
@@ -18,7 +19,7 @@ import re
 CHUNK = 20
 # Hermes refuses a model with a smaller window than this (since the update of 2026-12-19).
 LEAST_CONTEXT = 64000
-KINDS = ("say", "wait", "run", "ask", "helpers", "note", "code", "board", "long", "preview", "fail")
+KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail")
 MANY = [
     {"question": "What would help most right now? (I'll go deep on this)", "multi_select": True,
      "choices": ["Job search momentum, with follow-ups and new openings", "Game progress: push the next release forward",
@@ -129,6 +130,18 @@ def steps(v, where="steps"):
                 raise Wrong(f"{here}: a note needs a \"body\"")
             out.append({"note": {"title": str(n.get("title") or "Hermes"), "body": str(n.get("body") or n.get("text")),
                                  "needs_reply": bool(n.get("needs_reply"))}})
+        elif kind == "loop":
+            # The same thing again and again: a run that has stopped getting anywhere and goes on spending.
+            lp = s["loop"] if isinstance(s["loop"], dict) else {}
+            times = lp.get("times", 20)
+            if not str(lp.get("run") or "").strip() or isinstance(times, bool) or not isinstance(times, int) \
+                    or not 2 <= times <= 200:
+                raise Wrong(f"{here}: loop is {{\"run\": \"a command\", \"times\": 2 to 200, \"every\": seconds}}")
+            gap = min(CHUNK, seconds(lp.get("every", 3), here))
+            for _ in range(times):
+                if gap > 0:
+                    out.append({"wait": gap})
+                out.append({"run": str(lp["run"])})
         elif kind == "long":
             parts = 12 if s["long"] is True else s["long"]
             if isinstance(parts, bool) or not isinstance(parts, int) or not 1 <= parts <= 400:
@@ -185,6 +198,8 @@ class Scenario:
         # goals handed to helpers. Filled in as the day is played.
         self.said: list[tuple[str, list]] = []
         self.titles: dict[str, str] = {}
+        # How many tokens the model says it read on each turn of a chat or a run: what makes one expensive.
+        self.tokens: dict[str, int] = {}
         # What each job's next run does. Set by the timeline just before it asks for the run.
         self.outcome: dict[str, dict] = {}
 
@@ -195,9 +210,13 @@ class Scenario:
         script = bool(j.get("script"))
         if not script and not str(j.get("prompt") or "").strip():
             raise Wrong(f"jobs[{i}] ({j['name']}): needs a \"prompt\", or \"script\": true for a job that is only a script")
+        if j.get("catch_up") not in (None, "on", "off"):
+            raise Wrong(f"jobs[{i}] ({j['name']}): catch_up is \"on\" or \"off\"")
         return {"name": str(j["name"]).strip(), "schedule": str(j.get("schedule") or "0 7 * * *"),
                 "prompt": str(j.get("prompt") or "").strip(), "script": script,
-                "says": str(j.get("says") or "Everything ran. Nothing needs you.")}
+                "says": str(j.get("says") or "Everything ran. Nothing needs you."),
+                "catch_up": j.get("catch_up"),
+                "paused": (str(j["paused"]) if isinstance(j.get("paused"), str) else "Paused") if j.get("paused") else None}
 
     @staticmethod
     def _boards(b):
@@ -237,10 +256,23 @@ class Scenario:
         return {"inbox": inbox, "boards": boards}
 
     @staticmethod
-    def _event(e, i, jobs):
+    def _tokens(e, i):
+        t = e.get("tokens")
+        if t is None:
+            return {}
+        if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 2_000_000:
+            raise Wrong(f"events[{i}]: tokens is how many the model reports reading on each turn, 1 to 2000000")
+        return {"tokens": t}
+
+    def _event(self, e, i, jobs):
         if not isinstance(e, dict) or "at" not in e:
             raise Wrong(f"events[{i}]: needs \"at\"")
         at = seconds(e["at"], f"events[{i}].at")
+        if "offline" in e:
+            how = e.get("how", "asleep")
+            if how not in ("asleep", "closed"):
+                raise Wrong(f"events[{i}]: how is \"asleep\" (nothing answers) or \"closed\" (Hermes is not running)")
+            return {"at": at, "offline": seconds(e["offline"], f"events[{i}].offline"), "how": how}
         if "chat" in e:
             if not str(e["chat"]).strip():
                 raise Wrong(f"events[{i}]: \"chat\" is what the person says to start it")
@@ -248,15 +280,21 @@ class Scenario:
             if not isinstance(turns, int) or not 0 <= turns <= 200:
                 raise Wrong(f"events[{i}]: turns is a number from 0 to 200")
             return {"at": at, "chat": str(e["chat"]).strip(), "title": e.get("title"), "turns": turns,
-                    "steps": steps(e.get("steps") or [{"say": "Done."}], f"events[{i}].steps")}
+                    "steps": steps(e.get("steps") or [{"say": "Done."}], f"events[{i}].steps"), **self._tokens(e, i)}
         if "run" in e:
             if e["run"] not in jobs:
                 raise Wrong(f"events[{i}]: there is no job named {e['run']!r}. Jobs: {', '.join(jobs) or 'none'}")
-            if "says" in e and "fails" in e:
-                raise Wrong(f"events[{i}]: a run either \"says\" something or \"fails\", not both")
+            if sum(k in e for k in ("says", "fails", "steps")) > 1:
+                raise Wrong(f"events[{i}]: a run has one of \"says\", \"fails\" or \"steps\"")
+            job = next(j for j in self.jobs if j["name"] == e["run"])
+            if job["script"] and ("steps" in e or "tokens" in e):
+                raise Wrong(f"events[{i}]: {e['run']} is only a script, so it has no steps and reads no tokens")
             return {"at": at, "run": e["run"], **({"fails": str(e["fails"])} if "fails" in e else {}),
-                    **({"says": str(e["says"])} if "says" in e else {})}
-        raise Wrong(f"events[{i}]: needs \"chat\" (a conversation starts) or \"run\" (a job runs)")
+                    **({"says": str(e["says"])} if "says" in e else {}),
+                    **({"steps": steps(e["steps"], f"events[{i}].steps")} if "steps" in e else {}),
+                    **self._tokens(e, i)}
+        raise Wrong(f"events[{i}]: needs \"chat\" (a conversation starts), \"run\" (a job runs) or "
+                    "\"offline\" (the computer can't be reached for a while)")
 
     # ---- deciding ---------------------------------------------------------------------------------------------------
 
@@ -292,6 +330,8 @@ class Scenario:
         for j in self.jobs:
             if j["prompt"] and j["prompt"] in text:
                 o = self.outcome.get(j["name"]) or {}
+                if "steps" in o:
+                    return o["steps"]
                 return [{"fail": o["fails"]}] if "fails" in o else [{"say": o.get("says") or j["says"]}]
         board = self.board_plan(text)
         if board:
@@ -310,6 +350,11 @@ class Scenario:
         if script is None:
             return {"say": "You said: " + text[-200:]}
         return script[done] if done < len(script) else {"say": "All steps done."}
+
+    def tokens_for(self, text):
+        """What the model reports having read this turn, for whatever was said. A small number unless told."""
+        hits = [(t, n) for t, n in self.tokens.items() if t and t in text]
+        return max(hits, key=lambda h: len(h[0]))[1] if hits else 900
 
     def title_for(self, text):
         """A chat's name, for the request Hermes makes to have one written."""

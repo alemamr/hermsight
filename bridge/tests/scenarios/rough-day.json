@@ -1,0 +1,75 @@
+{
+  "name": "A rough day: the computer drops out, runs are missed, and one job says done when it wasn't",
+  "jobs": [
+    {
+      "name": "inbox-triage",
+      "schedule": "every 1m",
+      "catch_up": "off",
+      "prompt": "Sort new mail into folders and tell me what needs a reply.",
+      "says": "Nothing new needs a reply."
+    },
+    {
+      "name": "weekly-backup-check",
+      "schedule": "0 3 * * 0",
+      "prompt": "Check that last night's backup finished and file the report.",
+      "says": "The backup finished."
+    },
+    {
+      "name": "lens-price-watch",
+      "schedule": "0 */6 * * *",
+      "paused": "Paused until the shop's site is back",
+      "prompt": "Check the price of the lens and tell me if it dropped.",
+      "says": "No change."
+    }
+  ],
+  "events": [
+    {
+      "at": 15,
+      "run": "weekly-backup-check",
+      "steps": [
+        {
+          "run": "cp ~/Backups/latest/report.pdf ~/Documents/Reports/"
+        },
+        {
+          "say": "Done. Last night's backup finished and the report is filed."
+        }
+      ]
+    },
+    {
+      "at": 40,
+      "offline": 45,
+      "how": "asleep"
+    },
+    {
+      "at": 110,
+      "chat": "Find the cheapest flight to Lisbon in March",
+      "title": "Cheapest flight to Lisbon",
+      "tokens": 58000,
+      "steps": [
+        {
+          "loop": {
+            "run": "curl -s -m 5 https://fares.example.com/search?to=LIS",
+            "times": 12,
+            "every": 4
+          }
+        },
+        {
+          "say": "I'm still looking. The fare site keeps sending me back to the start."
+        }
+      ]
+    },
+    {
+      "at": 200,
+      "offline": 150,
+      "how": "closed"
+    }
+  ],
+  "otherwise": [
+    {
+      "wait": 4
+    },
+    {
+      "say": "Done. Anything else?"
+    }
+  ]
+}

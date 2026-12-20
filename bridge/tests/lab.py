@@ -165,6 +165,8 @@ class Model(live.Quiet):
             elif "wait" in step or next(iter(step)) not in ("say", "long", "preview"):
                 step = {"say": "Earlier in this chat the plan was agreed and the first steps were taken."}
         call, reply = act(step, tools)
+        read = DAY.tokens_for(scenario.said_last(messages)[0] or "")
+        usage = {"prompt_tokens": read, "completion_tokens": 120, "total_tokens": read + 120}
         if not q.get("stream"):
             m = {"role": "assistant", "content": None if call else reply}
             if call:
@@ -172,7 +174,7 @@ class Model(live.Quiet):
                                     "function": {"name": call[0], "arguments": json.dumps(call[1])}}]
             return self.answer(200, {"id": "x", "object": "chat.completion", "created": 1, "model": "stand-in",
                                      "choices": [{"index": 0, "message": m, "finish_reason": "tool_calls" if call else "stop"}],
-                                     "usage": {"prompt_tokens": 9, "completion_tokens": 9, "total_tokens": 18}})
+                                     "usage": usage})
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -182,6 +184,8 @@ class Model(live.Quiet):
         def event(delta, finish=None):
             o = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "stand-in",
                  "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            if finish:
+                o["usage"] = usage  # what this turn cost, as a real model's last piece says
             self.wfile.write(f"data: {json.dumps(o)}\n\n".encode())
             self.wfile.flush()
 
@@ -342,7 +346,9 @@ def make_jobs(day):
             how = ["--script", f"{slug(j['name'])}.py", "--no-agent"]
         else:
             how = [j["prompt"]]
-        code, out = live.hermes("cron", "create", j["schedule"], *how, "--name", j["name"], "--deliver", "local")
+        more = (["--catch-up", j["catch_up"]] if j.get("catch_up") else []) + (
+            ["--paused", "--paused-reason", j["paused"]] if j.get("paused") else [])
+        code, out = live.hermes("cron", "create", j["schedule"], *how, "--name", j["name"], "--deliver", "local", *more)
         if code != 0:
             raise RuntimeError(f"the job {j['name']!r} could not be made: {out[-300:]}")
     try:
@@ -388,6 +394,8 @@ def start_chat(day, e, keep):
     day.said.append((e["chat"], e["steps"]))
     if e.get("title"):
         day.titles[e["chat"]] = str(e["title"])
+    if e.get("tokens"):
+        day.tokens[e["chat"]] = e["tokens"]
     c = Client(live.pair)
     keep.append(c)
     c.say(e["chat"])
@@ -403,7 +411,10 @@ def start_chat(day, e, keep):
 
 def run_job(day, ids, e):
     j = next(j for j in day.jobs if j["name"] == e["run"])
-    what = {"fails": e["fails"]} if "fails" in e else {"says": e.get("says") or j["says"]}
+    what = {"fails": e["fails"]} if "fails" in e else {"steps": e["steps"]} if "steps" in e else {
+        "says": e.get("says") or j["says"]}
+    if e.get("tokens"):
+        day.tokens[j["prompt"]] = e["tokens"]
     if j["script"]:
         (live.HOME / "scripts" / f"{slug(j['name'])}.next.json").write_text(json.dumps(what), "utf-8")
     else:
@@ -411,6 +422,28 @@ def run_job(day, ids, e):
     code, out = live.hermes("cron", "run", str(ids.get(j["name"]) or j["name"]))
     if code != 0 and "Triggered" not in out:
         raise RuntimeError(out[-300:])
+
+
+GATE = {}
+
+
+def offline(e):
+    """The computer can't be reached for a while. Asleep, nothing answers, as with a closed lid. Closed, Hermes is
+    not running at all, and anything it should have run meanwhile is missed."""
+    g = GATE.get("p")
+    if g is None:
+        return
+    if e["how"] == "asleep":
+        os.kill(g.pid, signal.SIGSTOP)
+        try:
+            time.sleep(e["offline"])
+        finally:
+            os.kill(g.pid, signal.SIGCONT)
+    else:
+        live.stop(g)
+        time.sleep(e["offline"])
+        GATE["p"] = live.gateway()
+    print(f"back     after {int(e['offline'])}s {e['how']}", flush=True)
 
 
 def play(day):
@@ -434,10 +467,13 @@ def play(day):
         wait = began + e["at"] / day.speed - time.time()
         if wait > 0:
             time.sleep(wait)
-        what = "chat: " + e["chat"][:60] if "chat" in e else "run: " + e["run"] + (" (fails)" if "fails" in e else "")
+        what = ("chat: " + e["chat"][:60] if "chat" in e else f"offline: {e['how']} for {int(e['offline'])}s"
+                if "offline" in e else "run: " + e["run"] + (" (fails)" if "fails" in e else ""))
         try:
             if "chat" in e:
                 threading.Thread(target=start_chat, args=(day, e, keep), daemon=True).start()
+            elif "offline" in e:
+                threading.Thread(target=offline, args=(e,), daemon=True).start()
             else:
                 run_job(day, ids, e)
             print(f"played   {int(time.time() - began)}s  {what}", flush=True)
@@ -469,7 +505,7 @@ def probe():
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so the gateway is stopped on the way out
-    g = start()
+    GATE["p"] = start()
     try:
         code, verifier = live.pair.one_time_code(live.BASE, "tester", "lab-pass-1")
         print("token", live.pair.call("POST", live.BASE + "/auth/native/token",
@@ -486,4 +522,9 @@ if __name__ == "__main__":
             threading.Thread(target=play, args=(DAY,), daemon=True).start()
             threading.Event().wait()
     finally:
-        live.stop(g)
+        if GATE.get("p") is not None:
+            try:
+                os.kill(GATE["p"].pid, signal.SIGCONT)  # a gateway left asleep would never hear that it should stop
+            except OSError:
+                pass
+            live.stop(GATE["p"])

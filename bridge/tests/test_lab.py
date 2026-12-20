@@ -112,6 +112,32 @@ class WhatAScenarioMeans(unittest.TestCase):
         self.assertTrue(any(e.get("ask") for e in day.seed["inbox"]), "a code was asked for in the night")
         self.assertIsNone(day.context, "left alone: Hermes refuses a small one")
 
+    def test_the_rough_day_loads(self):
+        day = S.load(HERE / "scenarios" / "rough-day.json")
+        self.assertEqual([next(k for k in ("run", "offline", "chat") if k in e) for e in day.events],
+                         ["run", "offline", "chat", "offline"])
+        self.assertEqual([e["how"] for e in day.events if "offline" in e], ["asleep", "closed"])
+        self.assertEqual(day.jobs[0]["catch_up"], "off")
+        self.assertEqual(day.jobs[2]["paused"], "Paused until the shop's site is back")
+
+    def test_a_run_that_says_done_after_a_step_failed(self):
+        day = S.Scenario({"jobs": [{"name": "backup", "prompt": "Check the backup and file the report"}],
+                          "events": [{"at": 5, "run": "backup", "tokens": 52000,
+                                      "steps": [{"run": "cp ~/missing.pdf ~/Documents/"}, {"say": "Done."}]}]})
+        e = day.events[0]
+        day.outcome["backup"] = {"steps": e["steps"]}
+        day.tokens["Check the backup and file the report"] = e["tokens"]
+        asked = [{"role": "user", "content": "[scheduled] Check the backup and file the report"}]
+        self.assertEqual(day.next(asked), {"run": "cp ~/missing.pdf ~/Documents/"})
+        self.assertEqual(day.next(asked + [{"role": "tool", "content": "No such file"}]), {"say": "Done."})
+        self.assertEqual(day.tokens_for(asked[0]["content"]), 52000, "and each turn reports what it read")
+        self.assertEqual(day.tokens_for("something else"), 900)
+
+    def test_a_run_that_goes_round_in_circles(self):
+        got = S.steps([{"loop": {"run": "curl -s https://fares.example.com", "times": 4, "every": 3}}, {"say": "Still looking."}])
+        self.assertEqual([next(iter(s)) for s in got], ["wait", "run"] * 4 + ["say"])
+        self.assertEqual({s["run"] for s in got if "run" in s}, {"curl -s https://fares.example.com"})
+
     def test_times_are_seconds_or_words(self):
         self.assertEqual([S.seconds(v) for v in (30, "30", "45s", "2m", "1m30s", "1h")], [30, 30, 45, 120, 90, 3600])
         for bad in ("soon", "", True, "2 minutes"):
@@ -180,6 +206,12 @@ class WhatAScenarioMeans(unittest.TestCase):
             ({"seed": {"boards": {"Bad Id": {"widgets": []}}}}, "board id"),
             ({"speed": 0}, "speed"), ({"nmae": "typo"}, "unknown key"),
             ({"context": 24000}, "will not run a model with fewer than 64000"),
+            ({"events": [{"at": 5, "offline": 30, "how": "on fire"}]}, "how is"),
+            ({"jobs": [{"name": "a", "script": True}], "events": [{"at": 5, "run": "a", "steps": ["SAY x"]}]}, "only a script"),
+            ({"jobs": [{"name": "a", "prompt": "p"}], "events": [{"at": 5, "run": "a", "says": "x", "steps": ["SAY x"]}]}, "one of"),
+            ({"jobs": [{"name": "a", "prompt": "p", "catch_up": "maybe"}]}, "catch_up is"),
+            ({"otherwise": [{"loop": {"run": "ls", "times": 1}}]}, "loop is"),
+            ({"events": [{"at": 5, "chat": "hi", "tokens": 0}]}, "tokens is"),
             ({"otherwise": [{"long": 0}]}, "long is true, or a number"),
         ):
             with self.assertRaises(S.Wrong, msg=str(d)) as ex:

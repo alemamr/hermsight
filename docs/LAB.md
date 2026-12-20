@@ -53,6 +53,8 @@ On a computer without `sandbox-exec` the lab still runs, says plainly that it is
 
 ## The scenario file
 
+Two examples come with the lab, in `bridge/tests/scenarios`. `weekday.json` is an ordinary busy day: a code asked for in the night, a morning brief, five questions at once, helpers at work, an approval, a long chat. `rough-day.json` is the day things go wrong: the computer asleep, Hermes closed while a job was due, a paused job, a job that says "Done" after its one step failed, and a run going round in circles.
+
 One JSON object. Every key is optional.
 
 | Key | What it holds |
@@ -62,7 +64,7 @@ One JSON object. Every key is optional.
 | `context` | The stand-in model's context size, 64000 or more. Hermes refuses a smaller one, so leave this out unless you need a larger one. |
 | `jobs` | Scheduled jobs, made when the lab starts. |
 | `seed` | What is already there when the app is first opened. |
-| `events` | The timeline: jobs that run and chats that start. |
+| `events` | The timeline: jobs that run, chats that start, and the computer dropping out. |
 | `boards` | How long a board takes to build when the app asks for one, and which ones fail. |
 | `replies` | What the stand-in does about things a tester types. |
 | `otherwise` | What it does about anything nothing else covers. |
@@ -79,6 +81,8 @@ Times are seconds, or text such as `"45s"`, `"2m"` or `"1m30s"`.
 
 A job with a `prompt` is run by the model, and `says` is its report. A job with `"script": true` and no prompt is only a script, as many real ones are. The lab writes the script. When such a job fails, the traceback is a real one.
 
+Two more keys shape what the app has to explain. `"catch_up": "off"` makes Hermes skip a run it missed while it was not running, and book it as missed. `"paused": "Paused until the shop's site is back"` creates the job paused, with that reason.
+
 Name jobs the way real ones are named (`manager-status-relay`, `ats-recovery`), so the app's own naming is what gets tested.
 
 ### Events
@@ -91,7 +95,20 @@ Name jobs the way real ones are named (`manager-status-relay`, `ats-recovery`), 
 {"at": 240, "chat": "Walk me through the whole plan", "turns": 8, "steps": [{"long": 60}]}
 ```
 
+```json
+{"at": 15, "run": "weekly-backup-check", "steps": [{"run": "cp ~/Backups/latest/report.pdf ~/Documents/"}, {"say": "Done. The report is filed."}]}
+{"at": 40, "offline": 45}
+{"at": 200, "offline": "3m", "how": "closed"}
+{"at": 110, "chat": "Find the cheapest flight to Lisbon", "tokens": 58000, "steps": [{"loop": {"run": "curl -s https://fares.example.com", "times": 12, "every": 4}}, {"say": "Still looking."}]}
+```
+
 `run` asks Hermes's own scheduler to run the job now. The result or the failure reaches the app the way a real one does, usually within a minute. For a job run by the model, `fails` makes the model's server answer with an error, which is how a provider outage looks. For a script job it is the error the script dies with, written as `Kind: message`.
+
+A run can have `steps` in place of `says`, for a job that does things before it reports. That is how to make one that says "Done" after a step failed: give it a command that fails, then the cheerful sentence.
+
+`offline` makes the computer unreachable for that long. By default it is `asleep`: the gateway is frozen and nothing answers, as with a closed lid. With `"how": "closed"` Hermes is stopped and started again afterwards. A job due meanwhile is missed, and with `catch_up` off it stays missed.
+
+`tokens`, on a chat or a run, is how many tokens the model reports reading on every turn of it. A big number on a chat that loops is an expensive run.
 
 `chat` starts a conversation, as if the person had typed that line on another device. `title` is the name Hermes gives the chat. `turns` adds that many more exchanges after the first, each with a long answer, to make a long chat. With `{"long": 60}` as the step, a handful of turns fills the model's window and Hermes summarizes what came before, as it does on a long real chat.
 
@@ -104,6 +121,7 @@ What the stand-in does in a chat, one step for each turn of Hermes's tool loop.
 | `{"say": "…"}` | It answers, and the turn ends. |
 | `{"wait": 45}` | It works for that long. Shown in the app as small steps of up to 20 seconds each. |
 | `{"run": "rm -rf ~/Downloads/old"}` | It runs a command. A risky one waits for approval. Once approved it really runs, inside the lab. |
+| `{"loop": {"run": "curl …", "times": 12, "every": 4}}` | The same command again and again, that many times, with that many seconds between. Hermes notices and warns the model, as it does for real. |
 | `{"ask": "many"}` | Five questions at once. `"one"` asks one. A list of `{"question": "…", "choices": ["…"]}` asks your own, five at most. |
 | `{"helpers": [{"goal": "…", "seconds": 90, "says": "…"}]}` | Helpers that work in the background. A helper can have `steps` of its own in place of `seconds` and `says`. |
 | `{"code": "Northwind Careers"}` | A note to the phone asking for the 6-digit code that service just sent. |
