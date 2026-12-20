@@ -282,7 +282,10 @@ nonisolated private final class Microphone: @unchecked Sendable {
 }
 
 /// Reads aloud a part at a time, so it can be paused, stopped, or moved to another paragraph.
-@Observable final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+///
+/// Marked for the main actor by name: Xcode 26 does not apply the project's default to a class with these two
+/// delegates, and without the mark every method here is treated as free-running.
+@MainActor @Observable final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = Speaker()
     /// What is being read, the part it has reached, and whether it's being held there.
     private(set) var reading: String?

@@ -49,15 +49,23 @@ jobs:
       - uses: actions/checkout@v7
       - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
       - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-      # The machine these run on is small. With a simulator running, compiling the app crawled: 13 minutes in one
-      # run on 2026-12-19 and unfinished after 26 in three others, against 4 on a good day. So each thing is done
-      # by itself, in this order, with a limit of its own. A failure then says which of them it was.
+  simulator:
+    # Not on xcode-27. Since its image of 2026-12-16 a started iOS simulator keeps that machine overloaded for
+    # good: only 4 of 14 runs of this check passed, and some hung for hours (actions/runner-images issue 15553). On macos-26 the
+    # same burst dies down in about 11 minutes. This also builds the app with the older Xcode, which the phone
+    # build never does, so it catches code that only the newest compiler accepts.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
       - name: Pick a simulator
         run: |
-          # The runner's simulators change with each image, so take the newest iPhone it has.
+          # The runner's simulators change with each image, so take the newest iOS it has.
           # Prefer a regular iPhone: a folding one shows its toolbar down the side, not in the top bar.
-          id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]; p=[x for n in ("iPhone 17 Pro Max","iPhone 17 Pro","iPhone 17") for x in d if x["name"]==n] or d; print(p[0]["udid"]); print(p[0]["name"], file=sys.stderr)')
+          id=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; v=lambda r: tuple(int(n) for n in re.findall(r"\d+", r.rsplit(".",1)[-1])); d=[(v(r),x) for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]; d.sort(key=lambda p: p[0], reverse=True); p=[p for n in ("iPhone 17 Pro Max","iPhone 17 Pro","iPhone 17") for p in d if p[1]["name"]==n] or d; print(p[0][1]["udid"]); print(p[0][1]["name"], "iOS", ".".join(map(str,p[0][0])), file=sys.stderr)')
           echo "SIM=$id" >> "$GITHUB_ENV"
+      # The machine is small, and beside a running simulator compiling crawls: 13 minutes in one run and
+      # unfinished after 26 in three others, against 1 with none running. So each thing is done by itself, in
+      # this order, with a limit of its own. A failure then says which of them it was.
       - name: Build the app and its tests, before any simulator is running
         timeout-minutes: 20
         shell: bash  # so that a build that fails is not hidden by the filter after it
@@ -69,18 +77,33 @@ jobs:
         run: |
           xcrun simctl boot "$SIM"
           xcrun simctl bootstatus "$SIM" -b > /dev/null
+      - name: Wait for the machine to settle
+        run: |
+          # A simulator that has just started takes the whole machine for a while: the load is near 400 at first
+          # and under 20 about 11 minutes later. A test begun inside that burst can stall, so wait it out, for
+          # 12 minutes at most, and go on either way.
+          for i in $(seq 0 36); do
+            l=$(sysctl -n vm.loadavg | awk '{print $2}')
+            echo "load $l after $((i*20)) s"
+            if awk "BEGIN{exit !($l < 15)}"; then exit 0; fi
+            sleep 20
+          done
+          echo "Still busy after 12 minutes. Going on."
       - name: One more of everything opens
         timeout-minutes: 20
         run: |
-          # On a simulator that has only just started, the app's first launch sometimes never returns. A test has
-          # no time limit unless it is given one. With one, a stuck launch is ended after five minutes and the test
-          # is run again, on a simulator that is warm by then.
+          # A test has no time limit unless it is given one. With one, a launch that never returns is ended
+          # after five minutes and the test is run again.
           xcodebuild test-without-building -project Hermsight.xcodeproj -scheme "Hermsight UI" -destination "id=$SIM" \
             -derivedDataPath build/dd \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -maximum-test-execution-time-allowance 300 \
             -retry-tests-on-failure -test-iterations 3 -resultBundlePath build/ui.xcresult \
             -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack
+      - name: Stop the simulator
+        # Left running, it slows the tidying up that follows: an hour of it in runs that had failed.
+        if: always()
+        run: xcrun simctl shutdown all || true
       - name: Screens from a failed app check
         if: failure()
         uses: actions/upload-artifact@v7
