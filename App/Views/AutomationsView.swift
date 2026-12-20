@@ -168,6 +168,24 @@ private struct AutomationDetail: View {
                     Toggle("Active", isOn: Binding(get: { !j.isPaused }, set: { _ in Task { await model.toggle(j) } }))
                     AlertModePicker(job: j) { Text("Alerts") }
                 }
+                if let skip = j.skipped(by: runs) {
+                    // A slot that passed while the computer was asleep: no chat, so say what happened here.
+                    Section {
+                        Label {
+                            Text(skip.sentence())
+                        } icon: {
+                            Image(systemName: "moon.zzz.fill").foregroundStyle(.orange)
+                        }
+                        Button("Run it now", systemImage: "play.fill") {
+                            Task {
+                                await model.run(j)
+                                await load()
+                            }
+                        }
+                    } footer: {
+                        Text("Keep your computer awake and Hermes running so it runs on time.")
+                    }
+                }
                 if let f = j.failure {
                     Section("Last problem") {
                         FailureCard(name: j.displayName, failure: f, outlook: j.outlook()) {
@@ -192,17 +210,9 @@ private struct AutomationDetail: View {
                     )
                 }
                 Section("Recent runs") {
+                    let shown = j.skipped(by: runs)?.id
                     ForEach(runs) { r in
-                        Button {
-                            if let s = r.sessionID { app.openChat(s) }
-                        } label: {
-                            LabeledContent {
-                                Text(r.startedAt?.relative ?? "")
-                            } label: {
-                                Text(r.title).lineLimit(1)
-                            }
-                        }
-                        .tint(.primary)
+                        RunRow(run: r, explains: r.id != shown) { if let s = r.sessionID { app.openChat(s) } }
                     }
                     if runs.isEmpty { Text("No runs yet").foregroundStyle(.secondary) }
                 }
@@ -244,6 +254,52 @@ private struct AutomationDetail: View {
     }
 
     private func load() async { if let api = app.api, let r = try? await api.cronRuns(id) { runs = r } }
+}
+
+/// One run: how it went and when. Only a run that had a chat opens one; a skipped slot or a script's run is read here.
+private struct RunRow: View {
+    let run: CronRun
+    /// Whether to say why a skipped slot was skipped. The newest one already says it above the list.
+    var explains = true
+    let open: () -> Void
+
+    var body: some View {
+        if run.opensChat {
+            Button(action: open) { content }.tint(.primary)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            mark
+            VStack(alignment: .leading, spacing: 2) {
+                Text(run.headline)
+                let more = run.isMissed ? (explains ? run.sentence() : "") : run.detail
+                if !more.isEmpty {
+                    Text(more).font(.subheadline).foregroundStyle(.secondary).lineLimit(run.isMissed ? nil : 3)
+                }
+            }
+            Spacer(minLength: 8)
+            if !(run.isMissed && explains) {
+                Text(run.time()).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var mark: some View {
+        switch run.outcome {
+        case .running: ProgressView().controlSize(.mini)
+        case .finished: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .stopped: Image(systemName: "stop.circle").foregroundStyle(.secondary)
+        case .ran: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+        case .missed(_, .caughtUp): Image(systemName: "arrow.clockwise.circle").foregroundStyle(.secondary)
+        case .missed: Image(systemName: "moon.zzz.fill").foregroundStyle(.orange)
+        }
+    }
 }
 
 private struct AutomationEditor: View {

@@ -110,18 +110,6 @@ extension CronJob {
     static func describe(_ s: String) -> String { ScheduleWords.describe(s) }
 }
 
-public struct CronRun: Identifiable, Hashable, Sendable {
-    public var id: String, status: String, title: String, startedAt: Date?, sessionID: String?
-    public init?(_ v: JSONValue) {
-        guard let i = v["id"].string ?? v["session_id"].string ?? v["run_id"].string else { return nil }
-        id = i
-        sessionID = v["session_id"].string ?? v["id"].string
-        status = v["status"].string ?? v["end_reason"].string ?? ""
-        title = SessionRow.clean(v["title"].string ?? v["preview"].string ?? "Run")
-        startedAt = HermesDate.parse(v["started_at"]) ?? HermesDate.parse(v["ran_at"])
-    }
-}
-
 public struct SkillRow: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public var name: String, summary: String, category: String, enabled: Bool
