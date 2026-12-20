@@ -145,7 +145,7 @@ struct BoardFooter: View {
                 Text(
                     j.isPaused
                         ? "Automatic updates are paused"
-                        : "Updates: \(j.scheduleText)" + (j.nextRun.map { ", next \($0.relative)" } ?? ""))
+                        : "Updates \(ScheduleWords.clause(j.scheduleText))" + (j.nextText().map { ", \($0)" } ?? ""))
                 if j.failing {
                     Label("The last update failed. \(j.lastError)", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)

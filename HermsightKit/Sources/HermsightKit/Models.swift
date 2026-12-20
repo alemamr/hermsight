@@ -105,30 +105,9 @@ extension CronJob {
         ])!
     }
 
-    /// "every 180m" and simple cron lines in plain words; anything else as Hermes wrote it.
+    /// The schedule in plain words; one that can't be put plainly reads as a custom schedule.
     public var scheduleText: String { Self.describe(schedule) }
-    static func describe(_ s: String) -> String {
-        let t = s.lowercased().trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("every "), let unit = t.last, let n = Int(t.dropFirst(6).dropLast()), (1...100_000).contains(n) {
-            let m = unit == "m" ? n : unit == "h" ? n * 60 : unit == "d" ? n * 1440 : 0
-            func say(_ n: Int, _ one: String) -> String { n == 1 ? "Every \(one)" : "Every \(n) \(one)s" }
-            if m > 0 {
-                return m % 1440 == 0 ? say(m / 1440, "day") : m % 60 == 0 ? say(m / 60, "hour") : say(m, "minute")
-            }
-        }
-        let p = t.split(separator: " ").map(String.init)
-        if p.count == 5, let min = Int(p[0]), let h = Int(p[1]),
-            (0..<24).contains(h), (0..<60).contains(min), p[2] == "*", p[3] == "*"
-        {
-            let time =
-                Calendar.current.date(from: DateComponents(hour: h, minute: min))?.formatted(
-                    date: .omitted, time: .shortened) ?? "\(h):\(min)"
-            if p[4] == "*" { return "Daily at \(time)" }
-            if p[4] == "1-5" { return "Weekdays at \(time)" }
-            if let d = Int(p[4]), (0...7).contains(d) { return "\(Calendar.current.weekdaySymbols[d % 7])s at \(time)" }
-        }
-        return s
-    }
+    static func describe(_ s: String) -> String { ScheduleWords.describe(s) }
 }
 
 public struct CronRun: Identifiable, Hashable, Sendable {
