@@ -83,10 +83,12 @@ def decide(pages: list[dict], helpers: list[dict], seen: dict, now: float, *, wa
         if tab in owned:
             continue  # a helper's own tab is judged by what the helper is doing, above
         s = seen.get(tab) or {}
-        first, changed = s.get("first", now), s.get("changed", now)
+        changed = s.get("changed", now)
         if p.get("url", "") in BLANK:
-            if not p.get("attached") and now - first >= blank_s:
-                close(tab, f"blank for {hours(now - first)} with nothing using it")
+            # Counted from when it went blank, not from when the tab was opened: a tab that is between two pages
+            # reads as blank for a moment, however long it has been open.
+            if not p.get("attached") and now - changed >= blank_s:
+                close(tab, f"blank for {hours(now - changed)} with nothing using it")
         elif p.get("attached"):
             continue  # something is attached that can't be identified from here: leave it
         elif not waiting and now - changed >= idle_s:

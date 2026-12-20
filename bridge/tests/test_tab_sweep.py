@@ -77,6 +77,18 @@ class Decisions(unittest.TestCase):
         quiet = [{"pid": 11, "name": "only", "tab": "a", "last": NOW - 9 * HOUR}]
         self.assertEqual(T.decide(one, quiet, old("a", by=9 * HOUR), NOW, waiting=False), [])
 
+    def test_a_tab_caught_between_two_pages_is_not_an_old_blank_tab(self):
+        # While a page loads, the browser can report the tab as blank for a moment. A tab open for an hour and
+        # seen like that has been blank for no time at all. It is counted blank from when it went blank.
+        pages = [page("a"), page("b", url="about:blank")]
+        seen = T.remember(pages, {**old("a", by=60), **old("b", by=HOUR - 60)}, NOW)
+        self.assertEqual(self.closed(T.decide(pages, [], seen, NOW, waiting=False)), [])
+        later = NOW + 11 * 60
+        seen = T.remember(pages, seen, later)
+        plan = T.decide(pages, [], seen, later, waiting=False)
+        self.assertEqual(self.closed(plan), ["b"], "still blank eleven minutes on, it goes")
+        self.assertIn("blank for 11 min", plan[0]["why"])
+
     def test_a_tab_that_moved_on_is_not_idle(self):
         seen = old("a", "b", by=5 * HOUR)
         seen = T.remember([page("a"), page("b", url="https://jobs.example.com/step-2")], seen, NOW)
@@ -160,8 +172,21 @@ class AgainstARealBrowser(unittest.TestCase):
             shutil.rmtree(self.root, ignore_errors=True)
             # Not the sweep's doing. The rules themselves are tested above without a browser.
             self.skipTest("the test's browser didn't start on this machine")
-        self.b = T.Browser(*T.endpoint(self.profile))
+        self.b = self.connect()
         self.said = []
+
+    def connect(self):
+        """A browser on a busy test machine can take longer than the sweep's five seconds to answer. The sweep
+        itself gives up and says so; a test that is about what it does next waits a little longer."""
+        for _ in range(6):
+            try:
+                return T.Browser(*T.endpoint(self.profile))
+            except OSError:
+                time.sleep(1)
+        for k in self.kids:
+            k.terminate()
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.skipTest("the test's browser didn't answer on this machine")
 
     def tearDown(self):
         if self.b:
@@ -244,9 +269,12 @@ class AgainstARealBrowser(unittest.TestCase):
         sid = self.b.call("Target.attachToTarget", targetId=spare, flatten=True)["sessionId"]
         self.b._send(1, json.dumps({"id": 9001, "sessionId": sid, "method": "Page.navigate",
                                     "params": {"url": "data:text/html,<title>Search</title>page 2"}}).encode())
-        time.sleep(1.0)
+        end = time.time() + 20
+        while "page%202" not in self.tabs()[spare]["url"] and "page 2" not in self.tabs()[spare]["url"]:
+            self.assertLess(time.time(), end, "the tab never reached its second page: " + self.tabs()[spare]["url"])
+            time.sleep(0.2)
         self.b.close()
-        self.b = T.Browser(*T.endpoint(self.profile))  # a fresh connection, so nothing of ours is attached to it
+        self.b = self.connect()  # a fresh connection, so nothing of ours is attached to it
         self.sweep(62)  # notes that the tab changed
         (self.home / "hermsight" / "inbox.jsonl").unlink()
         self.sweep(70)
@@ -257,7 +285,7 @@ class AgainstARealBrowser(unittest.TestCase):
         self.left({held})
         other.close()
         self.b.close()
-        self.b = T.Browser(*T.endpoint(self.profile))
+        self.b = self.connect()
         self.sweep(400)
         time.sleep(1)
         self.left({held}, "the last tab is never closed")

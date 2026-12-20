@@ -60,4 +60,5 @@
 - Suggested for you on Today: fix a failing automation, catch up on a pile of unread results, make a board, turn on the morning brief or louder alerts, each in one tap
 - Plugin 1.11.0: a note that asks for an answer is sent as a question, so it gets through quiet hours and is marked time-sensitive. Hermes can name an automation for the phone with `phone_save`, kind `name`, and the app offers to have it name them all
 - A tab sweep for Hermes's own browser (`bridge/extras/tab_sweep.py`) closes the tabs a finished or failed helper left open, and leaves the browser running
+- The tab sweep counts a blank tab from the moment it went blank. A tab that had been open a while and was caught between two pages could be closed as an old blank tab
 - docs/UX-BAR.md sets the standard for every screen: words written for a person, and more than one way to act from where you are. Tests read every label and check the actions against it
