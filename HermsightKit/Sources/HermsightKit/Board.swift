@@ -85,6 +85,8 @@ public struct BoardWidget: Identifiable, Sendable, Hashable {
 
     public struct Entry: Identifiable, Sendable, Hashable {
         public var id: String, title: String, detail: String, url: URL?, done: Bool?, date: Date?, tone: String
+        /// The date is a whole day with no time.
+        public var allDay = false
     }
 
     public struct Progress: Identifiable, Sendable, Hashable {
@@ -116,7 +118,7 @@ public struct BoardWidget: Identifiable, Sendable, Hashable {
                     id: e["id"].display.isEmpty ? "\(i)-\(t)" : e["id"].display, title: t,
                     detail: e["detail"].string ?? e["subtitle"].string ?? "",
                     url: Self.safeURL(e["url"].string), done: e["done"].bool, date: HermesDate.parse(e["date"]),
-                    tone: e["tone"].string ?? "")
+                    tone: e["tone"].string ?? "", allDay: HermesDate.isDateOnly(e["date"]))
             }
         }
 

@@ -306,9 +306,14 @@ struct LooseEndSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             fact("info.circle", "Why it’s here", end.reason)
             if let d = end.date {
-                fact(
-                    "calendar", d > .now ? "When" : "Since",
-                    "\(d.formatted(date: .abbreviated, time: .shortened)), \(d.relative)")
+                if end.allDay {
+                    let ahead = Calendar.current.startOfDay(for: d).addingTimeInterval(86400) > .now
+                    fact("calendar", ahead ? "When" : "Since", HermesDate.label(d, allDay: true))
+                } else {
+                    fact(
+                        "calendar", d > .now ? "When" : "Since",
+                        "\(d.formatted(date: .abbreviated, time: .shortened)), \(d.relative)")
+                }
             }
             if let job {
                 fact(

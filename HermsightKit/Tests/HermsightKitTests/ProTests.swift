@@ -229,6 +229,42 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
         #expect(find(pipeline([], updated: at(29, month: 11))).isEmpty, "a board nobody scheduled isn't stale")
     }
 
+    /// A flight on a date with no time was shown as "tomorrow at 12:00 AM".
+    @Test func dateWithoutTimeHasNoTime() {
+        let trip = board(
+            """
+            {"title":"Trip","widgets":[{"type":"timeline","items":[
+            {"id":"f","title":"Flight","detail":"7:40 AM","date":"2026-12-03"},
+            {"id":"h","title":"Hotel","date":"2026-12-02"},
+            {"id":"m","title":"Meeting","date":"2026-12-03T09:30:00"}]}]}
+            """)
+        let l = find(trip, now: at(2, 15))
+        let flight = l.first { $0.title == "Flight" }
+        #expect(flight?.detail == "tomorrow")
+        #expect(flight?.allDay == true)
+        #expect(l.first { $0.title == "Hotel" }?.detail == "today", "a whole day isn't over at midnight")
+        let meeting = l.first { $0.title == "Meeting" }
+        #expect(meeting?.allDay == false)
+        #expect(meeting?.detail.hasPrefix("tomorrow at ") == true)
+        guard case .timeline(let e) = trip.widgets[0].content else {
+            Issue.record("not a timeline")
+            return
+        }
+        #expect(e.map(\.allDay) == [true, true, false])
+        #expect(HermesDate.label(e[0].date!, allDay: true) == e[0].date!.formatted(date: .abbreviated, time: .omitted))
+        #expect(!HermesDate.label(e[2].date!, allDay: false).contains("12:00"))
+        let r = BoardReminder.upcoming([trip], now: at(2, 6), calendar: cal)
+        #expect(r.first { $0.title == "Flight" }?.body == "Trip, today", "a whole day is reminded at nine")
+    }
+
+    @Test func dateOnlyIsRecognised() {
+        #expect(HermesDate.isDateOnly("2026-12-21"))
+        #expect(HermesDate.isDateOnly(" 2026-12-21 "))
+        for v: JSONValue in ["2026-12-21T07:40", "2026-12-21 07:40:00Z", "21 Dec", 1_766_000_000, nil, "2026-13-01"] {
+            #expect(!HermesDate.isDateOnly(v), "\(v)")
+        }
+    }
+
     @Test func remindersSkipFinishedAndPast() {
         let r = BoardReminder.upcoming(
             [

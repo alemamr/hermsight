@@ -209,4 +209,15 @@ public enum HermesDate {
             .addingTimeInterval(frac)
     }
     private static let local = Calendar(identifier: .gregorian)
+
+    /// A day with no time, like "2026-12-21". It is a whole day, not midnight, so it must never be shown with a time.
+    public static func isDateOnly(_ value: JSONValue) -> Bool {
+        guard let s = value.string?.trimmingCharacters(in: .whitespaces), s.utf8.count == 10 else { return false }
+        return parse(.string(s)) != nil
+    }
+
+    /// How a date reads on a card: with its time, or for a whole day, the day alone.
+    public static func label(_ date: Date, allDay: Bool) -> String {
+        date.formatted(date: .abbreviated, time: allDay ? .omitted : .shortened)
+    }
 }
