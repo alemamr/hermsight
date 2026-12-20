@@ -335,13 +335,25 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
 
     @Test func levels() {
         #expect(Momentum.level([]).number == 1)
-        #expect(Momentum.level([]).title == "Messenger")
+        #expect(Momentum.level([]).title == "Level 1", "a plain name, not a word a newcomer has to decode")
         #expect(Momentum.level([]).fraction == 0)
         let l = (0..<13).map { Momentum.Entry(id: "\($0)", kind: .checked, at: at(1)) }  // 52 points
         #expect(Momentum.level(l).number == 2)
         #expect(Momentum.level(l).floor == 50)
         #expect(Momentum.level(l).next == 150)
-        #expect(Momentum.level((0..<20000).map { .init(id: "\($0)", kind: .goal, at: at(1)) }).title == "Olympian")
+        #expect(Momentum.level(l).title == "Level 2")
+    }
+
+    @Test func celebrationsSayWhatHappened() {
+        let first = [Momentum.Entry(id: "a", kind: .handedOff, at: at(1))]
+        let badge = Momentum.celebration(from: [], to: first)
+        #expect(badge?.title == "New badge: First flight")
+        #expect(badge?.body == "You handed your first task to Hermes.")
+        let before = (0..<12).map { Momentum.Entry(id: "\($0)", kind: .checked, at: at(1)) }  // 48 points
+        let up = Momentum.celebration(from: before, to: before + [.init(id: "x", kind: .checked, at: at(1))])
+        #expect(up?.title == "You reached level 2")
+        #expect(up?.body.contains("Points") == true)
+        #expect(Momentum.celebration(from: first, to: first) == nil)
     }
 
     @Test func restDaysCostNothing() {
