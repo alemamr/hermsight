@@ -209,6 +209,14 @@ class AgainstARealBrowser(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(set(self.tabs()), set(expected), why + "\n" + "\n".join(self.said[-6:]))
 
+    def let_go(self, tab):
+        """The browser drops a closed connection's hold on a tab a moment after the connection closes. A sweep run
+        inside that moment rightly leaves the tab alone, so wait until the hold is gone."""
+        end = time.time() + 20
+        while self.tabs()[tab]["attached"]:
+            self.assertLess(time.time(), end, "the browser never let go of the tab")
+            time.sleep(0.2)
+
     def sweep(self, minutes, **kw):
         return T.sweep(self.home, now=self.t0 + minutes * 60, say=self.said.append, **kw)
 
@@ -275,6 +283,7 @@ class AgainstARealBrowser(unittest.TestCase):
             time.sleep(0.2)
         self.b.close()
         self.b = self.connect()  # a fresh connection, so nothing of ours is attached to it
+        self.let_go(spare)
         self.sweep(62)  # notes that the tab changed
         (self.home / "hermsight" / "inbox.jsonl").unlink()
         self.sweep(70)
@@ -286,6 +295,7 @@ class AgainstARealBrowser(unittest.TestCase):
         other.close()
         self.b.close()
         self.b = self.connect()
+        self.let_go(held)
         self.sweep(400)
         time.sleep(1)
         self.left({held}, "the last tab is never closed")
