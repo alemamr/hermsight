@@ -275,7 +275,16 @@ class AgainstARealBrowser(unittest.TestCase):
             self.skipTest("the test's browser didn't answer on this machine")
         self.target = self.mine.call("Target.createTarget", url=PAGE)["targetId"]
         self.tab = f"{T.endpoint(self.profile)[0]}:{self.target}"
-        time.sleep(0.5)
+        # Until the page is there, not for a guessed while: a busy machine takes longer to load it.
+        end = time.time() + 30
+        while time.time() < end and "Form" not in self.titles():
+            time.sleep(0.2)
+
+    def titles(self):
+        try:
+            return [p.get("title") for p in self.mine.pages()]
+        except OSError:
+            return []
 
     def tearDown(self):
         B.reset()
@@ -350,7 +359,7 @@ class AgainstARealBrowser(unittest.TestCase):
     def test_tabs_can_be_switched_and_closed_and_a_bad_request_is_refused(self):
         target = self.mine.call("Target.createTarget", url="data:text/html,<title>Second</title>two")["targetId"]
         other = f"{T.endpoint(self.profile)[0]}:{target}"
-        time.sleep(0.4)
+        self.wait("the second page has loaded", lambda: "Second" in self.titles(), seconds=30)
         token = B.take({}, home=self.home)["token"]
         self.assertIn("Second", [t["title"] for t in B.status({}, home=self.home)["tabs"]])
         self.assertEqual(B.frame({"tab": other}, home=self.home)["title"], "Second")
