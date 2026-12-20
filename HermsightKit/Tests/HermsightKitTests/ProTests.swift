@@ -229,6 +229,42 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
         #expect(find(pipeline([], updated: at(29, month: 11))).isEmpty, "a board nobody scheduled isn't stale")
     }
 
+    /// A flight on a date with no time was shown as "tomorrow at 12:00 AM".
+    @Test func dateWithoutTimeHasNoTime() {
+        let trip = board(
+            """
+            {"title":"Trip","widgets":[{"type":"timeline","items":[
+            {"id":"f","title":"Flight","detail":"7:40 AM","date":"2026-12-03"},
+            {"id":"h","title":"Hotel","date":"2026-12-02"},
+            {"id":"m","title":"Meeting","date":"2026-12-03T09:30:00"}]}]}
+            """)
+        let l = find(trip, now: at(2, 15))
+        let flight = l.first { $0.title == "Flight" }
+        #expect(flight?.detail == "tomorrow")
+        #expect(flight?.allDay == true)
+        #expect(l.first { $0.title == "Hotel" }?.detail == "today", "a whole day isn't over at midnight")
+        let meeting = l.first { $0.title == "Meeting" }
+        #expect(meeting?.allDay == false)
+        #expect(meeting?.detail.hasPrefix("tomorrow at ") == true)
+        guard case .timeline(let e) = trip.widgets[0].content else {
+            Issue.record("not a timeline")
+            return
+        }
+        #expect(e.map(\.allDay) == [true, true, false])
+        #expect(HermesDate.label(e[0].date!, allDay: true) == e[0].date!.formatted(date: .abbreviated, time: .omitted))
+        #expect(!HermesDate.label(e[2].date!, allDay: false).contains("12:00"))
+        let r = BoardReminder.upcoming([trip], now: at(2, 6), calendar: cal)
+        #expect(r.first { $0.title == "Flight" }?.body == "Trip, today", "a whole day is reminded at nine")
+    }
+
+    @Test func dateOnlyIsRecognised() {
+        #expect(HermesDate.isDateOnly("2026-12-21"))
+        #expect(HermesDate.isDateOnly(" 2026-12-21 "))
+        for v: JSONValue in ["2026-12-21T07:40", "2026-12-21 07:40:00Z", "21 Dec", 1_766_000_000, nil, "2026-13-01"] {
+            #expect(!HermesDate.isDateOnly(v), "\(v)")
+        }
+    }
+
     @Test func remindersSkipFinishedAndPast() {
         let r = BoardReminder.upcoming(
             [
@@ -299,13 +335,25 @@ private func pipeline(_ rows: [(String, String, String)], updated: Date = at(2))
 
     @Test func levels() {
         #expect(Momentum.level([]).number == 1)
-        #expect(Momentum.level([]).title == "Messenger")
+        #expect(Momentum.level([]).title == "Level 1", "a plain name, not a word a newcomer has to decode")
         #expect(Momentum.level([]).fraction == 0)
         let l = (0..<13).map { Momentum.Entry(id: "\($0)", kind: .checked, at: at(1)) }  // 52 points
         #expect(Momentum.level(l).number == 2)
         #expect(Momentum.level(l).floor == 50)
         #expect(Momentum.level(l).next == 150)
-        #expect(Momentum.level((0..<20000).map { .init(id: "\($0)", kind: .goal, at: at(1)) }).title == "Olympian")
+        #expect(Momentum.level(l).title == "Level 2")
+    }
+
+    @Test func celebrationsSayWhatHappened() {
+        let first = [Momentum.Entry(id: "a", kind: .handedOff, at: at(1))]
+        let badge = Momentum.celebration(from: [], to: first)
+        #expect(badge?.title == "New badge: First flight")
+        #expect(badge?.body == "You handed your first task to Hermes.")
+        let before = (0..<12).map { Momentum.Entry(id: "\($0)", kind: .checked, at: at(1)) }  // 48 points
+        let up = Momentum.celebration(from: before, to: before + [.init(id: "x", kind: .checked, at: at(1))])
+        #expect(up?.title == "You reached level 2")
+        #expect(up?.body.contains("Points") == true)
+        #expect(Momentum.celebration(from: first, to: first) == nil)
     }
 
     @Test func restDaysCostNothing() {

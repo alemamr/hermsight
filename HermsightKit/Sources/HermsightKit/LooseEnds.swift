@@ -4,6 +4,8 @@ import Foundation
 public struct LooseEnd: Identifiable, Sendable, Hashable {
     public enum Kind: String, Sendable { case soon, overdue, noReply, failing, stale, unread }
     public var id: String, kind: Kind, title: String, detail: String, date: Date? = nil
+    /// The date is a whole day with no time, so it is shown without one.
+    public var allDay = false
     public var boardID: String?, sessionID: String?, jobID: String?, eventID: String?
     /// What to ask Hermes for. Always drafts first: nothing is sent to anyone without the person seeing it.
     public var prompt: String
@@ -36,7 +38,7 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
                         var flagged = false
                         for c in dateCols {
                             guard let d = HermesDate.parse(r.cells[c.key] ?? .null) else { continue }
-                            let allDay = r.text(c.key).count <= 10
+                            let allDay = HermesDate.isDateOnly(r.cells[c.key] ?? .null)
                             let name = (c.key + " " + c.label).lowercased()
                             let deadline = [
                                 "due", "deadline", "renew", "expire", "expiry", "follow", "next", "interview", "by",
@@ -46,7 +48,8 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
                                 out.append(
                                     .init(
                                         id: "soon|\(b.id)|\(key)|\(r.text(c.key))", kind: .soon, title: title,
-                                        detail: "\(c.label): \(when(d, allDay, now, calendar))", date: d, boardID: b.id,
+                                        detail: "\(c.label): \(when(d, allDay, now, calendar))", date: d,
+                                        allDay: allDay, boardID: b.id,
                                         prompt:
                                             "Help me get ready for this item on my \(b.title) dashboard (\(about)). Tell me what to prepare and what to bring. Don’t contact anyone."
                                     ))
@@ -56,7 +59,7 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
                                     .init(
                                         id: "overdue|\(b.id)|\(key)|\(r.text(c.key))", kind: .overdue, title: title,
                                         detail: "\(c.label) was \(d.formatted(date: .abbreviated, time: .omitted))",
-                                        date: d, boardID: b.id,
+                                        date: d, allDay: allDay, boardID: b.id,
                                         prompt:
                                             "This item on my \(b.title) dashboard is past its date (\(about)). Check where it stands, update \(file), and tell me what to do next. Don’t contact anyone without showing me first."
                                     ))
@@ -87,11 +90,13 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
                 case .timeline(let l), .checklist(let l), .list(let l):
                     for e in l where e.done != true {
                         guard let d = e.date else { continue }
-                        if d > now, d < now.addingTimeInterval(2 * day) {
+                        let end = e.allDay ? calendar.startOfDay(for: d).addingTimeInterval(day) : d
+                        if end > now, d < now.addingTimeInterval(2 * day) {
                             out.append(
                                 .init(
                                     id: "soon|\(b.id)|\(w.id)/\(e.id)|\(Int(d.timeIntervalSince1970))", kind: .soon,
-                                    title: e.title, detail: when(d, false, now, calendar), date: d, boardID: b.id,
+                                    title: e.title, detail: when(d, e.allDay, now, calendar), date: d,
+                                    allDay: e.allDay, boardID: b.id,
                                     prompt:
                                         "Help me get ready for “\(e.title)” on my \(b.title) dashboard. Don’t contact anyone."
                                 ))
@@ -101,7 +106,7 @@ public struct LooseEnd: Identifiable, Sendable, Hashable {
                                     id: "overdue|\(b.id)|\(w.id)/\(e.id)|\(Int(d.timeIntervalSince1970))",
                                     kind: .overdue, title: e.title,
                                     detail: "Was due \(d.formatted(date: .abbreviated, time: .omitted))", date: d,
-                                    boardID: b.id,
+                                    allDay: e.allDay, boardID: b.id,
                                     prompt:
                                         "“\(e.title)” on my \(b.title) dashboard is overdue. Help me finish it or suggest a new date. Don’t contact anyone."
                                 ))
@@ -182,14 +187,14 @@ public struct BoardReminder: Sendable, Hashable, Identifiable {
                             if let d = HermesDate.parse(r.cells[c.key] ?? .null) {
                                 add(
                                     b, "\(w.id)/\(r.id)/\(c.key)", r.text(t.columns[0].key), c.label, d,
-                                    r.text(c.key).count <= 10)
+                                    HermesDate.isDateOnly(r.cells[c.key] ?? .null))
                             }
                         }
                     }
                 case .timeline(let l), .checklist(let l):
                     for e in l where e.done != true {
                         if let d = e.date {
-                            add(b, "\(w.id)/\(e.id)", e.title, "", d, d == calendar.startOfDay(for: d))
+                            add(b, "\(w.id)/\(e.id)", e.title, "", d, e.allDay || d == calendar.startOfDay(for: d))
                         }
                     }
                 default: break

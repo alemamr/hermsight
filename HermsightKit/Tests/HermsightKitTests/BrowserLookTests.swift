@@ -170,4 +170,41 @@ import Testing
         #expect(BrowserHint.handedBack(note: "  ").hasSuffix("where the page is now."))
         #expect(BrowserHint.handedBack(note: "signed in").hasSuffix("What I did: signed in"))
     }
+
+    /// A tap on a field raises the keyboard, and a field for a code gets the number pad.
+    @Test func aTapOnAFieldRaisesTheRightKeyboard() {
+        func f(_ focus: JSONValue, asked: String = "") -> BrowserField {
+            BrowserField.after(tap: ["ok": true, "focus": focus], asked: asked)
+        }
+        #expect(f(nil) == .none, "the computer says the tap didn’t land in a field")
+        #expect(f(["type": "text", "name": "email"]) == .text)
+        #expect(f(["type": "password"]) == .secret)
+        #expect(f(["type": "text", "autocomplete": "one-time-code"]) == .code)
+        #expect(f(["type": "text", "inputmode": "numeric"]) == .code)
+        #expect(f(["type": "number"]) == .code)
+        #expect(f(["type": "text", "maxlength": 6]) == .code, "a short field")
+        #expect(f(["type": "tel", "maxlength": 8, "placeholder": "Code"]) == .code)
+        #expect(f(["type": "text", "maxlength": 40, "placeholder": "Your name"]) == .text)
+        #expect(f(["type": "text", "label": "Verification code"]) == .code)
+        #expect(f(["type": "text", "name": "zip", "maxlength": 5], asked: "") == .code, "short and nothing else known")
+        #expect(f(["type": "email", "maxlength": 6]) == .text, "an email field is never a code")
+        #expect(f(["type": "text", "name": "q"], asked: "Enter the 6-digit code") == .text, "the field says otherwise")
+        // A computer that doesn't say what was tapped: raise the keyboard, and go by what Hermes asked for.
+        #expect(BrowserField.after(tap: ["ok": true]) == .text)
+        #expect(BrowserField.after(tap: ["ok": true], asked: "Enter the 6-digit code Contoso texted you") == .code)
+        #expect(
+            BrowserField.after(tap: ["ok": true], asked: "Confirm it’s you. What is the verification code?") == .code)
+        #expect(BrowserField.after(tap: ["ok": true], asked: "Decode this for me") == .text)
+        #expect(BrowserField.after(tap: ["error": "Hermes has the browser."]) == .none)
+    }
+
+    @Test func onlyTheCodeIsPasted() {
+        #expect(BrowserField.code(in: "Your Contoso code is 482913. It expires in 10 minutes.") == "482913")
+        #expect(BrowserField.code(in: " 482 913 ") == "482913")
+        #expect(BrowserField.code(in: "G-482913") == "482913")
+        #expect(BrowserField.code(in: "4829") == "4829")
+        #expect(BrowserField.code(in: "Call 216 555 0100 about 3 things") == nil, "not one code")
+        #expect(BrowserField.code(in: "no digits") == nil)
+        #expect(BrowserField.code(in: "ABC123") == "ABC123", "letters and digits together are a code too")
+    }
 }

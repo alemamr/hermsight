@@ -113,7 +113,7 @@ private struct Timeline: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         if let d = e.date {
-                            Text(d.formatted(date: .abbreviated, time: .shortened))
+                            Text(HermesDate.label(d, allDay: e.allDay))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

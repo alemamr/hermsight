@@ -142,10 +142,12 @@ struct BoardFooter: View {
         VStack(alignment: .leading, spacing: 4) {
             if let u = board.updatedAt { Text("Updated \(u.formatted(date: .abbreviated, time: .shortened))") }
             if let j = boards.jobs(for: board.id).first {
-                Text(
-                    j.isPaused
-                        ? "Automatic updates are paused"
-                        : "Updates \(ScheduleWords.clause(j.scheduleText))" + (j.nextText().map { ", \($0)" } ?? ""))
+                Ticking {
+                    Text(
+                        j.isPaused
+                            ? "Automatic updates are paused"
+                            : "Updates \(ScheduleWords.clause(j.scheduleText))" + (j.nextText().map { ", \($0)" } ?? ""))
+                }
                 if j.failing {
                     Label("The last update failed. \(j.lastError)", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)

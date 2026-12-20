@@ -256,6 +256,60 @@ public enum BrowserTyping {
     }
 }
 
+/// What a tap on the page landed in, so the phone can raise the keyboard that fits: letters, the number pad for a
+/// code, or hidden typing for a password.
+public enum BrowserField: Equatable, Sendable {
+    case none, text, code, secret
+
+    /// From the computer's answer to a tap. A newer plugin says what has focus after it (`"focus": null` when the tap
+    /// didn't land in a field). One that doesn't say is taken to have hit a field, and what Hermes asked for decides
+    /// whether it is a code.
+    public static func after(tap answer: JSONValue, asked: String = "") -> BrowserField {
+        guard answer["error"].isNull, let o = answer.object else { return .none }
+        guard let focus = o["focus"] else { return asksForCode(asked) ? .code : .text }
+        guard focus.object != nil else { return .none }
+        let type = (focus["type"].string ?? "text").lowercased()
+        if type == "password" { return .secret }
+        if ["email", "url", "search"].contains(type) { return .text }
+        let auto = (focus["autocomplete"].string ?? "").lowercased()
+        let mode = (focus["inputmode"].string ?? "").lowercased()
+        let words = ["name", "id", "label", "placeholder"].map { focus[$0].string ?? "" }.joined(separator: " ")
+        let short = focus["maxlength"].int.map { (1...8).contains($0) } ?? false
+        if auto == "one-time-code" || ["numeric", "decimal"].contains(mode) || type == "number" || short
+            || asksForCode(words) || words.lowercased().firstMatch(of: #/\b(otp|pin)\b/#) != nil
+        {
+            return .code
+        }
+        return .text
+    }
+
+    /// Words that ask for a code someone was sent.
+    public static func asksForCode(_ text: String) -> Bool {
+        let t = text.lowercased()
+        return t.contains("-digit") || t.contains("verification") || t.contains("passcode") || t.contains("one-time")
+            || t.firstMatch(of: #/\bcode\b/#) != nil
+    }
+
+    /// The code in something pasted: the whole of it when it is one short code, or the one run of digits in a message
+    /// like "Your code is 482913". Nil when there isn't exactly one.
+    public static func code(in text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let joined = t.filter { !$0.isWhitespace }
+        if (4...10).contains(joined.count), joined.allSatisfy(\.isASCIIDigit) { return joined }
+        if (4...10).contains(t.count), t.allSatisfy({ $0.isASCIILetterOrDigit }), t.contains(where: \.isASCIIDigit) {
+            return t
+        }
+        let runs = t.matches(of: #/\d{3,}/#).map { String($0.output) }
+        guard runs.count == 1, let one = runs.first, (4...10).contains(one.count) else { return nil }
+        return one
+    }
+}
+
+extension Character {
+    fileprivate var isASCIIDigit: Bool { isASCII && isNumber }
+    fileprivate var isASCIILetterOrDigit: Bool { isASCII && (isLetter || isNumber) }
+}
+
 /// When something Hermes asks for is easier done by hand in its browser: a sign-in, a code, a "prove you're human".
 public enum BrowserHint {
     private static let signs = [

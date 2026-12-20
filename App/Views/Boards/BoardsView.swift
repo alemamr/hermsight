@@ -127,7 +127,12 @@ struct BoardTile: View {
                     .foregroundStyle(Color(board: board.accent))
                     .frame(width: 34, height: 34)
                     .background(Color(board: board.accent).opacity(0.15), in: .rect(cornerRadius: 10))
-                Text(board.title).font(.headline).lineLimit(1)
+                // Two lines before it is cut, and the "new" count never takes its room.
+                Text(board.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 if pinned {
                     Image(systemName: "pin.fill")
@@ -138,6 +143,7 @@ struct BoardTile: View {
                 if changes > 0 {
                     Text("\(changes) new")
                         .font(.caption.weight(.semibold))
+                        .fixedSize()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(Color(board: board.accent), in: .capsule)
@@ -159,8 +165,9 @@ struct BoardTile: View {
                                 Text(s.label)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.85)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -173,9 +180,11 @@ struct BoardTile: View {
                     .lineLimit(2)
             }
             if let u = board.updatedAt {
-                Label("Updated \(u.relative)", systemImage: board.isStale() ? "exclamationmark.clock" : "clock")
-                    .font(.caption)
-                    .foregroundStyle(board.isStale() ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                Ticking {
+                    Label("Updated \(u.relative)", systemImage: board.isStale() ? "exclamationmark.clock" : "clock")
+                        .font(.caption)
+                        .foregroundStyle(board.isStale() ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

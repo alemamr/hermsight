@@ -494,28 +494,17 @@ import UserNotifications
     // MARK: Progress
 
     var level: Momentum.Level { Momentum.level(state.ledger) }
+    /// A badge or level just reached, waiting to be shown at the top of Today.
+    var celebration: Momentum.Celebration?
     static var showsProgress: Bool { UserDefaults.standard.object(forKey: Prefs.progress) as? Bool ?? true }
 
     func award(_ kind: Momentum.Kind, _ key: String) {
         guard !app.isDemo, Self.showsProgress, let e = Momentum.award(kind, key, to: state.ledger) else { return }
-        let before = level
-        let badges = Dictionary(uniqueKeysWithValues: Momentum.badges(state.ledger).map { ($0.id, $0.tier) })
+        let before = state.ledger
         state.ledger.append(e)
         changed()
-        let after = level
-        if let b = Momentum.badges(state.ledger).first(where: { $0.tier > badges[$0.id] ?? 0 }) {
-            celebrate(
-                b.tiers.count == 1 ? b.title : "\(b.title), \(b.tierName.lowercased())",
-                b.tiers.count == 1 ? "Your first badge" : "\(b.count) \(b.detail.lowercased())", b.icon)
-        } else if after.number > before.number {
-            celebrate("Level \(after.number)", after.title, "arrow.up.circle.fill")
-        }
-    }
-
-    private func celebrate(_ title: String, _ body: String, _ icon: String) {
-        guard app.isActive, app.banner == nil else { return }
-        app.banner = Banner(title: title, body: body, icon: icon, chatID: nil, today: "momentum")
-        Haptics.success()
+        // Kept for Today's own list. A banner here would cover whatever the person is reading or typing into.
+        if let c = Momentum.celebration(from: before, to: state.ledger) { celebration = c }
     }
 
     static var day: String { Calendar.current.startOfDay(for: .now).formatted(.iso8601.year().month().day()) }

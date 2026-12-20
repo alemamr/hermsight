@@ -24,7 +24,44 @@ struct MomentumCard: View {
             }
             .padding(.vertical, 2)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Level \(l.number), \(l.title). \(days) productive days this week")
+            .accessibilityLabel("\(l.title). \(days) productive days this week")
+    }
+}
+
+/// A badge or level just reached, said once in Today's own list where it covers nothing. It goes by itself a few
+/// seconds after it has been seen, or with the close button.
+struct CelebrationRow: View {
+    let celebration: Momentum.Celebration
+    @Environment(ProModel.self) private var pro
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: celebration.icon)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 44)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(celebration.title).font(.headline)
+                Text(celebration.body)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button("Close", systemImage: "xmark") { withAnimation { pro.celebration = nil } }
+                .labelStyle(.iconOnly)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                .buttonStyle(.plain)
+        }
+        .task(id: celebration.id) {
+            Haptics.success()
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, pro.celebration?.id == celebration.id { withAnimation { pro.celebration = nil } }
+        }
     }
 }
 

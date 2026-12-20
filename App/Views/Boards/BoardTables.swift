@@ -176,7 +176,7 @@ private struct RowDetail: View {
                                 Link(destination: u) { Label("Open \(c.label.lowercased())", systemImage: "safari") }
                             } else if c.kind == .date, let d = HermesDate.parse(v) {
                                 Button {
-                                    event = Event(date: d, allDay: v.display.count <= 10)
+                                    event = Event(date: d, allDay: HermesDate.isDateOnly(v))
                                 } label: {
                                     LabeledContent(c.label) {
                                         HStack {
@@ -216,7 +216,7 @@ private struct RowDetail: View {
                         Section("History") {
                             ForEach(past, id: \.offset) { _, h in
                                 LabeledContent {
-                                    Text(h.at.relative)
+                                    Ticking { Text(h.at.relative) }
                                 } label: {
                                     Text(ChangeRow.describe(h.change))
                                 }

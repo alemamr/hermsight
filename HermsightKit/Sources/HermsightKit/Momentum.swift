@@ -72,18 +72,39 @@ public enum Momentum {
         public var number: Int, title: String, points: Int, floor: Int, next: Int
         public var fraction: Double { next > floor ? Double(points - floor) / Double(next - floor) : 1 }
     }
-    static let titles = [
-        "Messenger", "Runner", "Courier", "Herald", "Pathfinder", "Navigator", "Envoy", "Trailblazer", "Windrider",
-        "Olympian",
-    ]
     static func floor(_ n: Int) -> Int { 25 * n * (n - 1) }
     public static func level(_ ledger: [Entry]) -> Level {
         let p = ledger.reduce(0) { $0 + $1.kind.points }
         var n = 1
         while floor(n + 1) <= p { n += 1 }
-        return Level(
-            number: n, title: titles[min((n - 1) / 2, titles.count - 1)], points: p, floor: floor(n), next: floor(n + 1)
-        )
+        return Level(number: n, title: "Level \(n)", points: p, floor: floor(n), next: floor(n + 1))
+    }
+
+    /// A note for Today when a badge or a level was just reached. It is shown there, in the list, and never over
+    /// another screen.
+    public struct Celebration: Identifiable, Sendable, Hashable {
+        public var id: String, title: String, body: String, icon: String
+    }
+
+    public static func celebration(
+        from old: [Entry], to new: [Entry], now: Date = .now, calendar: Calendar = .current
+    ) -> Celebration? {
+        let had = Dictionary(
+            uniqueKeysWithValues: badges(old, now: now, calendar: calendar).map { ($0.id, $0.tier) })
+        if let b = badges(new, now: now, calendar: calendar).first(where: { $0.tier > had[$0.id] ?? 0 }) {
+            let single = b.tiers.count == 1
+            return Celebration(
+                id: "badge|\(b.id)|\(b.tier)",
+                title: "New badge: " + (single ? b.title : "\(b.title), \(b.tierName.lowercased())"),
+                body: b.id == "first" ? "You handed your first task to Hermes." : "\(b.count) \(b.detail.lowercased())",
+                icon: b.icon)
+        }
+        let a = level(old).number
+        let b = level(new).number
+        guard b > a else { return nil }
+        return Celebration(
+            id: "level|\(b)", title: "You reached level \(b)",
+            body: "Points come from tasks you hand to Hermes and the things you finish.", icon: "arrow.up.circle.fill")
     }
 
     public struct Badge: Identifiable, Sendable, Hashable {

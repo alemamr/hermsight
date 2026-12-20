@@ -129,7 +129,7 @@ public enum BoardExport {
     static func readable(_ c: BoardWidget.Column, _ r: BoardWidget.Row) -> String {
         let s = r.text(c.key)
         guard c.kind == .date, let d = HermesDate.parse(r.cells[c.key] ?? .null) else { return s }
-        return d.formatted(date: .abbreviated, time: s.count <= 10 ? .omitted : .shortened)
+        return HermesDate.label(d, allDay: HermesDate.isDateOnly(r.cells[c.key] ?? .null))
     }
 
     public static func markdown(_ b: Board) -> String {

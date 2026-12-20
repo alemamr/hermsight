@@ -85,7 +85,10 @@ private struct SummarySection: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if progress { NavigationLink(value: "momentum") { MomentumCard() } }
+            if progress {
+                if let c = pro.celebration { CelebrationRow(celebration: c) }
+                NavigationLink(value: "momentum") { MomentumCard() }
+            }
         }
     }
 }
