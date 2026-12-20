@@ -629,3 +629,58 @@ struct AlertModeTests {
         #expect(c.userInfo["job"] as? String == "j1")
     }
 }
+
+/// Every tester saw a scheduled run's chat show Hermes's own instructions to itself, on Today, in Chats and in Results.
+struct ScheduledRunTests {
+    private func row(_ id: String, source: String = "", preview: String = "") -> SessionRow {
+        SessionRow(["id": .string(id), "source": .string(source), "preview": .string(preview), "title": "x"])!
+    }
+
+    @Test func aScheduledRunIsKnownByItsIdOrSource() {
+        #expect(row("cron_ab12cd34ef56_20261220_115900").scheduledJobID == "ab12cd34ef56")
+        #expect(row("cron_email_watch_20261220_115900").scheduledJobID == "email_watch")
+        #expect(row("cron_ab12_20261220_115900").isScheduledRun)
+        #expect(row("x1", source: "cron").isScheduledRun)
+        #expect(row("x1", source: "cron").scheduledJobID == nil)
+        #expect(!row("20261220_115900_abcd").isScheduledRun)
+        #expect(!row("cron_").isScheduledRun)
+        #expect(!row("cronut-recipes").isScheduledRun)
+    }
+
+    @Test func hermessInstructionsToItselfNeverShow() {
+        let hint =
+            "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final response will be automatically delivered to the user. SILENT: If there is genuinely nothing new to report, respond with exactly \"[SILENT]\" (nothing else). FAILURE: put [CRON_FAILURE] on the first line.]\n\n[CURRENT RUN TIME: Sunday, 2026-12-20 11:59 EST (UTC-05:00)]\n\nCheck my inbox for replies from employers."
+        #expect(ScheduledPrompt.strip(hint) == "Check my inbox for replies from employers.")
+        #expect(ScheduledPrompt.strip("[IMPORTANT: You are running as a scheduled cron job. DELIVERY…") == "")
+        #expect(ScheduledPrompt.strip("Plain words [with a bracket] stay.") == "Plain words [with a bracket] stay.")
+        #expect(ScheduledPrompt.isInstructions(hint))
+        #expect(!ScheduledPrompt.isInstructions("Check my inbox"))
+        #expect(SessionRow.clean(hint).hasPrefix("[IMPORTANT") == false)
+    }
+}
+
+/// Sam's scheduled job found an employer asking for interview times; the question sat among routine results.
+struct ScheduledQuestionTests {
+    private func cron(_ body: String) -> InboxEvent {
+        InboxEvent(id: "e", kind: .cron, title: "Inbox watch", body: body, jobID: "j", date: .now)
+    }
+
+    @Test func aScheduledResultThatAsksIsNeedsYou() {
+        #expect(
+            cron("Northwind replied: which times work for an interview? Let me know and I'll answer them.").asksForReply
+        )
+        #expect(cron("The landlord needs your go-ahead to send the plumber.").asksForReply)
+        #expect(
+            !cron("Checked 14 emails. Nothing new. Any surprises?").asksForReply,
+            "a question mark alone is not a request")
+        #expect(!cron("Two meetings today, and rain after 4 pm.").asksForReply)
+        #expect(InboxEvent(id: "e", kind: .cron, title: "x", body: "y", asks: true, date: .now).asksForReply)
+    }
+
+    @Test func theAnswerNamesTheJobAndQuotesWhatItFound() {
+        let said = cron("Northwind asks which times work.").answer("Tuesday at 10")
+        #expect(said.contains("“Inbox watch”"))
+        #expect(said.contains("> Northwind asks which times work."))
+        #expect(said.hasSuffix("My answer: Tuesday at 10"))
+    }
+}

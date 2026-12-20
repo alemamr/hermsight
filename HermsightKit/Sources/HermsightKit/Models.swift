@@ -29,8 +29,25 @@ public struct SessionRow: Identifiable, Hashable, Sendable, Codable {
         if title.isEmpty { title = "New chat" }
     }
 
+    /// A chat Hermes made to run a scheduled job. It belongs with that job's results, not with the person's chats.
+    public var isScheduledRun: Bool { source == "cron" || scheduledJobID != nil }
+
+    /// Hermes names a run's chat cron_<job id>_<yyyymmdd>_<hhmmss>.
+    public var scheduledJobID: String? { Self.scheduledJobID(of: id) }
+
+    public static func scheduledJobID(of id: String) -> String? {
+        guard id.hasPrefix("cron_") else { return nil }
+        let parts = id.dropFirst(5).split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count >= 3, parts[parts.count - 2].count == 8, parts[parts.count - 1].count == 6,
+            parts.suffix(2).allSatisfy({ $0.allSatisfy(\.isNumber) })
+        else { return nil }
+        let job = parts.dropLast(2).joined(separator: "_")
+        return job.isEmpty ? nil : job
+    }
+
     /// Auto-titles sometimes arrive as raw Markdown.
     public static func clean(_ s: String) -> String {
+        let s = ScheduledPrompt.strip(s)
         let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_` ").union(.whitespaces))
     }
@@ -221,5 +238,43 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
     public static func parseLog(_ text: String) -> [InboxEvent] {
         text.split(whereSeparator: \.isNewline)
             .compactMap { (try? JSONValue.parse(String($0))).flatMap(InboxEvent.init) }
+    }
+}
+
+/// What Hermes tells itself before a scheduled job's own words: how to deliver, when to stay silent, the time.
+/// None of it is for the person.
+public enum ScheduledPrompt {
+    public static func isInstructions(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("[IMPORTANT: You are running as a scheduled cron job") || t.hasPrefix("[CURRENT RUN TIME:")
+    }
+
+    /// The job's own words, with the bracketed notes Hermes puts first taken away. A note cut short, as in a preview,
+    /// leaves nothing.
+    public static func strip(_ text: String) -> String {
+        var rest = Substring(text)
+        while true {
+            rest = rest.drop { $0.isWhitespace }
+            guard rest.first == "[", let colon = rest.firstIndex(of: ":"),
+                rest[rest.index(after: rest.startIndex)..<colon].allSatisfy({ $0.isUppercase || $0 == " " || $0 == "_" }
+                ),
+                rest.distance(from: rest.startIndex, to: colon) > 2
+            else { break }
+            var depth = 0
+            var end: Substring.Index?
+            for i in rest.indices {
+                if rest[i] == "[" { depth += 1 }
+                if rest[i] == "]" {
+                    depth -= 1
+                    if depth == 0 {
+                        end = i
+                        break
+                    }
+                }
+            }
+            guard let end else { return "" }
+            rest = rest[rest.index(after: end)...]
+        }
+        return String(rest).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

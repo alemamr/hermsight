@@ -36,6 +36,20 @@ import Observation
         let known = Set(log.map(\.id))
         var out = log + local.filter { !known.contains($0.id) }
         let covered = Set(log.compactMap(\.sessionID))
+        // Without the plugin nothing else says a scheduled job finished. Its run then stands for the result, named
+        // after the job and never with what Hermes told itself.
+        if !bridgeSeen {
+            let jobs = app?.automations.jobs ?? []
+            for r in app?.chats.runs ?? []
+            where !r.isActive && !covered.contains(r.id) && r.lastActive > max(started, opened[r.id] ?? .distantPast) {
+                let job = jobs.first { $0.id == r.scheduledJobID }
+                out.append(
+                    InboxEvent(
+                        id: "s-\(r.id)-\(Int(r.lastActive.timeIntervalSince1970))", kind: .cron,
+                        title: job?.displayName ?? "Scheduled job", body: "Open it to see what it found.",
+                        sessionID: r.id, jobID: r.scheduledJobID, date: r.lastActive))
+            }
+        }
         for r in app?.chats.rows ?? []
         where !r.isActive && !r.archived && !covered.contains(r.id)
             && r.lastActive > max(started, opened[r.id] ?? .distantPast)
@@ -88,6 +102,7 @@ import Observation
 
     func setDemo(_ e: [InboxEvent]) {
         log = e
+        bridgeSeen = true  // the sample is a computer with the plugin
         started = .distantPast
         rebuild()
     }

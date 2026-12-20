@@ -99,6 +99,39 @@ import XCTest
         XCTAssertTrue(a.navigationBars["Morning brief"].waitForExistence(timeout: 5), "the job itself, not the list")
     }
 
+    /// Every tester saw each scheduled run listed as a chat that began with Hermes's instructions to itself, on Today,
+    /// in Chats and in Results, and counted as new.
+    func testAScheduledRunNeverShowsHermessInstructions() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Today"].waitForExistence(timeout: 15))
+        let leak = NSPredicate(
+            format:
+                "label CONTAINS[c] 'scheduled cron job' OR label CONTAINS 'CURRENT RUN TIME' OR label CONTAINS 'email-watch'"
+        )
+        func look(_ place: String) {
+            for _ in 0..<5 {
+                XCTAssertEqual(a.descendants(matching: .any).matching(leak).count, 0, "\(place) shows a run as a chat")
+                a.swipeUp()
+            }
+            for _ in 0..<6 { a.swipeDown() }  // back to the top, where the whole tab bar shows again
+        }
+        a.tabBars.buttons["Today"].tap()
+        look("Today")
+        let all = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All results'")).firstMatch
+        for _ in 0..<6 where !all.exists { a.swipeUp() }
+        if all.exists {
+            all.tap()
+            look("Results")
+        }
+        a.tabBars.buttons["Chats"].tap()
+        look("Chats")
+        // The run's own result is still on Today, under its job's name.
+        a.tabBars.buttons["Today"].tap()
+        let brief = a.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning brief'")).firstMatch
+        for _ in 0..<5 where !brief.exists { a.swipeUp() }
+        XCTAssertTrue(brief.exists, "what a scheduled job found is still a result")
+    }
+
     /// Stop sits where Send does, so a tap asks first. Voices and speed are offered where reading aloud is set up.
     func testGuardsStopAndOffersVoices() throws {
         let a = launch(demo: true)
@@ -205,7 +238,7 @@ import XCTest
         a.tabBars.buttons["Chats"].tap()
         let chats = [
             ("Apply to remote product roles", "I applied to"), ("Plan a weekend in Lisbon", "Tram 28"),
-            ("Fix the checkout bug", "The total ignored the discount"), ("Morning brief", "Good morning"),
+            ("Fix the checkout bug", "The total ignored the discount"),
         ]
         for (title, words) in chats {
             let row = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch

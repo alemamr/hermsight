@@ -3,7 +3,9 @@ import HermsightKit
 import Observation
 
 @Observable final class ChatsModel {
+    /// The person's own chats. A scheduled job's runs are kept apart: what they found is a result of that job.
     private(set) var rows: [SessionRow] = [] { didSet { if rows != oldValue { app?.inbox.rebuild() } } }
+    private(set) var runs: [SessionRow] = [] { didSet { if runs != oldValue { app?.inbox.rebuild() } } }
     private(set) var isLoading = false
     private(set) var error: String?
     private(set) var hasMore = true
@@ -16,17 +18,25 @@ import Observation
 
     func row(for id: String) -> SessionRow? { rows.first { $0.id == id } }
     func restore() async {
-        if rows.isEmpty { rows = await DiskCache.shared.load([SessionRow].self, "sessions.json") ?? [] }
+        if rows.isEmpty { split(await DiskCache.shared.load([SessionRow].self, "sessions.json") ?? []) }
     }
 
     func clear() {
         rows = []
+        runs = []
         error = nil
         hasMore = true
         limit = 60
     }
 
-    func set(_ r: [SessionRow]) { rows = r }
+    func set(_ r: [SessionRow]) { split(r) }
+
+    private func split(_ r: [SessionRow]) {
+        let mine = r.filter { !$0.isScheduledRun }
+        let theirs = r.filter(\.isScheduledRun)
+        if mine != rows { rows = mine }
+        if theirs != runs { runs = theirs }
+    }
 
     func refresh() async {
         guard let api = app.api else { return }
@@ -51,8 +61,8 @@ import Observation
             where running.contains(v["id"].string ?? "") && !r.contains(where: { $0.id == v["id"].string }) {
                 if let x = SessionRow(v) { r.insert(x, at: 0) }
             }
-            let changed = r != rows
-            if changed { rows = r }
+            let changed = r.filter({ !$0.isScheduledRun }) != rows || r.filter(\.isScheduledRun) != runs
+            if changed { split(r) }
             hasMore = r.count >= limit
             app.followRunning()
             error = nil

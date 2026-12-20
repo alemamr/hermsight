@@ -68,8 +68,17 @@ extension InboxEvent {
     /// A note that is really a request: Hermes, or one of its helpers, is waiting for something only the person has.
     /// A helper cannot put a question on the screen the way the main chat can, so it sends a note and hopes.
     public var asksForReply: Bool {
-        guard kind == .note else { return false }
         if asks == true { return true }
+        if kind == .cron {
+            // A report often ends with a question of its own. Only a plain request counts.
+            let t = (title + " " + body).lowercased()
+            let cues = [
+                "let me know", "reply to", "need your", "needs your", "need you to", "your go-ahead", "please confirm",
+                "which times", "which one", "choose", "waiting for you", "waiting on you", "should i",
+            ]
+            return cues.contains { t.contains($0) }
+        }
+        guard kind == .note else { return false }
         let t = (title + " " + body).lowercased()
         let cues = [
             "reply", "respond", "answer me", "tell me", "send me", "let me know", "what is it", "which one",
@@ -77,6 +86,17 @@ extension InboxEvent {
             "confirm", "choose", "pick one", "?",
         ]
         return cues.contains { t.contains($0) }
+    }
+
+    /// What is sent to Hermes when the person answers. A scheduled job can't take a reply, so the answer goes to a new
+    /// chat and carries the job's name and what it found.
+    public func answer(_ text: String) -> String {
+        if kind == .cron {
+            let found = body.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)
+                .replacingOccurrences(of: "\n", with: "\n> ")
+            return "My scheduled job “\(displayTitle)” reported this:\n> \(found)\n\nMy answer: \(text)"
+        }
+        return "You asked: “\(displayTitle)”. My answer: \(text)"
     }
 
     /// True when the answer is a short code, so the number pad is the right keyboard.

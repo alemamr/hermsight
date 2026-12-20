@@ -167,6 +167,7 @@ private struct RowView: View {
             WorkRow(items: items, live: live, recent: items.contains { store.latestWork.contains($0.id) }, store: store)
         case .item(let i):
             switch i.content {
+            case .user(let t, _, _) where ScheduledPrompt.isInstructions(t): ScheduledInstructions(text: t)
             case .user(let t, let a, let d): UserBubble(id: i.id, text: t, attachments: a, delivery: d, store: store)
             case .assistant(let t, let streaming):
                 AssistantMessage(
@@ -363,5 +364,28 @@ private struct MediaItem: View {
             .buttonStyle(.plain)
             .sheet(isPresented: $reading) { FileReader(entry: FileEntry(name: name, path: path)) }
         }
+    }
+}
+
+/// What a scheduled job was told to do. Hermes's notes to itself go; the job's own words wait behind Show details,
+/// below what the run found.
+private struct ScheduledInstructions: View {
+    let text: String
+    @State private var open = false
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            Text(ScheduledPrompt.strip(text))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+        } label: {
+            Label(open ? "What it was asked to do" : "Show details", systemImage: "clock.arrow.circlepath")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("run.instructions")
     }
 }

@@ -20,6 +20,8 @@ struct ChatView: View {
                     PromptCards(store: store)
                     if Talk.shared.isOn(in: store) {
                         TalkBar(store: store)
+                    } else if let job = store.sessionID.flatMap(SessionRow.scheduledJobID(of:)) {
+                        RunFooter(store: store, job: job)
                     } else if store.isReadOnly {
                         Text("This chat can be read here, but not continued from this app.")
                             .font(.footnote)
@@ -279,5 +281,38 @@ struct Pressable: ButtonStyle {
             .scaleEffect(c.isPressed && !still ? 0.97 : 1)
             .opacity(c.isPressed ? 0.85 : 1)
             .animation(.spring(duration: 0.25, bounce: 0), value: c.isPressed)
+    }
+}
+
+/// A scheduled run's chat refuses anything typed into it, so it offers none. A question about it goes to a new chat,
+/// with the run quoted so Hermes knows what it is about.
+private struct RunFooter: View {
+    let store: ChatStore
+    let job: String
+    @Environment(AppModel.self) private var app
+    private var name: String { app.automations.jobs.first { $0.id == job }?.displayName ?? "a scheduled job" }
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("One run of “\(name)”. Hermes can’t take messages here.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Ask Hermes about this", systemImage: "bubble.left") {
+                let found = store.transcript.lastAnswer
+                let quote =
+                    found.isEmpty
+                    ? ""
+                    : "\n\nWhat it found:\n> " + String(found.prefix(600)).replacingOccurrences(of: "\n", with: "\n> ")
+                _ = app.newChat(draft: "About the latest run of my scheduled job “\(name)”.\(quote)\n\n")
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .accessibilityIdentifier("run.footer")
     }
 }

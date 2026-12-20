@@ -1015,3 +1015,11 @@ extension Array where Element == ChatItem {
         }
     }
 }
+
+extension Transcript {
+    /// What Hermes said last, for quoting.
+    public var lastAnswer: String {
+        for i in items.reversed() { if case .assistant(let t, _) = i.content, !t.isEmpty { return t } }
+        return ""
+    }
+}

@@ -550,19 +550,18 @@ struct Banner: Identifiable, Hashable {
     func reply(to e: InboxEvent, _ text: String) async {
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty else { return }
-        let said = "You asked: “\(e.displayTitle)”. My answer: \(answer)"
-        inbox.markRead(e)
-        if let s = e.sessionID, !isDemo {
-            let root = await rootSession(of: s)
-            let store = chat(root)
-            store.send(text: said)
-            openChat(root)
-        } else if let s = e.sessionID {
-            chat(s).send(text: said)
-            openChat(s)
+        let said = e.answer(answer)
+        // A scheduled job's chat refuses anything sent to it, so its questions are answered in a new chat. The item
+        // is marked done only once the answer is on its way to a chat that can take it.
+        var root = e.kind == .cron ? nil : e.sessionID
+        if let s = root, !isDemo { root = await rootSession(of: s) }
+        if let r = root, SessionRow.scheduledJobID(of: r) == nil {
+            chat(r).send(text: said)
+            openChat(r)
         } else {
             newChat(draft: said, send: true).titleOverride = e.displayTitle
         }
+        inbox.markRead(e)
     }
 
     func openChat(_ id: String) {

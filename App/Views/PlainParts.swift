@@ -108,7 +108,9 @@ struct ReplySheet: View {
                         OpenBrowserButton { dismiss() }.frame(maxWidth: .infinity)
                     }
                     Text(
-                        "Your answer goes to the main chat, which passes it on. A helper’s own chat ends when the helper does."
+                        event.kind == .cron
+                            ? "A scheduled job can’t take replies, so your answer starts a new chat with Hermes, with what the job found quoted."
+                            : "Your answer goes to the main chat, which passes it on. A helper’s own chat ends when the helper does."
                     )
                     .font(.footnote)
                     .foregroundStyle(.secondary)

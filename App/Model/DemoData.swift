@@ -35,6 +35,13 @@ enum DemoData {
                 "id": "demo-brief", "title": "Morning brief", "preview": "Two meetings today, and rain after 4 pm.",
                 "message_count": 2, "last_active": ago(15), "source": "cron", "model": "hermes",
             ],
+            // What Hermes really lists for a scheduled run: a chat that starts with its notes to itself.
+            [
+                "id": "cron_ab12cd34ef56_20261220_115900", "title": "email-watch · Dec 20 11:59",
+                "preview":
+                    "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final response will be automatically delivered to the user. SILENT: If there is genuinely nothing new to report, respond with exactly \"[SILENT]\"",
+                "message_count": 2, "last_active": ago(5), "source": "cron", "model": "hermes",
+            ],
         ]
         var long: [JSONValue] = []
         if longCount > 0 {
@@ -468,6 +475,25 @@ enum DemoData {
             ]
         ),
         (
+            "cron_j2_20261220_080000",
+            [
+                "display_messages": [
+                    [
+                        "role": "user",
+                        "text":
+                            "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final response will be automatically delivered to the user. SILENT: If there is genuinely nothing new to report, respond with exactly \"[SILENT]\" (nothing else).]\n\n[CURRENT RUN TIME: Sunday, 2026-12-20 08:00 EST (UTC-05:00)]\n\nSummarize my day",
+                        "row_id": 1,
+                    ],
+                    [
+                        "role": "assistant",
+                        "text":
+                            "Good morning.\n\n- **10:00** Design review, 45 minutes\n- **2:30** Call with the supplier\n\nRain starts around 4 pm, so take a jacket if you are out late.",
+                        "row_id": 2,
+                    ],
+                ], "info": ["title": "Morning brief · Dec 20 08:00", "model": "hermes"],
+            ]
+        ),
+        (
             "demo-brief",
             [
                 "display_messages": [
@@ -719,4 +745,18 @@ extension DemoData {
             "fields": [["name": "item", "type": "text", "label": "What should it watch?", "default": ""]],
         ],
     ].compactMap { Blueprint($0) }
+}
+
+extension DemoData {
+    /// A sample job's recent runs, so its page can be tried without a computer.
+    static func runs(for job: String) -> [CronRun] {
+        guard job == "j2" else { return [] }
+        return [
+            CronRun([
+                "id": "cron_j2_20261220_080000", "session_id": "cron_j2_20261220_080000", "status": "ok",
+                "title": "Morning brief · Dec 20 08:00",
+                "started_at": .string(ISO8601DateFormatter().string(from: .now.addingTimeInterval(-3600 * 4))),
+            ])
+        ].compactMap { $0 }
+    }
 }

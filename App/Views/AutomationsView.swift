@@ -243,7 +243,10 @@ private struct AutomationDetail: View {
         }
     }
 
-    private func load() async { if let api = app.api, let r = try? await api.cronRuns(id) { runs = r } }
+    private func load() async {
+        if app.isDemo { return runs = DemoData.runs(for: id) }
+        if let api = app.api, let r = try? await api.cronRuns(id) { runs = r }
+    }
 }
 
 private struct AutomationEditor: View {
