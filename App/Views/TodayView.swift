@@ -11,9 +11,11 @@ struct TodayView: View {
             List {
                 SummarySection()
                 WaitingSection()
-                // What came in leads. Suggestions and progress wait below it, never above news or an outage.
-                InboxSection()
+                // Hermes's browser is live and may be stuck on a sign-in, so it sits with what needs the person.
                 BrowserSection()
+                // What came in comes next. Suggestions and progress wait below it, never above news or an outage.
+                InboxSection()
+                ProgressSection()
                 RunningSection()
                 SuggestionsSection()
                 LooseEndsSection()
@@ -61,7 +63,6 @@ struct TodayView: View {
 
 private struct SummarySection: View {
     @Environment(ProModel.self) private var pro
-    @AppStorage(Prefs.progress) private var progress = true
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         Section {
@@ -85,7 +86,17 @@ private struct SummarySection: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if progress {
+        }
+    }
+}
+
+/// Progress waits below what came in. Testers found it in the way when it sat above what needed them.
+private struct ProgressSection: View {
+    @Environment(ProModel.self) private var pro
+    @AppStorage(Prefs.progress) private var progress = true
+    var body: some View {
+        if progress {
+            Section {
                 if let c = pro.celebration { CelebrationRow(celebration: c) }
                 NavigationLink(value: "momentum") { MomentumCard() }
             }

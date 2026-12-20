@@ -97,6 +97,8 @@ import XCTest
 
         // Results are named for a person and summed up, and each line of the rest of Today is checked on the way.
         // A report is led by what it calls itself, with the job's name beneath and what is in it below that.
+        // Results sit above the suggestions, so the walk goes back up for them.
+        for _ in 0..<6 { a.swipeDown(velocity: .fast) }
         let good = a.buttons.matching(
             NSPredicate(format: "label BEGINSWITH 'Two things need you today, and everything scheduled ran.'")
         ).firstMatch

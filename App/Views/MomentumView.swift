@@ -24,7 +24,7 @@ struct MomentumCard: View {
             }
             .padding(.vertical, 2)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(l.title). \(days) productive days this week")
+            .accessibilityLabel("\(l.title). \(days) productive day\(days == 1 ? "" : "s") this week")
     }
 }
 
@@ -204,7 +204,7 @@ private struct WeekDots: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(days.count) productive days this week")
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(days.count) productive day\(days.count == 1 ? "" : "s") this week")
     }
 }
 

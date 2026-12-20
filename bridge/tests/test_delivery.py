@@ -187,8 +187,19 @@ class T(unittest.TestCase):
         self.assertEqual(D.decide(d, {"kind": "note", "ask": True}, night), "send", "so do questions")
         self.assertEqual(D.decide(device(quiet={"on": False, "from": 22, "to": 7}), {"kind": "cron"}, night), "send")
         self.assertEqual(D.decide(device(quiet={"from": 1, "to": 5}), {"kind": "cron"}, night), "send")
-        self.assertEqual(D.decide({**d, "timezone": "America/New_York"}, {"kind": "cron"},
-                                  datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)), "send", "6:30 PM there")
+        # The app always says how far the phone is from UTC as well, for a computer with no time zone list.
+        ny = {**d, "timezone": "America/New_York", "utc_offset": -300}
+        self.assertEqual(D.decide(ny, {"kind": "cron"}, datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)), "send",
+                         "6:30 PM there")
+
+    def test_quiet_hours_follow_the_phone_on_a_computer_with_no_time_zone_list(self):
+        # Windows has no time zone data unless a package brings it, so "America/New_York" can't be looked up there.
+        # CI on Windows caught a phone in New York being treated as if it were in London.
+        import zoneinfo
+        d = {**device(), "quiet": {"from": 22, "to": 7}, "timezone": "America/New_York", "utc_offset": -300}
+        with mock.patch.object(zoneinfo, "ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError("none")):
+            self.assertEqual(D.decide(d, {"kind": "cron"}, datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)), "send")
+            self.assertEqual(D.decide(d, {"kind": "cron"}, datetime(2026, 1, 2, 4, 30, tzinfo=timezone.utc)), "held")
 
     def test_how_often_each_automation_rings(self):
         noon = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)

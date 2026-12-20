@@ -3,7 +3,9 @@ import AppKit
 // Puts a line of text above each App Store screenshot: swift tools/captions.swift store/screenshots store/appstore
 // The order here is the order in the store. The first three are what most people see.
 // 9-lock is taken by hand: allow notifications in the simulator, lock it, then `xcrun simctl push` an approval.
+// 0-take-control is too: in the sample data, open Today's browser card, Take control, tap the code field, type six digits.
 let shots: [(file: String, text: String)] = [
+    ("0-take-control", "Take over its browser\nfrom your phone"),
     ("1-live", "See every step your\nHermes agent takes"),
     ("9-lock", "Approve from\nthe Lock Screen"),
     ("8-privacy", "Nothing is collected.\nSee for yourself"),
