@@ -362,6 +362,22 @@ struct Banner: Identifiable, Hashable {
         updateWidgets()
     }
 
+    @ObservationIgnored private var resultsWatch: Task<Void, Never>?
+
+    /// A scheduled job's result says nothing on the live connection; the plugin only writes it to a file. While the
+    /// app is open and connected, that file's listing is checked every 20 seconds and read when it changed, so a
+    /// result shows up without a relaunch. Jordan's two results stayed missing until one.
+    private func watchResults() {
+        resultsWatch?.cancel()
+        resultsWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, !Task.isCancelled, self.connection == .online else { return }
+                if self.isActive { await self.inbox.refresh() }
+            }
+        }
+    }
+
     /// Asks Hermes again about one chat, by the id Hermes knows it by.
     func resync(session: String) async {
         await (stores[liveIDs[session] ?? ""] ?? stores[session])?.resync()
@@ -389,6 +405,7 @@ struct Banner: Identifiable, Hashable {
                 pro.connected()
                 commands.refresh()
                 followRunning()
+                watchResults()
                 Task {
                     await refreshAll()
                     // A computer back from sleep runs what it missed, and its results arrive just after.
@@ -406,7 +423,9 @@ struct Banner: Identifiable, Hashable {
             if !e.sessionID.isEmpty { (stores[liveIDs[e.sessionID] ?? ""] ?? stores[e.sessionID])?.enqueue(e) }
             switch e.type {
             case "sessions.changed", "session.title": chats.refreshSoon()
-            case "cron.changed": automations.refreshSoon()
+            case "cron.changed":
+                automations.refreshSoon()
+                inbox.refreshSoon()
             case "tool.complete" where WorkKind(tool: e.payload["name"].string ?? "") == .phone:
                 Task { await pro.refresh() }
             case "message.complete":

@@ -228,9 +228,15 @@ private struct RunningSection: View {
 
 private struct InboxSection: View {
     @Environment(InboxModel.self) private var inbox
+    @Environment(AppModel.self) private var app
     var body: some View {
-        // A request is under "Needs you" already. Listing it here too would make it look like one more result.
-        let all = inbox.unread.filter { !$0.asksForReply }
+        // A request is under "Needs you" already, and so is a question or approval whose card is still waiting.
+        // Listing it here too would make it look like one more result.
+        let all = inbox.unread.filter { e in
+            if e.asksForReply { return false }
+            guard e.kind == .question || e.kind == .approval, let s = e.sessionID else { return true }
+            return app.openStore(s)?.transcript.prompts.isEmpty != false
+        }
         // Checks that found nothing new are one line, so what did change isn't buried under them.
         let routine = all.filter(\.isRoutine)
         let unread = all.filter { !$0.isRoutine }

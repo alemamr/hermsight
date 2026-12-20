@@ -169,6 +169,6 @@ extension InboxEvent {
 
     public var expiredTitle: String { "Approval ran out" }
     public var expiredDetail: String {
-        "Hermes waited 5 minutes for your answer, then went on without doing it. Ask again to decide now."
+        "Hermes stopped waiting after 5 minutes. Open the chat to see what it did, or ask again to decide now."
     }
 }
