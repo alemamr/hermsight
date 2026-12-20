@@ -104,7 +104,7 @@ struct AutomationsView: View {
                             .accessibilityLabel("Failing")
                     }
                 }
-                Text(j.scheduleText + (j.isPaused ? "" : j.nextRun.map { " · next \($0.relative)" } ?? ""))
+                Text(j.line())
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if let f = j.failure, !j.isPaused {
@@ -168,6 +168,24 @@ private struct AutomationDetail: View {
                     Toggle("Active", isOn: Binding(get: { !j.isPaused }, set: { _ in Task { await model.toggle(j) } }))
                     AlertModePicker(job: j) { Text("Alerts") }
                 }
+                if let skip = j.skipped(by: runs) {
+                    // A slot that passed while the computer was asleep: no chat, so say what happened here.
+                    Section {
+                        Label {
+                            Text(skip.sentence())
+                        } icon: {
+                            Image(systemName: "moon.zzz.fill").foregroundStyle(.orange)
+                        }
+                        Button("Run it now", systemImage: "play.fill") {
+                            Task {
+                                await model.run(j)
+                                await load()
+                            }
+                        }
+                    } footer: {
+                        Text("Keep your computer awake and Hermes running so it runs on time.")
+                    }
+                }
                 if let f = j.failure {
                     Section("Last problem") {
                         FailureCard(name: j.displayName, failure: f, outlook: j.outlook()) {
@@ -192,17 +210,9 @@ private struct AutomationDetail: View {
                     )
                 }
                 Section("Recent runs") {
+                    let shown = j.skipped(by: runs)?.id
                     ForEach(runs) { r in
-                        Button {
-                            if let s = r.sessionID { app.openChat(s) }
-                        } label: {
-                            LabeledContent {
-                                Text(r.startedAt?.relative ?? "")
-                            } label: {
-                                Text(r.title).lineLimit(1)
-                            }
-                        }
-                        .tint(.primary)
+                        RunRow(run: r, explains: r.id != shown) { if let s = r.sessionID { app.openChat(s) } }
                     }
                     if runs.isEmpty { Text("No runs yet").foregroundStyle(.secondary) }
                 }
@@ -246,6 +256,52 @@ private struct AutomationDetail: View {
     private func load() async {
         if app.isDemo { return runs = DemoData.runs(for: id) }
         if let api = app.api, let r = try? await api.cronRuns(id) { runs = r }
+    }
+}
+
+/// One run: how it went and when. Only a run that had a chat opens one; a skipped slot or a script's run is read here.
+private struct RunRow: View {
+    let run: CronRun
+    /// Whether to say why a skipped slot was skipped. The newest one already says it above the list.
+    var explains = true
+    let open: () -> Void
+
+    var body: some View {
+        if run.opensChat {
+            Button(action: open) { content }.tint(.primary)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            mark
+            VStack(alignment: .leading, spacing: 2) {
+                Text(run.headline)
+                let more = run.isMissed ? (explains ? run.sentence() : "") : run.detail
+                if !more.isEmpty {
+                    Text(more).font(.subheadline).foregroundStyle(.secondary).lineLimit(run.isMissed ? nil : 3)
+                }
+            }
+            Spacer(minLength: 8)
+            if !(run.isMissed && explains) {
+                Text(run.time()).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var mark: some View {
+        switch run.outcome {
+        case .running: ProgressView().controlSize(.mini)
+        case .finished: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .stopped: Image(systemName: "stop.circle").foregroundStyle(.secondary)
+        case .ran: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+        case .missed(_, .caughtUp): Image(systemName: "arrow.clockwise.circle").foregroundStyle(.secondary)
+        case .missed: Image(systemName: "moon.zzz.fill").foregroundStyle(.orange)
+        }
     }
 }
 
@@ -299,32 +355,15 @@ private struct AutomationEditor: View {
 struct SchedulePicker: View {
     @Binding var schedule: String
     let allowNever: Bool
-    @State private var mode: Mode = .daily
+    @State private var mode: SchedulePreset = .daily
     @State private var time = Calendar.current.date(from: DateComponents(hour: 8)) ?? .now
     @State private var weekday = 1
     @State private var custom = ""
     @State private var ready = false
-    enum Mode: String, CaseIterable, Identifiable {
-        case never, minutes30, hourly, hours3, hours6, daily, weekdays, weekly, custom
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .never: "Only when I ask"
-            case .minutes30: "Every 30 minutes"
-            case .hourly: "Every hour"
-            case .hours3: "Every 3 hours"
-            case .hours6: "Every 6 hours"
-            case .daily: "Every day"
-            case .weekdays: "Weekdays"
-            case .weekly: "Every week"
-            case .custom: "Custom"
-            }
-        }
-    }
 
     var body: some View {
         Picker("Repeat", selection: $mode) {
-            ForEach(Mode.allCases.filter { allowNever || $0 != .never }) { Text($0.title).tag($0) }
+            ForEach(SchedulePreset.allCases.filter { allowNever || $0 != .never }) { Text($0.title).tag($0) }
         }
         .onAppear {
             if !ready {
@@ -333,8 +372,8 @@ struct SchedulePicker: View {
             }
         }
         .onChange(of: [mode.rawValue, "\(time.timeIntervalSince1970)", "\(weekday)", custom]) { if ready { write() } }
-        .onChange(of: schedule) { _, s in if s != text { read() } }
-        if [.daily, .weekdays, .weekly].contains(mode) {
+        .onChange(of: schedule) { _, s in if !SchedulePreset.same(s, text) { read() } }
+        if mode.hasTime {
             DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
         }
         if mode == .weekly {
@@ -343,59 +382,30 @@ struct SchedulePicker: View {
             }
         }
         if mode == .custom {
-            TextField("every 1d, or a cron expression", text: $custom)
+            TextField("every 2h, or weekdays at 9am", text: $custom)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+            if !custom.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(ScheduleWords.describe(custom)).font(.subheadline).foregroundStyle(.secondary)
+            }
         }
     }
 
     private var text: String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: time)
-        let h = c.hour ?? 8
-        let m = c.minute ?? 0
-        switch mode {
-        case .never: return ""
-        case .minutes30: return "every 30m"
-        case .hourly: return "every 1h"
-        case .hours3: return "every 3h"
-        case .hours6: return "every 6h"
-        case .daily: return "\(m) \(h) * * *"
-        case .weekdays: return "\(m) \(h) * * 1-5"
-        case .weekly: return "\(m) \(h) * * \(weekday)"
-        case .custom: return custom
-        }
+        return mode.schedule(hour: c.hour ?? 8, minute: c.minute ?? 0, weekday: weekday, custom: custom)
     }
 
-    private func write() { if schedule != text { schedule = text } }
+    /// Leaves a schedule that already says the same thing as it was, so saving an hourly job keeps its own line.
+    private func write() { if schedule != text, !SchedulePreset.same(schedule, text) { schedule = text } }
     private func read() {
-        switch schedule {
-        case "": mode = allowNever ? .never : .daily
-        case "every 30m": mode = .minutes30
-        case "every 1h", "every 60m": mode = .hourly
-        case "every 3h", "every 180m": mode = .hours3
-        case "every 6h", "every 360m": mode = .hours6
-        default:
-            let p = schedule.split(separator: " ").map(String.init)
-            if p.count == 5, let m = Int(p[0]), let h = Int(p[1]), (0..<60).contains(m), (0..<24).contains(h),
-                p[2] == "*", p[3] == "*"
-            {
-                time = Calendar.current.date(from: DateComponents(hour: h, minute: m)) ?? time
-                if p[4] == "*" {
-                    mode = .daily
-                    return
-                }
-                if p[4] == "1-5" {
-                    mode = .weekdays
-                    return
-                }
-                if let d = Int(p[4]), (0...7).contains(d) {
-                    mode = .weekly
-                    weekday = d % 7
-                    return
-                }
-            }
-            mode = .custom
-            custom = schedule
+        let r = SchedulePreset.read(schedule)
+        mode = r.preset == .never && !allowNever ? .daily : r.preset
+        if let h = r.hour, let m = r.minute {
+            time = Calendar.current.date(from: DateComponents(hour: h, minute: m)) ?? time
         }
+        if let d = r.weekday { weekday = d }
+        // Choosing Custom starts from the schedule it has.
+        if !schedule.isEmpty { custom = schedule }
     }
 }

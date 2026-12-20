@@ -462,10 +462,11 @@ private func texts(_ t: Transcript) -> [String] {
 @Suite struct ScheduleTests {
     @Test(arguments: [
         ("every 180m", "Every 3 hours"), ("every 1d", "Every day"), ("every 45m", "Every 45 minutes"),
-        ("every 1h", "Every hour"), ("0 0 1 * *", "0 0 1 * *"), ("in 5m", "in 5m"),
+        ("every 1h", "Every hour"), ("in 5m", "Once"), ("0 0 1 1 1 1", "On a custom schedule"),
     ])
     func words(_ a: String, _ b: String) { #expect(CronJob.describe(a) == b) }
     @Test func cronLines() {
+        #expect(CronJob.describe("0 0 1 * *").hasPrefix("Monthly on the 1st at"))
         #expect(CronJob.describe("0 8 * * *").hasPrefix("Daily at"))
         #expect(CronJob.describe("30 9 * * 1-5").hasPrefix("Weekdays at"))
         #expect(CronJob.describe("0 20 * * 0").hasPrefix("Sundays at"))
