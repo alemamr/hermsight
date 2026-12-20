@@ -248,11 +248,12 @@ import XCTest
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "Session manager")
         // The keyboard is still settling when the last letter lands, and a tap then can miss the button.
         let save = a.alerts.buttons["Save"]
-        for _ in 0..<3 where field.exists {
+        for _ in 0..<6 where field.exists {
             save.tap()
             _ = field.waitForNonExistence(timeout: 2)
         }
-        XCTAssertTrue(a.staticTexts["Session manager"].waitForExistence(timeout: 5), "the list shows the new name")
+        XCTAssertFalse(field.exists, "Save closes the question")
+        XCTAssertTrue(a.staticTexts["Session manager"].waitForExistence(timeout: 10), "the list shows the new name")
         XCTAssertFalse(a.staticTexts["Manager status relay"].exists)
         shot("readable-renamed")
         let today = a.tabBars.buttons["Today"]

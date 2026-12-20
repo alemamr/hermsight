@@ -317,6 +317,9 @@ import XCTest
         let row = a.staticTexts["A long history"].firstMatch
         let end = a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'That is everything so far'")).firstMatch
         for round in 1...3 {
+            // The sample chat is an hour old. Just after midnight that puts it under "Yesterday", further down
+            // the list than the screen shows, so look for it instead of assuming where it is.
+            for _ in 0..<4 where !row.waitForExistence(timeout: round == 1 ? 4 : 2) { a.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             row.tap()
             let box = a.textViews.firstMatch.exists ? a.textViews.firstMatch : a.textFields.firstMatch
