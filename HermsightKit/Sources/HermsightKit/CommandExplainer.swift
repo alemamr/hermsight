@@ -12,9 +12,12 @@ public enum CommandExplainer {
 
     public struct Step: Hashable, Sendable {
         public var text: String, risk: Risk
-        public init(_ text: String, _ risk: Risk = .reads) {
+        /// The other computer it happens on, when it isn't this one. Already part of the text.
+        public var place: String
+        public init(_ text: String, _ risk: Risk = .reads, place: String = "") {
             self.text = text
             self.risk = risk
+            self.place = place
         }
     }
 
@@ -22,9 +25,23 @@ public enum CommandExplainer {
     public static func summary(_ command: String) -> String {
         let steps = explain(command)
         guard let first = steps.first else { return "" }
-        let rest = steps.dropFirst().prefix(2).map { $0.text.prefix(1).lowercased() + $0.text.dropFirst() }
+        var said = [first.text]
+        for s in steps.dropFirst().prefix(2) {
+            var t = s.text
+            // "Restart the web server on example.com, then clear its cache": the place and the thing are said once.
+            if !s.place.isEmpty, said.contains(where: { $0.contains(" on \(s.place)") }),
+                let r = t.range(of: " on \(s.place)")
+            {
+                t.removeSubrange(r)
+            }
+            for name in Set(services.values)
+            where t.contains("\(name)’s") && said.contains(where: { $0.contains(name) }) {
+                t = t.replacingOccurrences(of: "\(name)’s", with: "its")
+            }
+            said.append(t.prefix(1).lowercased() + t.dropFirst())
+        }
         let more = steps.count > 3 ? ", and \(steps.count - 3) more" : ""
-        return ([first.text] + rest).joined(separator: ", then ") + more
+        return said.joined(separator: ", then ") + more
     }
 
     public static func risk(_ command: String) -> Risk { explain(command).map(\.risk).max() ?? .reads }
@@ -37,7 +54,7 @@ public enum CommandExplainer {
             if let m = inner.wholeMatch(of: /(?i)(write|edit|patch|create|delete|read)(?:\s+to)?\s+(.+)/) {
                 let name = short(String(m.2))
                 switch m.1.lowercased() {
-                case "delete": return [Step("Delete \(name)", .removes)]
+                case "delete": return [Step(deleting([String(m.2)], deep: false), .removes)]
                 case "read": return [Step("Read \(name)")]
                 default: return [Step("Write to the file \(name)", .changes)]
                 }
@@ -67,6 +84,10 @@ public enum CommandExplainer {
                 last.text.hasPrefix("Download from")
             {
                 out[out.count - 1] = Step(last.text + " and run what it downloads", .removes)
+                continue
+            }
+            if let there = remote(words, raw: raw) {
+                for s in there where !out.contains(s) { out.append(s) }
                 continue
             }
             guard var step = step(words, raw: raw) else { continue }
@@ -142,10 +163,16 @@ public enum CommandExplainer {
                 ? Step(text + " and run what it downloads", .removes)
                 : Step(text, text.contains("save") ? .changes : .reads)
         case "rm", "rmdir", "trash", "shred", "unlink":
-            let deep = flags.contains("r") || flags.contains("R")
-            s = Step("Delete \(list(args.map(short)))" + (deep ? " and everything inside" : ""), .removes)
+            let deep =
+                name == "rmdir"
+                || words.dropFirst().contains {
+                    $0 == "--recursive"
+                        || (!$0.hasPrefix("--") && $0.hasPrefix("-") && ($0.contains("r") || $0.contains("R")))
+                }
+            s = Step(deleting(Array(args), deep: deep), .removes)
         case "mv": s = Step("Move \(first) to \(last)", .changes)
-        case "cp", "rsync", "ditto": s = Step("Copy \(first) to \(last)", .changes)
+        case "cp", "rsync", "ditto", "scp":
+            s = Step("Copy \(args.first.map(copied) ?? "") to \(args.last.map(copied) ?? "")", .changes)
         case "mkdir": s = Step("Create the folder \(first)", .changes)
         case "touch": s = Step("Create the file \(first)", .changes)
         case "chmod", "chown", "chgrp", "xattr": s = Step("Change who may use \(last)", .changes)
@@ -181,13 +208,15 @@ public enum CommandExplainer {
             "sw_vers", "uptime", "printenv", "nproc", "sysctl", "vm_stat", "ifconfig", "pwd":
             s = Step("Check the computer’s state (\(name))")
         case "open": s = Step("Open \(first) on the computer", .changes)
-        case "launchctl", "defaults", "systemctl", "crontab", "networksetup", "pmset", "scutil":
+        case "systemctl", "service":
+            s = service(name, Array(args))
+        case "launchctl", "defaults", "crontab", "networksetup", "pmset", "scutil":
             let reads = ["read", "list", "print", "status", "-l"].contains(args.first ?? flags)
             s = Step(
                 reads ? "Read a system setting (\(name))" : "Change a system setting (\(name))",
                 reads ? .reads : .changes)
-        case "ssh", "scp", "sftp":
-            s = Step("Connect to another computer, \(first.isEmpty ? "by \(name)" : first)", .changes)
+        case "ssh", "sftp":
+            s = Step(args.first.map { "Connect to \(computer($0))" } ?? "Connect to another computer", .changes)
         case "hermes": s = Step("Run Hermes itself (\(args.prefix(2).joined(separator: " ")))", .changes)
         case "sqlite3", "psql", "mysql":
             let edits = raw.range(of: #"(?i)\b(insert|update|delete|drop|alter)\b"#, options: .regularExpression) != nil
@@ -195,8 +224,264 @@ public enum CommandExplainer {
         default: s = Step("Run \(name)" + (first.isEmpty ? "" : " on \(first)"), .changes)
         }
         guard var made = s else { return nil }
-        if admin { made = Step(made.text + ", as the computer’s administrator", max(made.risk, .changes)) }
+        // Starting and stopping services always needs the administrator, so saying it adds nothing.
+        if admin, !["systemctl", "service"].contains(name) {
+            made = Step(made.text + ", as the computer’s administrator", max(made.risk, .changes))
+        }
         return made
+    }
+
+    // MARK: Another computer
+
+    /// `ssh host 'command'`: what the command does there, with that computer's name on each step.
+    private static func remote(_ all: [String], raw: String) -> [Step]? {
+        let words = Array(all.drop { ["sudo", "nohup", "time", "exec", "command", "env", "nice"].contains($0) })
+        guard let first = words.first, first.split(separator: "/").last == "ssh" else { return nil }
+        let valued: Set<String> = [
+            "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S",
+            "-W", "-w",
+        ]
+        var i = 1
+        while i < words.count, words[i].hasPrefix("-") { i += valued.contains(words[i]) ? 2 : 1 }
+        guard i < words.count else { return [Step("Connect to another computer", .changes)] }
+        let host = computer(words[i])
+        var rest = Array(words[(i + 1)...])
+        // A script written inline after `<<` is what runs there.
+        if let h = rest.firstIndex(where: { $0.hasPrefix("<<") }) {
+            let end = rest[h].trimmingCharacters(in: CharacterSet(charactersIn: "<-'\" "))
+            rest = Array(rest[..<h])
+            if rest.isEmpty || ["bash", "sh", "zsh"].contains(rest[0]) {
+                let body = raw.split(separator: "\n").dropFirst().filter {
+                    $0.trimmingCharacters(in: .whitespaces) != end
+                }
+                rest = [body.joined(separator: "\n")]
+            }
+        }
+        let command = rest.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty else { return [Step("Connect to \(host)", .changes)] }
+        let there = explain(command)
+        guard !there.isEmpty else { return [Step("Run a command on \(host)", .changes)] }
+        return there.map { s in
+            var t = s.text
+            if let r = t.range(of: ", as the computer’s administrator") {
+                t.replaceSubrange(r, with: " on \(host), as its administrator")
+            } else if let r = t.range(of: ", saving the result to") {
+                t.insert(contentsOf: " on \(host)", at: r.lowerBound)
+            } else {
+                t += " on \(host)"
+            }
+            return Step(t, s.risk, place: host)
+        }
+    }
+
+    /// "deploy@example.com" as "example.com".
+    private static func computer(_ w: String) -> String {
+        var h = w.split(separator: "@").last.map(String.init) ?? w
+        if let colon = h.firstIndex(of: ":") { h = String(h[..<colon]) }
+        return h.isEmpty ? "another computer" : clip(h, 40)
+    }
+
+    /// One end of a copy, which may be on another computer: "deploy@example.com:/var/www/" as "www on example.com".
+    private static func copied(_ w: String) -> String {
+        guard !w.hasPrefix("/"), !w.hasPrefix("~"),
+            let m = w.wholeMatch(of: /(?:[^@\/\s]+@)?([A-Za-z0-9][A-Za-z0-9.\-]*):(.*)/)
+        else { return short(w) }
+        let path = String(m.2)
+        return "\(path.isEmpty ? "the home folder" : short(path)) on \(clip(String(m.1), 40))"
+    }
+
+    // MARK: Services
+
+    /// What a service is for, when its name says: nginx is the web server.
+    static let services: [String: String] = [
+        "nginx": "the web server", "apache2": "the web server", "httpd": "the web server", "caddy": "the web server",
+        "lighttpd": "the web server", "mysql": "the database", "mysqld": "the database", "mariadb": "the database",
+        "postgresql": "the database", "postgres": "the database", "mongod": "the database", "mongodb": "the database",
+        "redis": "Redis", "redis-server": "Redis", "docker": "Docker", "cron": "the scheduler",
+        "crond": "the scheduler",
+    ]
+
+    private static func serviceName(_ unit: String) -> String {
+        var u = unit
+        if u.hasSuffix(".service") { u.removeLast(".service".count) }
+        let base = String(u.split(separator: "@").first ?? Substring(u))
+        return services[base.lowercased()] ?? clip(u, 40)
+    }
+
+    /// `systemctl restart nginx`, or `service nginx restart`.
+    private static func service(_ tool: String, _ words: [String]) -> Step {
+        var a = words
+        if tool == "service", a.count >= 2 { a = [a[1], a[0]] + a.dropFirst(2) }
+        let verb = a.first ?? ""
+        let names = a.dropFirst().map(serviceName)
+        let them = names.isEmpty ? "" : list(names)
+        switch verb {
+        case "restart", "try-restart", "reload-or-restart", "condrestart", "force-reload":
+            return Step(them.isEmpty ? "Restart a system service" : "Restart \(them)", .changes)
+        case "reload":
+            return Step(
+                names.count == 1 ? "Reload \(them)’s settings" : "Reload the settings of \(them.ifEmpty("a service"))",
+                .changes)
+        case "start": return Step("Start \(them.ifEmpty("a system service"))", .changes)
+        case "stop", "kill": return Step("Stop \(them.ifEmpty("a system service"))", .changes)
+        case "enable": return Step("Turn on \(them.ifEmpty("a system service")) at startup", .changes)
+        case "disable": return Step("Turn off \(them.ifEmpty("a system service")) at startup", .changes)
+        case "mask": return Step("Block \(them.ifEmpty("a system service")) from starting", .changes)
+        case "status", "is-active", "is-enabled", "is-failed", "show", "cat", "list-units", "list-unit-files",
+            "list-timers", "":
+            return Step(them.isEmpty ? "Check the system’s services" : "Check \(them)")
+        case "daemon-reload": return Step("Reload the list of system services", .changes)
+        case "reboot": return Step("Restart the computer", .changes)
+        case "poweroff", "halt": return Step("Turn off the computer", .changes)
+        default: return Step("Change a system setting (\(tool))", .changes)
+        }
+    }
+
+    // MARK: Deleting
+
+    /// "Delete the duplicate-pdfs folder in Downloads": what goes, and the folder it is in.
+    static func deleting(_ paths: [String], deep: Bool) -> String {
+        let all = paths.map { spot($0, deep: deep) }
+        guard let one = all.first else { return "Delete files" }
+        if all.count == 1 { return one.sentence }
+        if let f = one.folder, all.allSatisfy({ $0.folder == f }) {
+            return "Delete \(list(all.map(\.name))) in \(f)"
+        }
+        return "Delete \(list(all.map(\.named)))"
+    }
+
+    private struct Spot {
+        var name: String, folder: String?, sentence: String
+        var named: String { folder.map { "\(name) in \($0)" } ?? name }
+    }
+
+    private static func spot(_ path: String, deep: Bool) -> Spot {
+        var p = path.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+        var contents = false
+        if p == "*" {
+            return Spot(name: "everything", folder: nil, sentence: "Delete everything in the current folder")
+        }
+        if p.hasSuffix("/*") {
+            contents = true
+            p.removeLast(2)
+        }
+        while p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        let parts = p.split(separator: "/").map(String.init)
+        guard let last = parts.last, !["~", "$HOME", "."].contains(p) else {
+            let n = short(p.isEmpty ? "/" : p)
+            return Spot(name: n, folder: nil, sentence: contents ? "Empty \(n)" : "Delete \(n)")
+        }
+        let folder = folderName(Array(parts.dropLast()), absolute: p.hasPrefix("/"))
+        let place = folder.map { " in \($0)" } ?? ""
+
+        // A cache: what matters is whose it is.
+        let caches: Set<String> = ["cache", ".cache", "caches"]
+        if contents || deep || caches.contains(last.lowercased()),
+            let c = parts.lastIndex(where: { caches.contains($0.lowercased()) })
+        {
+            let owner = c + 1 < parts.count ? parts[c + 1] : (c > 0 ? parts[c - 1] : "")
+            let name: String
+            if let s = services[owner.lowercased()] {
+                name = "\(s)’s cache"
+            } else if owner.isEmpty || ["~", "$HOME", "Library", "var", "private", "tmp"].contains(owner) {
+                name = "the cache"
+            } else {
+                name = "the \(clip(owner, 30)) cache"
+            }
+            return Spot(name: name, folder: nil, sentence: "Clear \(name)")
+        }
+        if last.hasPrefix("*."), last.count > 2 {
+            let name = "the \(last.dropFirst()) files"
+            return Spot(
+                name: name, folder: folder,
+                sentence: "Delete \(name)" + (place.isEmpty ? " in the current folder" : place))
+        }
+        let n = clip(last, 40)
+        if contents { return Spot(name: n, folder: folder, sentence: "Empty the \(n) folder" + place) }
+        if deep, !last.dropFirst().contains(".") {
+            return Spot(name: n, folder: folder, sentence: "Delete the \(n) folder" + place)
+        }
+        return Spot(name: n, folder: folder, sentence: "Delete \(n)" + place)
+    }
+
+    /// The folder something is in, as a person would name it. Nil when it says nothing.
+    private static func folderName(_ up: [String], absolute: Bool) -> String? {
+        guard let parent = up.last, parent != "." else { return nil }
+        if up == ["~"] || up == ["$HOME"] { return "the home folder" }
+        if absolute, up.count == 2, ["Users", "home"].contains(up[0]) { return "the home folder" }
+        if absolute, ["tmp", "private/tmp", "var/tmp", "private/var/tmp"].contains(up.joined(separator: "/")) {
+            return "temporary files"
+        }
+        if absolute, up.count == 1 { return "/" + clip(parent, 30) }
+        return clip(parent, 40)
+    }
+
+    // MARK: What an approval covers
+
+    /// What "Always allow this" lets through from then on, in words: Hermes remembers the kind of command it
+    /// flagged, not this one command. Empty when the kind isn't one this knows.
+    public static func covers(_ reason: String) -> String {
+        let r = reason.lowercased()
+        let kinds: [(String, String)] = [
+            ("recursive delete", "deleting folders and everything in them"),
+            ("delete in root path", "deleting files anywhere on the disk"),
+            ("find -delete", "deleting the files a search finds"),
+            ("find -exec", "deleting the files a search finds"),
+            ("xargs with rm", "deleting the files a search finds"),
+            ("stop/restart system service", "stopping or restarting system services"),
+            ("pipe remote content", "running scripts from the internet"),
+            ("execute remote", "running scripts from the internet"),
+            ("shell execution via heredoc", "running scripts written into a command"),
+            ("git force push", "overwriting history on a Git server"),
+            ("git reset --hard", "throwing away unsaved changes in Git"),
+            ("git clean", "deleting files Git doesn’t keep track of"),
+            ("git branch force delete", "deleting Git branches"),
+            ("package manager uninstall", "uninstalling software"),
+            ("force kill", "force stopping programs"),
+            ("kill all processes", "stopping every program"),
+            ("container lifecycle", "stopping or restarting containers"),
+            ("container destruction", "deleting containers"),
+            ("volume data destruction", "deleting the data containers keep"),
+            ("writable", "letting anyone change files"),
+            ("shutdown/reboot", "shutting down or restarting the computer"),
+            ("poweroff/reboot", "shutting down or restarting the computer"),
+            ("overwrite system", "changing system files"),
+            ("system config", "changing system files"),
+            ("sensitive credential", "changing sign-in keys and shell settings"),
+            ("project env/config", "changing a project’s settings file"),
+            ("hermes config", "changing Hermes’s own settings"),
+            ("hermes update", "updating Hermes, which stops its running work"),
+            ("hermes gateway", "restarting Hermes, which stops its running work"),
+            ("format", "erasing a disk"),
+            ("block device", "writing straight to a disk"),
+        ]
+        guard !r.isEmpty else { return "" }
+        var found: [String] = []
+        for (key, words) in kinds where r.contains(key) && !found.contains(words) { found.append(words) }
+        return found.prefix(2).joined(separator: " and ")
+    }
+
+    /// The line under the steps: why Hermes stopped to ask.
+    public static func askedBecause(_ reason: String) -> String {
+        let c = covers(reason)
+        if !c.isEmpty { return "Hermes asks before \(c)." }
+        return reason.isEmpty ? "" : "Hermes stopped to ask because: \(reason)"
+    }
+
+    private static func kind(_ reason: String) -> String {
+        let c = covers(reason)
+        if !c.isEmpty { return c }
+        return reason.isEmpty ? "commands like this one" : "anything it flags as “\(clip(reason, 60))”"
+    }
+
+    /// What "Always allow this" covers, said before it is chosen.
+    public static func alwaysAllows(_ reason: String) -> String {
+        "Hermes won’t ask again before \(kind(reason)), in any chat or automation."
+    }
+
+    /// What "Allow for this chat" covers.
+    public static func allowsInChat(_ reason: String) -> String {
+        "Hermes won’t ask again in this chat before \(kind(reason))."
     }
 
     // MARK: Reading the text
@@ -346,6 +631,18 @@ extension PendingPrompt {
         let s = CommandExplainer.summary(command)
         return s.isEmpty ? (reason.isEmpty ? command : reason) : s
     }
+
+    private var reason: String? {
+        guard case .approval(_, let reason, _) = kind else { return nil }
+        return reason
+    }
+
+    /// Why Hermes stopped to ask, in words.
+    public var reasonWords: String { reason.map(CommandExplainer.askedBecause) ?? "" }
+    /// What "Always allow this" would let through from then on.
+    public var alwaysWords: String { reason.map(CommandExplainer.alwaysAllows) ?? "" }
+    /// What "Allow for this chat" would let through.
+    public var chatWords: String { reason.map(CommandExplainer.allowsInChat) ?? "" }
 }
 
 extension String {

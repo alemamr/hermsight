@@ -42,7 +42,7 @@ extension InboxEvent {
             return s.isEmpty ? "Hermes wants to run a command." : s
         case .failed:
             let f = Failure(b)
-            if !f.why.isEmpty { return f.why }
+            if f.cause != nil || !f.why.isEmpty { return f.line }
             return HumanText.problems(in: b).isEmpty ? HumanText.shorten(ResultText(b).summary, to: 120) : f.what
         default:
             // A length that fits the rows it is shown in, so the screen never has to cut it a second time.

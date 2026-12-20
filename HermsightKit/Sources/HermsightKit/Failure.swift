@@ -3,17 +3,33 @@ import Foundation
 /// What went wrong with a job, said the way one person would tell another. The computer's own words for it
 /// ("Script exited with code 1 / stderr: Traceback…") are kept for whoever wants them, and never shown first.
 public struct Failure: Sendable, Hashable {
-    /// What happened: "The script behind it stopped partway."
-    public let what: String
+    /// A cause a person can do something about. When one is known it is the headline.
+    public enum Cause: Sendable, Hashable {
+        /// The mail server turned down the password a job signs in with.
+        case emailSignIn
+        case diskFull
+        /// The computer, or another one, wouldn't let it in.
+        case notAllowed
+        /// The computer or service it talks to couldn't be reached.
+        case unreachable
+    }
+
+    /// What happened: "The script behind it stopped partway.", or the cause when one is known.
+    public private(set) var what: String
     /// The likely reason, in a sentence. Empty when the error says nothing a person could use.
-    public let why: String
+    public private(set) var why: String
+    /// What to do about it, when there is something better than asking Hermes to look. Empty otherwise.
+    public private(set) var next = ""
+    public private(set) var cause: Cause?
     /// Where it happened, for the details: "manager_job_report.py, line 42".
     public let place: String
     /// The error as the computer gave it.
     public let raw: String
 
-    /// One line for a list: the reason when there is one, otherwise what happened.
-    public var line: String { why.isEmpty ? what : why }
+    /// One line for a list: the cause when it is known, else the reason when there is one, else what happened.
+    public var line: String { cause != nil || why.isEmpty ? what : why }
+    /// The main button's words.
+    public var action: String { cause == .emailSignIn ? "Sign in" : "Ask Hermes to fix it" }
 
     public init(_ error: String) {
         raw = error.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -135,14 +151,92 @@ public struct Failure: Sendable, Hashable {
                 why = ""
             }
         }
+        name(kind: kind, code: code)
+    }
+
+    /// The causes a person can act on, said first and with what to do next.
+    private mutating func name(kind: String, code: Int?) {
+        let low = raw.lowercased()
+        let has: (String...) -> Bool = { words in words.contains { low.contains($0) } }
+        func first(_ patterns: [Regex<(Substring, Substring)>]) -> String? {
+            for p in patterns { if let m = raw.firstMatch(of: p) { return String(m.1) } }
+            return nil
+        }
+        if has(
+            "smtpauthenticationerror", "password not accepted", "authenticationfailed",
+            "application-specific password required")
+            || raw.firstMatch(of: #/(?i)\b535[\s,\-]+(?:b?['"])?(?:5\.7\.\d|auth|incorrect|username|invalid|password)/#)
+                != nil
+            || (has("smtp") && raw.firstMatch(of: #/\b535\b/#) != nil)
+        {
+            cause = .emailSignIn
+            what = "Your email password was rejected."
+            why = "The mail server turned down the password this automation signs in with."
+            next = "Sign in to your email again, and Hermes can save a password that works."
+        } else if has(
+            "no space left on device", "enospc", "disk quota exceeded", "errno 28]", "not enough space on the disk")
+        {
+            cause = .diskFull
+            let disk = first([
+                #/\/Volumes\/([^\/'"\n]{1,40})\//#, #/\/Volumes\/([^\/'"\s]{1,40})/#, #/\/mnt\/([^\/'"\s]{1,40})/#,
+                #/\/media\/[^\/'"\s]+\/([^\/'"\s]{1,40})/#,
+            ])
+            what = disk.map { "The disk “\($0)” is full." } ?? "A disk it saves to is full."
+            why = "It had no room left to save what it was writing."
+            next = "Free up space on that disk, or ask Hermes what is taking it up. Then run it again."
+        } else if has(
+            "permission denied (publickey", "permission denied (password", "permission denied, please try again")
+        {
+            cause = .notAllowed
+            what = "Another computer turned down its sign-in."
+            why = "It may no longer be allowed to sign in there."
+            next = "Ask Hermes to fix it. It may need to be let in on that computer again."
+        } else if kind == "PermissionError" || code == 126
+            || has("permission denied", "operation not permitted", "eacces", "eperm", "errno 13]")
+        {
+            cause = .notAllowed
+            what = "The computer didn’t let it open something it needs."
+            why = "The file or folder may belong to another user, or be in a place the computer protects."
+            next =
+                "Ask Hermes to fix it. If it’s in a protected folder like Documents, you may need to allow access on the computer."
+        } else if ["ConnectionRefusedError", "gaierror", "ConnectTimeout", "ConnectTimeoutError"].contains(kind)
+            || has(
+                "name or service not known", "nodename nor servname", "connection refused", "network is unreachable",
+                "no route to host", "could not resolve", "temporary failure in name resolution", "getaddrinfo",
+                "connection timed out", "operation timed out", "connecttimeout", "connect timeout", "failed to connect",
+                "host is down")
+            || raw.firstMatch(of: #/(?i)connection to \S+ timed out/#) != nil
+        {
+            cause = .unreachable
+            let host = first([
+                #/host='([^']{1,60})'/#, #/(?i)resolve host(?:name)?:?\s+([A-Za-z0-9.\-]{1,60})/#,
+                #/(?i)connect to (?:host )?([A-Za-z0-9.\-]{1,60})/#,
+                #/(?i)connection to ([A-Za-z0-9.\-]{1,60}) timed out/#,
+            ])
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+            .flatMap { $0.contains(".") && HumanText.problems(in: $0).isEmpty ? $0 : nil }
+            what = host.map { "It couldn’t reach \($0)." } ?? "It couldn’t reach a computer or service it needs."
+            why = "The network may have been down, or that computer may be off or have a new address."
+            next = "Check that it is up and that this computer is online, then run it again."
+        }
     }
 
     /// What to ask Hermes, with everything it needs and nothing the person has to type.
     public func prompt(job name: String) -> String {
         var p = "My automation “\(name)” failed on its last run."
+        if cause == .emailSignIn {
+            p +=
+                " The email password it signs in with was rejected. Open my email’s sign-in page in your browser so I can sign in from my phone, and tell me when it’s ready. Once I’m in, set the automation up so it can sign in again. Tell me in plain words what you changed, and ask me before sending anything it missed."
+            if !raw.isEmpty { p += "\n\nThe error:\n" + raw.prefix(1200) }
+            return p
+        }
         if !place.isEmpty { p += " It stopped in \(place)." }
         p +=
             " Find the cause, fix it if the fix is small and safe, and tell me in plain words what was wrong and what you changed. Ask me before anything risky."
+        if cause == .diskFull {
+            p +=
+                " The disk it writes to is full. Show me what is taking up the space, and ask me before deleting anything."
+        }
         if !raw.isEmpty { p += "\n\nThe error:\n" + raw.prefix(1200) }
         return p
     }
