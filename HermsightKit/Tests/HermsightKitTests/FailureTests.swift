@@ -58,11 +58,11 @@ import Testing
     }
 
     @Test(arguments: [
-        "PermissionError: [Errno 13] Permission denied: '/Users/sam/Documents/clients.csv'",
+        "PermissionError: [Errno 13] Permission denied: '/Users/Sam/Documents/clients.csv'",
         "rm: /private/var/db/x: Operation not permitted",
         "Error: EACCES: permission denied, open '/srv/app/config.json'",
         "Script exited with code 126\nstderr: bash: ./run.sh: Permission denied",
-        "OSError: [Errno 1] Operation not permitted: '/Users/sam/Library/Mail'",
+        "OSError: [Errno 1] Operation not permitted: '/Users/Sam/Library/Mail'",
     ]) func notBeingAllowedSaysSo(_ error: String) {
         let f = Failure(error)
         #expect(f.cause == .notAllowed)

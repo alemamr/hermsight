@@ -64,7 +64,7 @@ import Testing
         #expect(says("rm -rf ~/Downloads/old/*") == ["Empty the old folder in Downloads"])
         #expect(says("rm -rf ~/Downloads/a ~/Downloads/b") == ["Delete a and b in Downloads"])
         #expect(says("rm -rf ~/notes") == ["Delete the notes folder in the home folder"])
-        #expect(says("rm -rf /Users/sam/Desktop/scratch") == ["Delete the scratch folder in Desktop"])
+        #expect(says("rm -rf /Users/Sam/Desktop/scratch") == ["Delete the scratch folder in Desktop"])
         #expect(says("rm notes.txt") == ["Delete notes.txt"])
         #expect(says("<delete ~/Downloads/report.pdf>") == ["Delete report.pdf in Downloads"])
         for c in ["rm -rf ~/Downloads/duplicate-pdfs", "rm -f ~/Downloads/*.pdf", "sudo rm /etc/hosts"] {
