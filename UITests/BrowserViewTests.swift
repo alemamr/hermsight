@@ -64,14 +64,15 @@ import XCTest
         XCTAssertTrue(a.buttons["Give back control"].waitForExistence(timeout: 5))
         shot("browser-3-you-have-control")
 
-        // A tap lands on the field under the finger, and typing goes into it.
+        // A tap lands on the field under the finger and raises the keyboard. The field wants a code, so it is the
+        // number pad, with a way to paste the code.
         place(page, 0.5, 0.45).tap()
-        a.buttons["Type into the page"].tap()
         let field = a.textFields["browser.type"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "a tap on a field raises the keyboard")
+        XCTAssertTrue(a.buttons["Press Enter"].exists, "a code field gets the number pad, which has no Enter key")
         field.typeText("482913")
         shot("browser-4-typing-into-the-page")
-        field.typeText("\n")
+        a.buttons["Press Enter"].tap()
         let signedIn = NSPredicate(format: "value == %@", "You’re signed in")
         wait(for: [expectation(for: signedIn, evaluatedWith: page)], timeout: 10)
 

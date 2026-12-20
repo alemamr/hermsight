@@ -364,29 +364,37 @@ private struct BrowserControls: View {
         .frame(maxWidth: .infinity)
         .background(.bar)
         .onChange(of: b.mine) { _, mine in if !mine { typing = false } }
+        // A tap on a field raises the keyboard, as it would in Safari. A tap the computer says hit nothing to type
+        // into puts it away.
+        .onChange(of: b.fieldAnswers) { if b.mine { typing = b.field != .none } }
     }
 }
 
-/// The phone's keyboard, typing into whatever was tapped on the page. Each letter goes as it is typed.
+/// The phone's keyboard, typing into whatever was tapped on the page. Each letter goes as it is typed. A field for a
+/// code gets the number pad and a way to paste the code; a password field hides what is typed.
 private struct TypeBar: View {
     @Environment(AppModel.self) private var app
     @State private var text = ""
     @State private var sent = ""
     @State private var hidden = false
+    @State private var letters = false
     @FocusState private var focus: Bool
 
     var body: some View {
         let b = app.browser
+        let code = b.field == .code && !letters
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Group {
                     if hidden {
-                        SecureField("Type into the page", text: $text)
+                        SecureField(code ? "The code" : "Type into the page", text: $text)
                     } else {
-                        TextField("Type into the page", text: $text)
+                        TextField(code ? "The code" : "Type into the page", text: $text)
                     }
                 }
                 .focused($focus)
+                .keyboardType(code ? .numberPad : .default)
+                .textContentType(code ? .oneTimeCode : nil)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -395,6 +403,8 @@ private struct TypeBar: View {
                     clear()
                     focus = true
                 }
+                // A different keyboard only shows once the field is made again.
+                .id("\(code)\(hidden)")
                 .padding(.horizontal, 12).frame(minHeight: 40)
                 .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                 .accessibilityIdentifier("browser.type")
@@ -402,19 +412,47 @@ private struct TypeBar: View {
                     // What is already in the page's field stays there. Only this copy of it starts again.
                     clear()
                     hidden.toggle()
-                    focus = true
                 }
                 Button("Delete", systemImage: "delete.left") {
                     if text.isEmpty { b.key("Backspace") } else { text.removeLast() }
                 }
-                Button("Next field", systemImage: "arrow.right.to.line") {
-                    b.key("Tab")
-                    clear()
+                if b.field == .code {
+                    // The number pad has no Enter key.
+                    Button("Press Enter", systemImage: "return") {
+                        b.key("Enter")
+                        clear()
+                    }
+                } else {
+                    Button("Next field", systemImage: "arrow.right.to.line") {
+                        b.key("Tab")
+                        clear()
+                    }
                 }
             }
             .buttonStyle(IconTap(width: 40, height: 40))
-            Text("Tap a field on the page first. What you type goes into it as you type.")
-                .font(.caption2).foregroundStyle(.secondary)
+            if b.field == .code {
+                HStack(spacing: 10) {
+                    // The system's own paste button: it pastes only when tapped, so iOS never asks for permission.
+                    PasteButton(payloadType: String.self) { got in
+                        Task { @MainActor in paste(got.first ?? "") }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityHint("Pastes the code you copied into the page’s field")
+                    Text("Copied the code? Paste it here.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button(letters ? "Numbers" : "Letters") { letters.toggle() }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityLabel(letters ? "Use the number pad" : "Use the keyboard with letters")
+                }
+            } else {
+                Text("Tap a field on the page first. What you type goes into it as you type.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .onChange(of: text) { _, new in
             b.typed(from: sent, to: new)
@@ -422,7 +460,20 @@ private struct TypeBar: View {
         }
         // A tap may have moved to another field. This copy no longer matches what that field holds.
         .onChange(of: b.taps) { clear() }
+        .onChange(of: b.fieldAnswers, initial: true) {
+            hidden = b.field == .secret
+            letters = false
+        }
+        .onChange(of: "\(code)\(hidden)") { focus = true }
         .onAppear { focus = true }
+    }
+
+    /// Only the code goes in, even when the whole message it came in was copied.
+    private func paste(_ s: String) {
+        let code = BrowserField.code(in: s) ?? s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return }
+        text = code
+        focus = true
     }
 
     private func clear() {

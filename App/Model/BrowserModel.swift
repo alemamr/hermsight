@@ -30,6 +30,9 @@ import UIKit
     private(set) var tab: String?
     /// Counts taps on the page, so the typing bar knows the field may have changed.
     private(set) var taps = 0
+    /// What the last tap landed in, and a count of answers about it, so the keyboard can follow each one.
+    private(set) var field: BrowserField = .text
+    private(set) var fieldAnswers = 0
     /// How wide a picture the full view wants, in pixels.
     @ObservationIgnored var wanted = 900
 
@@ -305,7 +308,7 @@ import UIKit
     // MARK: Touching the page
 
     /// One thing after another, in the order the person did them.
-    private func act(_ params: [String: JSONValue]) {
+    private func act(_ params: [String: JSONValue], then: ((JSONValue) -> Void)? = nil) {
         guard mine, let token else { return }
         var p = params
         p["token"] = .string(token)
@@ -314,7 +317,8 @@ import UIKit
         acts = Task {
             await before?.value
             do {
-                _ = try await self.call(.act, p, timeout: 8)
+                let answer = try await self.call(.act, p, timeout: 8)
+                then?(answer)
             } catch let s as Said {
                 self.say(s.words)
                 if s.words.contains("Take control") {
@@ -333,7 +337,31 @@ import UIKit
     func tap(x: Double, y: Double) {
         Haptics.tap()
         taps += 1
-        act(["do": "tap", "x": .number(x), "y": .number(y)])
+        act(["do": "tap", "x": .number(x), "y": .number(y)]) { answer in
+            self.field = BrowserField.after(tap: answer, asked: self.asked)
+            self.fieldAnswers += 1
+        }
+    }
+
+    /// What Hermes said it needs in the chat that uses the browser, and the page's own title. When the computer
+    /// doesn't say what a tap landed in, this tells a field for a code from any other.
+    private var asked: String {
+        var parts = [shot?.title ?? ""]
+        if let c = chat, let t = app?.openStore(c)?.transcript {
+            for p in t.prompts {
+                switch p.kind {
+                case .questions(let q): parts += q.map(\.text)
+                case .secret(let prompt, _): parts.append(prompt)
+                case .approval: break
+                }
+            }
+            for i in t.items.reversed() {
+                if case .user = i.content { break }
+                if case .assistant(let text, _) = i.content { parts.append(text) }
+            }
+        }
+        parts += app?.inbox.unread.filter(\.couldUseTheBrowser).map { $0.title + " " + $0.body } ?? []
+        return parts.joined(separator: "\n")
     }
 
     /// Swipes arrive many times a second. Whatever has built up goes as one scroll when the last one has landed.
@@ -479,10 +507,21 @@ private struct DemoBrowser {
             let tab = p["tab"].string ?? looking
             switch p["do"].string {
             case "tap":
-                guard tab == "d1", let x = p["x"].number, let y = p["y"].number else { break }
+                guard tab == "d1", let x = p["x"].number, let y = p["y"].number else {
+                    return ["ok": true, "focus": nil]
+                }
                 let at = CGPoint(x: x * 1280, y: y * 800 + scrolled)
-                focused = Self.field.contains(at)
+                focused = Self.field.contains(at) && !done
                 if Self.button.contains(at), !typed.isEmpty { done = true }
+                // As a newer plugin answers: what has focus after the tap, or null for nothing to type into.
+                return [
+                    "ok": true,
+                    "focus": focused
+                        ? [
+                            "type": "text", "inputmode": "numeric", "autocomplete": "one-time-code", "maxlength": 6,
+                            "placeholder": "Code",
+                        ] : nil,
+                ]
             case "text": if focused, !done { typed += p["text"].string ?? "" }
             case "key":
                 if p["key"].string == "Backspace", focused, !typed.isEmpty { typed.removeLast() }
