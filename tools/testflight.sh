@@ -3,6 +3,8 @@
 #   tools/testflight.sh            build and upload
 #   tools/testflight.sh --wait     the same, but if this Mac is locked, wait until it is unlocked
 #   tools/testflight.sh --check    build only, unsigned, to see that everything is in order
+#   tools/testflight.sh --internal for your own testers only. Such a build can never be sent to App Review, so leave it
+#                                  off for anything that may ship: by default every upload can go to the App Store.
 # With an App Store Connect key on this computer (~/.config/hermsight/upload-key.env naming ASC_KEY_PATH, ASC_KEY_ID and
 # ASC_ISSUER_ID) the upload doesn't depend on Xcode staying signed in. Without one it
 # needs the Apple Account added in Xcode's settings, an app made in App Store Connect, and your team set once: tools/set-id.sh TEAMID
@@ -23,9 +25,9 @@ if [ -f "$HOME/.config/hermsight/upload-key.env" ]; then
     SIGN="$SIGN $KEY"
   fi
 fi
-CHECK=0; WAIT=0
+CHECK=0; WAIT=0; INTERNAL=false
 for a in "$@"; do
-  case "$a" in --check) CHECK=1 ;; --wait) WAIT=1 ;; esac
+  case "$a" in --check) CHECK=1 ;; --wait) WAIT=1 ;; --internal) INTERNAL=true ;; esac
 done
 [ "$CHECK" = 1 ] && SIGN="CODE_SIGNING_ALLOWED=NO"
 if [ "$CHECK" = 0 ]; then
@@ -67,7 +69,7 @@ echo "Built."
 [ "$CHECK" = 1 ] && exit 0
 cat > "$OUT/options.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string><key>uploadSymbols</key><true/><key>testFlightInternalTestingOnly</key><true/></dict></plist>
+<plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string><key>uploadSymbols</key><true/><key>testFlightInternalTestingOnly</key><$INTERNAL/></dict></plist>
 P
 [ "$NEEDS" = 1 ] && unlocked
 echo "Uploading to Apple…"
