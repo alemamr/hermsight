@@ -151,6 +151,24 @@ import Testing
         #expect(InboxEvent(id: "c", kind: .done, title: "Trip", body: Self.wellWritten, date: Self.now).headline == nil)
     }
 
+    /// The plugin titles a failure "<job name> failed". The name in it is the job's, and reads like one.
+    @Test func aFailedRunIsNamedForItsJobInPlainWords() {
+        let failed = InboxEvent(
+            id: "f1", kind: .failed, title: "manager-job-report failed", body: "Script exited with code 1", jobID: "j1",
+            date: .now)
+        #expect(failed.displayTitle == "Manager job report failed")
+        #expect(HumanText.problems(in: failed.displayTitle).isEmpty)
+        // A name the person chose is used here too.
+        PlainName.setChosen(["nightly-ledger-sweep": "Money check"])
+        defer { PlainName.setChosen([:]) }
+        let chosen = InboxEvent(
+            id: "f2", kind: .failed, title: "nightly-ledger-sweep failed", body: "", jobID: "j2", date: .now)
+        #expect(chosen.displayTitle == "Money check failed")
+        // A chat that failed keeps its own words.
+        let chat = InboxEvent(id: "f3", kind: .failed, title: "The upload failed", body: "", date: .now)
+        #expect(chat.displayTitle == "The upload failed")
+    }
+
     @Test func aNameThePersonChoseComesFirst() {
         // Names no other test uses: the list is shared, and tests run side by side.
         PlainName.setChosen(["cc-jobwatch": "Clinic job watch", "Nightly-Relay-Check ": "Session manager"])

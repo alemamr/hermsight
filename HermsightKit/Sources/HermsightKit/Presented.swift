@@ -10,6 +10,10 @@ extension InboxEvent {
             return "Helpers reported back"
         }
         if t.hasPrefix("[CONTEXT COMPACTION") { return "Hermes summarized the chat" }
+        // A failed run comes titled "<job name> failed". The name part is the job's and is read like one.
+        if kind == .failed, jobID != nil, t.hasSuffix(" failed") {
+            return PlainName.title(String(t.dropLast(7))) + " failed"
+        }
         if jobID != nil || kind == .cron || PlainName.isMachine(t) && t.contains(where: { "-_".contains($0) }) {
             return PlainName.title(t)
         }

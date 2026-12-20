@@ -190,7 +190,8 @@ enum DemoData {
             InboxEvent(
                 id: "r-status", kind: .cron, title: "manager-status-relay", body: roughStatus, jobID: "r1", date: at(1)),
             InboxEvent(
-                id: "r-failed", kind: .failed, title: "manager-job-report", body: roughError, jobID: "r2", date: at(4)),
+                id: "r-failed", kind: .failed, title: "manager-job-report failed", body: roughError, jobID: "r2",
+                date: at(4)),
             InboxEvent(
                 id: "r-helpers", kind: .done, title: "A background fan-out unit you dispatched earlier — 1 subagen",
                 body: "All three are reconciled and the board is clean.", sessionID: "demo-trip", date: at(6)),
