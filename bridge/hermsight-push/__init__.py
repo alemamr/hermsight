@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import delivery, jobs, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import browser, delivery, jobs, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -127,6 +127,10 @@ def register(ctx):
         phone.register(ctx)
     except Exception as ex:  # an older Hermes without plugin tools still gets alerts
         _LOG.info("hermsight-push: phone tools not added (%s)", type(ex).__name__)
+    try:
+        browser.register(ctx)
+    except Exception as ex:  # an older Hermes without plugin calls still gets alerts and the phone tools
+        _LOG.info("hermsight-push: browser view not added (%s)", type(ex).__name__)
     ctx.register_cli_command("hermsight", "Connect the Hermsight iPhone app", _cli_setup, _cli_run)
     if delivery.in_gateway():
         stop = delivery.start_worker([watch.Watcher, functools.partial(jobs.Watcher, clean=delivery.plain)])

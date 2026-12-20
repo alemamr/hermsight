@@ -19,7 +19,7 @@ import re
 CHUNK = 20
 # Hermes refuses a model with a smaller window than this (since the update of 2026-12-19).
 LEAST_CONTEXT = 64000
-KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail")
+KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail", "tool")
 MANY = [
     {"question": "What would help most right now? (I'll go deep on this)", "multi_select": True,
      "choices": ["Job search momentum, with follow-ups and new openings", "Game progress: push the next release forward",
@@ -77,6 +77,8 @@ def _word(text):
         return {"long": int(rest) if rest.isdigit() else True}
     if w == "BOARD":
         return {"board": rest}
+    if w == "TOOL":
+        return {"tool": {"name": rest.split()[0] if rest else "", "arguments": {}}}
     if w == "CODE":
         return {"code": rest or "the site"}
     if w == "SAY":
@@ -142,6 +144,11 @@ def steps(v, where="steps"):
                 if gap > 0:
                     out.append({"wait": gap})
                 out.append({"run": str(lp["run"])})
+        elif kind == "tool":
+            t = s["tool"] if isinstance(s["tool"], dict) else {}
+            if not str(t.get("name") or "").strip() or not isinstance(t.get("arguments", {}), dict):
+                raise Wrong(f"{here}: tool is {{\"name\": \"a tool Hermes has\", \"arguments\": {{…}}}}")
+            out.append({"tool": {"name": str(t["name"]).strip(), "arguments": t.get("arguments") or {}}})
         elif kind == "long":
             parts = 12 if s["long"] is True else s["long"]
             if isinstance(parts, bool) or not isinstance(parts, int) or not 1 <= parts <= 400:

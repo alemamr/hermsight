@@ -116,6 +116,11 @@ def act(step, tools):
         if "phone_notify" in tools:
             return ("phone_notify", note), ""
         return ("tool_call", {"calls": [{"name": "phone_notify", "arguments": note}]}), ""
+    if kind == "tool" and (v["name"] in tools or "tool_call" in tools):
+        # Any tool Hermes has, by name. One it does not hand over outright is reached the way a model reaches it.
+        if v["name"] in tools:
+            return (v["name"], v["arguments"]), ""
+        return ("tool_call", {"calls": [{"name": v["name"], "arguments": v["arguments"]}]}), ""
     if kind == "wait":
         time.sleep(float(v))
         return (("terminal", {"command": "true"}) if "terminal" in tools else None), "Waited."
