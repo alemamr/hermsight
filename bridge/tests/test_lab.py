@@ -35,7 +35,8 @@ class WhereALabMayLive(unittest.TestCase):
         self.assertIn("inside a real Hermes folder", self.refused(self.home / ".hermes" / "labs" / "one"))
         self.assertIn("holds a real Hermes folder", self.refused(self.home))
         self.assertIn("holds a real Hermes folder", self.refused(self.tmp))
-        self.assertIn("holds a real Hermes folder", self.refused("/"))
+        # The top of the disk the home folder is on. On Windows that is a drive, not "/".
+        self.assertIn("holds a real Hermes folder", self.refused(self.home.anchor))
         self.assertIn("--home", self.refused(""))
 
     def test_never_where_the_environment_says_hermes_lives(self):
