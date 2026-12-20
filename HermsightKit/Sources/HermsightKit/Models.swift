@@ -197,6 +197,8 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
     public var jobID: String?, more: Bool?
     /// Set by the computer when Hermes is waiting for an answer to this.
     public var asks: Bool?
+    /// Set by the computer: the run said what the last one said, or it only keeps a board current.
+    public var same: Bool?, silent: Bool?
     public init(
         id: String, kind: Kind, title: String, body: String, sessionID: String? = nil, boardID: String? = nil,
         jobID: String? = nil, more: Bool? = nil, asks: Bool? = nil, date: Date
@@ -232,6 +234,20 @@ public struct InboxEvent: Identifiable, Hashable, Sendable, Codable {
             id: id, kind: k, title: v["title"].string ?? "Hermes", body: v["body"].string ?? "",
             sessionID: v["session_id"].string, boardID: v["board_id"].string, jobID: v["job_id"].string,
             more: v["more"].bool, asks: v["ask"].bool, date: d)
+        same = v["same"].bool
+        silent = v["silent"].bool
+    }
+
+    /// A scheduled check that found nothing new. Shown folded into one line, never one row each.
+    public var isRoutine: Bool { kind == .cron && (same == true || silent == true) && !asksForReply }
+
+    /// What the Today badge counts: something only the person can act on.
+    public var needsYou: Bool {
+        switch kind {
+        case .failed, .question: true
+        case .approval: !isExpired()
+        default: asksForReply
+        }
     }
 
     /// The log is JSON Lines; a torn last line is skipped, not fatal.

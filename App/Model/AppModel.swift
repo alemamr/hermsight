@@ -349,12 +349,12 @@ struct Banner: Identifiable, Hashable {
         BackgroundRefresh.schedule()
     }
 
-    func refreshAll() async {
+    func refreshAll(force: Bool = true) async {
         guard api != nil else { return }
         async let a: Void = chats.refresh()
         async let b: Void = boards.refresh()
         async let c: Void = automations.refresh()
-        async let d: Void = inbox.refresh()
+        async let d: Void = inbox.refresh(force: force)
         async let e: Void = pro.refresh()
         _ = await (a, b, c, d, e)
         await push.checkBridge()
@@ -389,7 +389,15 @@ struct Banner: Identifiable, Hashable {
                 pro.connected()
                 commands.refresh()
                 followRunning()
-                Task { await refreshAll() }
+                Task {
+                    await refreshAll()
+                    // A computer back from sleep runs what it missed, and its results arrive just after.
+                    for wait in [15, 45] {
+                        try? await Task.sleep(for: .seconds(wait))
+                        guard connection == .online else { return }
+                        await inbox.refresh(force: true)
+                    }
+                }
             case .offline, .signInDown: for c in stores.values { c.connectionLost() }
             case .signInRequired: needsSignIn = true
             case .connecting: break
@@ -711,7 +719,7 @@ struct Banner: Identifiable, Hashable {
                 w.save()
                 WidgetCenter.shared.reloadAllTimelines()
             }
-            Notifications.setBadge(inbox.unreadCount + w.waiting)
+            Notifications.setBadge(inbox.needsYouCount + w.waiting)
         }
     }
 

@@ -77,6 +77,23 @@ private func tool(_ t: Transcript) -> ToolRun? {
         #expect(t.steps.count == 1)
     }
 
+    // Sam's Lock Screen said "Done" while two helpers were still working, then showed nothing.
+    @Test func aChatWithHelpersStillWorkingIsNotDone() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("subagent.start", ["subagent_id": "a", "goal": "Check the site"]))
+        t.apply(ev("subagent.start", ["subagent_id": "b", "goal": "Check the mail"]))
+        t.apply(ev("message.complete", ["text": "I started two helpers."]))
+        #expect(!t.isRunning)
+        #expect(t.isBusy)
+        #expect(t.cardStatus == "2 helpers working")
+        t.apply(ev("subagent.complete", ["subagent_id": "a", "status": "completed", "summary": "Up"]))
+        #expect(t.cardStatus == "1 helper working")
+        t.apply(ev("subagent.complete", ["subagent_id": "b", "status": "completed", "summary": "Fine"]))
+        #expect(!t.isBusy)
+        #expect(t.cardStatus == "Done")
+    }
+
     @Test func helpersDoNotComeBack() {
         var t = Transcript()
         t.apply(ev("message.start"))

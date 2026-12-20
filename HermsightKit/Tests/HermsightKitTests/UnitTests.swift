@@ -168,6 +168,22 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(texts(t) == ["U:from the Mac"])
     }
 
+    // Alex and Sam saw a helper's return message, which Hermes queues in the person's place, as their own bubble.
+    @Test func aHelpersReturnArrivingLiveIsNeverThePersonsOwnMessage() {
+        var t = Transcript()
+        let note =
+            "[ASYNC DELEGATION BATCH COMPLETE — deleg_0940adad]\n2 subagent(s) finished. delegate_task results: the backup is checked."
+        t.apply(
+            ev("session.info", ["pending": [["input_id": "h", "text": .string(note), "status": "started"]]], seq: 1))
+        t.apply(
+            ev(
+                "session.info",
+                ["pending": [["input_id": "c", "text": "[CONTEXT COMPACTION] earlier turns", "status": "started"]]],
+                seq: 2))
+        #expect(!t.items.contains { if case .user = $0.content { true } else { false } })
+        #expect(t.items.contains { if case .aside("Helpers finished", _, _) = $0.content { true } else { false } })
+    }
+
     @Test func promptsComeAndGo() {
         var t = Transcript()
         t.apply(
@@ -682,5 +698,93 @@ struct ScheduledQuestionTests {
         #expect(said.contains("“Inbox watch”"))
         #expect(said.contains("> Northwind asks which times work."))
         #expect(said.hasSuffix("My answer: Tuesday at 10"))
+    }
+}
+
+/// Jordan came back to "Approval needed" for something Hermes had stopped waiting for, with no card and no word why.
+struct ExpiredApprovalTests {
+    @Test func anApprovalNobodyAnsweredSaysItRanOut() {
+        let asked = Date(timeIntervalSince1970: 1_800_000_000)
+        let e = InboxEvent(
+            id: "a", kind: .approval, title: "Approval needed", body: "Delete x", sessionID: "s", date: asked)
+        #expect(!e.isExpired(now: asked.addingTimeInterval(299)))
+        #expect(e.isExpired(now: asked.addingTimeInterval(301)))
+        #expect(e.expiredTitle == "Approval ran out")
+        #expect(e.expiredDetail.contains("5 minutes"))
+        #expect(e.waitsFor(now: asked.addingTimeInterval(60)) == 240)
+        #expect(e.waitsFor(now: asked.addingTimeInterval(400)) == 0)
+        let done = InboxEvent(id: "d", kind: .done, title: "x", body: "y", date: asked)
+        #expect(!done.isExpired(now: asked.addingTimeInterval(9999)))
+    }
+}
+
+/// Dana, Priya and Alex were told "Done" while a step had failed; the only sign was a small red triangle.
+struct FailedStepTests {
+    private func tool(_ id: String, _ name: String, _ state: ToolRun.State) -> ChatItem {
+        ChatItem(id: id, content: .tool(ToolRun(name: name, detail: "", output: "", state: state, seconds: 0.03)))
+    }
+    private func say(_ id: String, _ t: String) -> ChatItem {
+        ChatItem(id: id, content: .assistant(text: t, streaming: false))
+    }
+    private func ask(_ id: String) -> ChatItem {
+        ChatItem(id: id, content: .user(text: "go", attachments: [], delivery: .sent))
+    }
+
+    @Test func aReplyAfterAFailedStepSaysSo() {
+        let items = [ask("u"), tool("t1", "cronjob", .failed), say("a", "Done! Your automation is set.")]
+        let f = Timing.failures(items)
+        #expect(f["a"]?.count == 1)
+        #expect(Timing.failureLine(f["a"]!) == "1 step didn’t work: the automation wasn’t changed.")
+    }
+
+    @Test func aStepThatWorkedOnTheSecondTryIsNotAFailure() {
+        let items = [ask("u"), tool("t1", "terminal", .failed), tool("t2", "terminal", .done), say("a", "Fixed.")]
+        #expect(Timing.failures(items)["a"] == nil)
+    }
+
+    @Test func onlyTheTurnsLastReplyCarriesItAndEachTurnIsItsOwn() {
+        let items = [
+            ask("u1"), tool("t1", "send_message", .failed), say("a1", "Sending."), say("a2", "Sent."),
+            ask("u2"), tool("t2", "terminal", .done), say("a3", "All good."),
+        ]
+        let f = Timing.failures(items)
+        #expect(f["a1"] == nil)
+        #expect(Timing.failureLine(f["a2"]!) == "1 step didn’t work: a message wasn’t sent.")
+        #expect(f["a3"] == nil)
+        let two = Timing.failures([
+            ask("u"), tool("x", "terminal", .failed), tool("y", "write_file", .failed), say("a", "Done"),
+        ])
+        #expect(
+            Timing.failureLine(two["a"]!) == "2 steps didn’t work: a command didn’t finish, and a file wasn’t changed.")
+    }
+}
+
+/// All five testers had to dig for what was new: routine checks crowded the results, and the badge counted them all.
+struct TodayOrderTests {
+    @Test func aRunThatFoundNothingNewIsRoutine() {
+        let same = InboxEvent.parseLog(
+            #"{"id":"a","kind":"cron","ts":"2026-12-20T10:00:00Z","title":"Inbox watch","body":"No new replies.","job_id":"j","same":true}"#
+        )
+        let board = InboxEvent.parseLog(
+            #"{"id":"b","kind":"cron","ts":"2026-12-20T10:00:00Z","title":"Board: Jobs","body":"Updated.","job_id":"k","silent":true}"#
+        )
+        let news = InboxEvent.parseLog(
+            #"{"id":"c","kind":"cron","ts":"2026-12-20T10:00:00Z","title":"Price watch","body":"$479","job_id":"p"}"#)
+        #expect(same.first?.isRoutine == true)
+        #expect(board.first?.isRoutine == true)
+        #expect(news.first?.isRoutine == false)
+        #expect(
+            InboxEvent(id: "f", kind: .failed, title: "x failed", body: "y", jobID: "j", date: .now).isRoutine == false)
+    }
+
+    @Test func onlyWhatNeedsThePersonCountsOnTheBadge() {
+        let now = Date.now
+        #expect(InboxEvent(id: "1", kind: .failed, title: "x", body: "y", date: now).needsYou)
+        #expect(InboxEvent(id: "2", kind: .approval, title: "x", body: "y", date: now).needsYou)
+        #expect(
+            !InboxEvent(id: "3", kind: .approval, title: "x", body: "y", date: now.addingTimeInterval(-900)).needsYou)
+        #expect(InboxEvent(id: "4", kind: .cron, title: "x", body: "Please confirm the time.", date: now).needsYou)
+        #expect(!InboxEvent(id: "5", kind: .cron, title: "x", body: "Two meetings today.", date: now).needsYou)
+        #expect(!InboxEvent(id: "6", kind: .done, title: "x", body: "Done.", date: now).needsYou)
     }
 }

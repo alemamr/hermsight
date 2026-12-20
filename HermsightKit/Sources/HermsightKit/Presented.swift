@@ -152,3 +152,23 @@ extension CronJob {
         return parts.joined(separator: " ")
     }
 }
+
+extension InboxEvent {
+    /// How long Hermes waits on an approval before going on without it. Its default; it then says no.
+    public static let approvalWait: TimeInterval = 300
+
+    public func isExpired(now: Date = .now) -> Bool {
+        kind == .approval && now.timeIntervalSince(date) > Self.approvalWait
+    }
+
+    /// Seconds left before Hermes stops waiting. Zero once it has.
+    public func waitsFor(now: Date = .now) -> Int {
+        guard kind == .approval else { return 0 }
+        return max(0, Int((Self.approvalWait - now.timeIntervalSince(date)).rounded()))
+    }
+
+    public var expiredTitle: String { "Approval ran out" }
+    public var expiredDetail: String {
+        "Hermes waited 5 minutes for your answer, then went on without doing it. Ask again to decide now."
+    }
+}

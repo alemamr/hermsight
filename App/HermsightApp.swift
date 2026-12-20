@@ -92,7 +92,8 @@ struct MainView: View {
         @Bindable var app = app
         @Bindable var browser = app.browser
         TabView(selection: $router.tab) {
-            Tab("Today", systemImage: "sun.max.fill", value: AppTab.today) { TodayView() }.badge(app.inbox.unreadCount)
+            Tab("Today", systemImage: "sun.max.fill", value: AppTab.today) { TodayView() }.badge(
+                app.inbox.needsYouCount + app.waitingStores.count)
             Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chats) { ChatsView() }
             Tab("Boards", systemImage: "square.grid.2x2.fill", value: AppTab.boards) { BoardsView() }
             Tab("Automations", systemImage: "clock.arrow.2.circlepath", value: AppTab.automations) { AutomationsView() }

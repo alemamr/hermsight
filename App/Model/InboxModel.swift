@@ -69,6 +69,8 @@ import Observation
     }
 
     var unreadCount: Int { unread.count }
+    /// The badge: only what the person has to act on. Routine results are news, not a task.
+    var needsYouCount: Int { unread.count(where: \.needsYou) }
 
     /// Notes that are really requests, still unanswered and recent enough to matter. A helper has no other way to
     /// ask, and the main chat may have moved on by the time the person looks.
@@ -107,7 +109,9 @@ import Observation
         rebuild()
     }
 
-    func refresh() async {
+    /// force reads the log even when its listing looks unchanged: a pull to refresh, and a computer back from sleep,
+    /// whose catch-up results land seconds later. Jordan's two results stayed missing until a relaunch.
+    func refresh(force: Bool = false) async {
         guard let api = app.api else { return }
         // The list says whether the log changed, so it's only fetched when there's something new.
         guard
@@ -115,7 +119,7 @@ import Observation
                 .first(where: { $0.name == "inbox.jsonl" })
         else { return }
         let mark = "\(file.size)|\(file.modified?.timeIntervalSince1970 ?? 0)"
-        if mark == seenLog { return }
+        if mark == seenLog, !force { return }
         guard let text = try? await api.readText("~/.hermes/hermsight/inbox.jsonl") else { return }
         guard app.api === api else { return }
         bridgeSeen = true

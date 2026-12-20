@@ -361,6 +361,26 @@ public struct Transcript: Sendable, Equatable {
         for it in local where !items.contains(where: { $0.id == it.id }) { append(it) }
     }
 
+    /// Notes Hermes writes to itself in the person's place, as they load or as they arrive. None of them is something
+    /// the person said.
+    static func selfNote(_ text: String, id: String, date: Date?) -> ChatItem? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("[CONTEXT COMPACTION") {
+            return ChatItem(
+                id: id,
+                content: .aside(
+                    title: "Earlier messages were summarized",
+                    text: "Hermes shortened its own notes to make room. What it did before is still listed above.",
+                    symbol: "rectangle.compress.vertical"), date: date)
+        }
+        if t.hasPrefix("[ASYNC DELEGATION") || t.hasPrefix("A background fan-out unit") {
+            return ChatItem(
+                id: id, content: .aside(title: "Helpers finished", text: helpersReport(t), symbol: "person.2"),
+                date: date)
+        }
+        return nil
+    }
+
     static func item(from row: JSONValue, index: Int) -> ChatItem? {
         if row["display_kind"].string == "hidden" { return nil }
         let text = row["display_content"].string ?? row["text"].string ?? flatten(row["content"])
@@ -381,20 +401,7 @@ public struct Transcript: Sendable, Equatable {
         }
         switch row["role"].string {
         case "user":
-            // Notes Hermes writes to itself in the person's place. None of them is something the person said.
-            if text.hasPrefix("[CONTEXT COMPACTION") {
-                return ChatItem(
-                    id: id,
-                    content: .aside(
-                        title: "Earlier messages were summarized",
-                        text: "Hermes shortened its own notes to make room. What it did before is still listed above.",
-                        symbol: "rectangle.compress.vertical"), date: date)
-            }
-            if text.hasPrefix("[ASYNC DELEGATION BATCH COMPLETE") {
-                return ChatItem(
-                    id: id, content: .aside(title: "Helpers finished", text: helpersReport(text), symbol: "person.2"),
-                    date: date)
-            }
+            if let note = selfNote(text, id: id, date: date) { return note }
             if text.hasPrefix("[The user sent an image"), !text.contains("~]") { return nil }
             let (body, files) = splitAttachments(text)
             guard !body.isEmpty || !files.isEmpty else { return nil }
@@ -718,6 +725,10 @@ public struct Transcript: Sendable, Equatable {
             if items.contains(where: { $0.id == id }) {
                 setDelivery(id, queued ? .queued : .sent)
             } else if let t = r["text"].string, !t.isEmpty {
+                if let note = Self.selfNote(t, id: id, date: .now) {
+                    append(note)
+                    continue
+                }
                 let (body, files) = Self.splitAttachments(t)
                 append(
                     ChatItem(
@@ -1021,5 +1032,19 @@ extension Transcript {
     public var lastAnswer: String {
         for i in items.reversed() { if case .assistant(let t, _) = i.content, !t.isEmpty { return t } }
         return ""
+    }
+}
+
+extension Transcript {
+    /// Working on the reply, or with helpers still out. A chat is done only when both are.
+    public var isBusy: Bool { isRunning || agents.contains(where: \.isActive) }
+
+    /// What the Lock Screen card says.
+    public var cardStatus: String {
+        if let l = live?.text, isRunning { return l }
+        if isRunning { return "Writing" }
+        let n = agents.filter(\.isActive).count
+        if n > 0 { return n == 1 ? "1 helper working" : "\(n) helpers working" }
+        return "Done"
     }
 }

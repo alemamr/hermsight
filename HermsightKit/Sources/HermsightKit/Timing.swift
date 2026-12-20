@@ -94,3 +94,71 @@ extension ChatItem {
         }
     }
 }
+
+extension Timing {
+    /// For each turn's last reply, the steps in that turn that failed and weren't done again successfully. A reply
+    /// that says "Done" over a failed step is then followed by what didn't work.
+    public static func failures(_ items: [ChatItem]) -> [String: [WorkKind]] {
+        var out: [String: [WorkKind]] = [:]
+        var failed: [String: WorkKind] = [:]
+        var order: [String] = []
+        var reply: String?
+        func close() {
+            if let r = reply, !order.isEmpty { out[r] = order.compactMap { failed[$0] } }
+            failed = [:]
+            order = []
+            reply = nil
+        }
+        for i in items {
+            switch i.content {
+            case .user: close()
+            case .tool(let t) where t.state == .failed:
+                if failed[t.name] == nil { order.append(t.name) }
+                failed[t.name] = WorkKind(tool: t.name)
+            case .tool(let t) where t.state == .done:
+                failed[t.name] = nil
+                order.removeAll { $0 == t.name }
+            case .assistant(let text, false) where !text.isEmpty: reply = i.id
+            default: break
+            }
+        }
+        close()
+        return out
+    }
+
+    public static func failureLine(_ kinds: [WorkKind]) -> String {
+        guard !kinds.isEmpty else { return "" }
+        let what = kinds.map(\.didntWork)
+        let list = what.count == 1 ? what[0] : what.dropLast().joined(separator: ", ") + ", and " + what.last!
+        return "\(kinds.count) step\(kinds.count == 1 ? "" : "s") didn’t work: \(list)."
+    }
+}
+
+extension WorkKind {
+    /// What a failed step of this kind means for the person.
+    public var didntWork: String {
+        switch self {
+        case .terminal: "a command didn’t finish"
+        case .browser: "a step in the browser didn’t finish"
+        case .search: "a search didn’t finish"
+        case .page: "a page couldn’t be read"
+        case .read: "a file couldn’t be read"
+        case .edit: "a file wasn’t changed"
+        case .code: "some code didn’t run"
+        case .helper: "a helper didn’t start"
+        case .memory: "memory wasn’t checked"
+        case .skill: "a skill didn’t run"
+        case .image: "an image wasn’t made"
+        case .look: "an image couldn’t be looked at"
+        case .computer: "a step on the computer didn’t finish"
+        case .ask: "a question didn’t reach you"
+        case .schedule: "the automation wasn’t changed"
+        case .message: "a message wasn’t sent"
+        case .plan: "the plan wasn’t updated"
+        case .voice: "audio wasn’t made"
+        case .connect: "a connected app didn’t answer"
+        case .phone: "your phone’s app didn’t answer"
+        case .other: "a step didn’t finish"
+        }
+    }
+}

@@ -173,6 +173,9 @@ private struct RowView: View {
                 AssistantMessage(
                     id: i.id, text: t, blocks: store.blocks(for: i), streaming: streaming, date: i.date,
                     worked: store.worked[i.id])
+                if !streaming, !store.transcript.isRunning, let f = store.failed[i.id] {
+                    FailedSteps(kinds: f, store: store)
+                }
             case .command(let c, let o): CommandAnswer(command: c, output: o)
             case .aside(let title, let t, let symbol): AsideCard(title: title, text: t, symbol: symbol)
             case .notice(let t, let bad):
@@ -387,5 +390,32 @@ private struct ScheduledInstructions: View {
         }
         .padding(.horizontal, 16)
         .accessibilityIdentifier("run.instructions")
+    }
+}
+
+/// Said under a reply when a step in its turn failed and wasn't done again, so "Done" can't hide it.
+private struct FailedSteps: View {
+    let kinds: [WorkKind]
+    let store: ChatStore
+    var body: some View {
+        let line = Timing.failureLine(kinds)
+        VStack(alignment: .leading, spacing: 8) {
+            Label(line, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if !store.isReadOnly, SessionRow.scheduledJobID(of: store.sessionID ?? "") == nil {
+                Button("Try again", systemImage: "arrow.clockwise") {
+                    store.send(text: "\(line) Please try that again, and tell me plainly if it still doesn’t work.")
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .font(.subheadline)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reply.failed")
     }
 }

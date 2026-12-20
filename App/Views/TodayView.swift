@@ -11,10 +11,11 @@ struct TodayView: View {
             List {
                 SummarySection()
                 WaitingSection()
+                // What came in leads. Suggestions and progress wait below it, never above news or an outage.
+                InboxSection()
                 BrowserSection()
                 RunningSection()
                 SuggestionsSection()
-                InboxSection()
                 LooseEndsSection()
                 BoardsStrip()
                 GoalsSection()
@@ -226,15 +227,36 @@ private struct InboxSection: View {
     @Environment(InboxModel.self) private var inbox
     var body: some View {
         // A request is under "Needs you" already. Listing it here too would make it look like one more result.
-        let unread = inbox.unread.filter { !$0.asksForReply }
+        let all = inbox.unread.filter { !$0.asksForReply }
+        // Checks that found nothing new are one line, so what did change isn't buried under them.
+        let routine = all.filter(\.isRoutine)
+        let unread = all.filter { !$0.isRoutine }
         Section {
-            if unread.isEmpty {
+            if unread.isEmpty && routine.isEmpty {
                 Label("You’re all caught up", systemImage: "checkmark.circle").foregroundStyle(.secondary)
             } else {
                 ForEach(unread.prefix(4)) { InboxRow(event: $0, unread: true) }
             }
+            if !routine.isEmpty {
+                HStack {
+                    Label(
+                        routine.count == 1 ? "1 check, nothing new" : "\(routine.count) checks, nothing new",
+                        systemImage: "checkmark.circle"
+                    )
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Mark read") { for e in routine { inbox.markRead(e) } }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
+                .accessibilityIdentifier("today.routine")
+            }
             NavigationLink(value: "inbox") {
                 Text(unread.count > 4 ? "All results (\(unread.count) new)" : "All results")
+            }
+            if all.count > 1 {
+                Button("Mark all read") { inbox.markAllRead() }
+                    .font(.subheadline)
             }
         } header: {
             Text("New results")
@@ -260,14 +282,26 @@ struct InboxRow: View {
         }
     }
 
+    /// An approval Hermes stopped waiting for, with no card left to answer. Hermes said no in the person's place.
+    private var ranOut: Bool {
+        guard event.isExpired() else { return false }
+        return event.sessionID.flatMap { app.openStore($0) }?.transcript.prompts.isEmpty != false
+    }
+
     var body: some View {
         let job = app.job(for: event)
+        let ranOut = ranOut
         Button {
             if event.asksForReply, unread {
                 answering = true
                 return
             }
             app.inbox.markRead(event)
+            if ranOut, let s = event.sessionID {
+                app.chat(s).send(text: "I missed your request for approval. Please ask me again.")
+                app.openChat(s)
+                return
+            }
             if let s = event.sessionID {
                 app.openChat(s)
             } else if let b = event.boardID {
@@ -278,8 +312,8 @@ struct InboxRow: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 if !size.isAccessibilitySize {
-                    Image(systemName: icon.0)
-                        .foregroundStyle(icon.1)
+                    Image(systemName: ranOut ? "clock.badge.xmark" : icon.0)
+                        .foregroundStyle(ranOut ? .secondary : icon.1)
                         .font(.title3)
                         .frame(width: 26)
                         .accessibilityHidden(true)
@@ -289,13 +323,16 @@ struct InboxRow: View {
                     let headline = event.headline
                     // A headline is a sentence, and gets the room to be read whole.
                     TitleAndDate(
-                        title: headline ?? event.displayTitle, date: event.date.relative, bold: unread,
-                        lines: headline == nil ? 1 : 3)
-                    if headline != nil {
+                        title: ranOut ? event.expiredTitle : headline ?? event.displayTitle, date: event.date.relative,
+                        bold: unread, lines: headline == nil || ranOut ? 1 : 3)
+                    if ranOut {
+                        Text(event.expiredDetail).font(.subheadline).foregroundStyle(.secondary)
+                        Text("Ask again").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                    } else if headline != nil {
                         Text(event.displayTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     let summary = event.displaySummary
-                    if !summary.isEmpty {
+                    if !summary.isEmpty, !ranOut {
                         Text(summary)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)

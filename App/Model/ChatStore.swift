@@ -35,6 +35,8 @@ enum ChatRow: Identifiable, Hashable {
     private(set) var rows: [ChatRow] = []
     /// How long each finished turn took, under the id of the reply that ended it.
     private(set) var worked: [String: Double] = [:]
+    /// Steps that failed in the turn each reply closes, so a "Done" over a failure says what didn't work.
+    private(set) var failed: [String: [WorkKind]] = [:]
     /// The steps of the turn being watched, or just watched. These stay open.
     private(set) var latestWork: Set<String> = []
     private(set) var isLoading = false
@@ -342,6 +344,8 @@ enum ChatRow: Identifiable, Hashable {
         hasEarlier = items.count > shown || olderCursor != nil
         rows = Self.group(Array(items.suffix(shown)))
         worked = Timing.worked(items, running: transcript.isRunning)
+        let f = Timing.failures(items)
+        if f != failed { failed = f }
         latestWork = Timing.latestWork(items)
     }
 

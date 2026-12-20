@@ -27,8 +27,7 @@ final class RunActivity {
                 return false
             }.count
         var state = RunActivityAttributes.ContentState(
-            status: t.live?.text ?? (t.isRunning ? "Writing" : "Done"), step: steps,
-            finished: !t.isRunning, waiting: !t.prompts.isEmpty)
+            status: t.cardStatus, step: steps, finished: !t.isBusy, waiting: !t.prompts.isEmpty)
         // An approval can be answered on the card itself. Its words are shown only if previews are allowed.
         if let p = t.prompts.first, case .approval = p.kind, case .prompt(let generation) = p.route {
             let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
@@ -36,7 +35,8 @@ final class RunActivity {
             state.prompt = p.id
             state.generation = generation
         }
-        guard t.isRunning else {
+        // Helpers still out means the work isn't done, even when the reply is.
+        guard t.isBusy else {
             if let card = cards.removeValue(forKey: s.id) { Task { await Self.finish(card.id, state) } }
             return
         }
