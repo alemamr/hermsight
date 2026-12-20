@@ -71,14 +71,31 @@ import UserNotifications
             save()
         }
     }
-    /// The automations the person switched off, or back on. Every other one alerts.
-    private(set) var jobs = UserDefaults.standard.dictionary(forKey: "pushJobs") as? [String: Bool] ?? [:]
+    /// How often each automation may alert, where the person chose. Every other one follows AlertMode.standard.
+    private(set) var jobs: [String: AlertMode] = PushModel.loadModes()
 
-    func alerts(for job: CronJob) -> Bool { jobs[job.id] ?? true }
-    func setAlerts(_ on: Bool, for job: CronJob) {
-        jobs[job.id] = on
-        UserDefaults.standard.set(jobs, forKey: "pushJobs")
+    private static func loadModes() -> [String: AlertMode] {
+        if let d = UserDefaults.standard.dictionary(forKey: "pushJobModes") as? [String: String] {
+            return d.compactMapValues(AlertMode.init(rawValue:))
+        }
+        // Before the choice existed, an automation could only be switched off.
+        let old = UserDefaults.standard.dictionary(forKey: "pushJobs") as? [String: Bool] ?? [:]
+        return old.compactMapValues { $0 ? nil : .never }
+    }
+
+    func mode(for job: CronJob) -> AlertMode { jobs[job.id] ?? .standard(for: job) }
+    func setMode(_ m: AlertMode, for job: CronJob) { setMode(m, id: job.id) }
+    func setMode(_ m: AlertMode, id: String) {
+        jobs[id] = m
+        UserDefaults.standard.set(jobs.mapValues(\.rawValue), forKey: "pushJobModes")
         save()
+    }
+
+    /// "Fewer alerts like this", from the alert itself.
+    func fewer(job id: String) async {
+        let now = jobs[id] ?? app.automations.jobs.first { $0.id == id }.map(AlertMode.standard) ?? .every
+        setMode(now.fewer, id: id)
+        await saving?.value
     }
 
     var minSeconds = UserDefaults.standard.integer(forKey: "pushMin") {
@@ -87,13 +104,13 @@ import UserNotifications
             save()
         }
     }
-    var quiet = UserDefaults.standard.bool(forKey: "pushQuiet") {
+    var quiet = UserDefaults.standard.object(forKey: "pushQuiet") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(quiet, forKey: "pushQuiet")
             save()
         }
     }
-    var quietFrom = UserDefaults.standard.object(forKey: "pushQuietFrom") as? Int ?? 23 {
+    var quietFrom = UserDefaults.standard.object(forKey: "pushQuietFrom") as? Int ?? 22 {
         didSet {
             UserDefaults.standard.set(quietFrom, forKey: "pushQuietFrom")
             save()
@@ -128,6 +145,7 @@ import UserNotifications
         ntfyEnabled = false
         jobs = [:]
         UserDefaults.standard.removeObject(forKey: "pushJobs")
+        UserDefaults.standard.removeObject(forKey: "pushJobModes")
         Secrets.save(.ntfyTopic, nil)
         topic = Self.newTopic()
     }
@@ -269,8 +287,10 @@ import UserNotifications
             "timezone": .string(TimeZone.current.identifier),
             "utc_offset": .number(Double(TimeZone.current.secondsFromGMT() / 60)),
         ]
-        d["quiet"] = quiet ? ["from": .number(Double(quietFrom)), "to": .number(Double(quietTo))] : nil
-        if !jobs.isEmpty { d["jobs"] = .object(jobs.mapValues(JSONValue.bool)) }
+        // Always said, so the computer never has to guess. "on": false keeps an older plugin from going quiet.
+        d["quiet"] = ["on": .bool(quiet), "from": .number(Double(quietFrom)), "to": .number(Double(quietTo))]
+        // "Never" is also what an older plugin understands as off.
+        if !jobs.isEmpty { d["jobs"] = .object(jobs.mapValues { $0 == .never ? .bool(false) : .string($0.rawValue) }) }
         if deviceToken != nil { d["alert_key"] = .string(Self.key().base64EncodedString()) }
         if let r = relay, deviceToken == r.token {
             d["relay"] = ["url": .string(r.relay.absoluteString), "address": .string(r.address)]

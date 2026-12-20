@@ -39,7 +39,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
 def device(**k):
-    return {"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}, "kinds": {}, "preview": True, "timezone": "UTC", **k}
+    return {"ntfy": {"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}", "topic": "hermsight-abcdefgh1234", "contents": True}, "kinds": {}, "preview": True, "timezone": "UTC",
+            "quiet": {"on": False}, **k}
 
 
 class T(unittest.TestCase):
@@ -75,6 +76,48 @@ class T(unittest.TestCase):
         finally:
             stop.set()
             time.sleep(2.5)
+
+    # On 2026-12-20 a phone that was set up again left its first record behind, and every alert rang twice.
+    def test_one_phone_registered_twice_gets_one_alert(self):
+        self.add("first")
+        old = D.root() / "devices" / "first.json"
+        os.utime(old, (time.time() - 86400, time.time() - 86400))
+        self.add("again")
+        e = D.record({"kind": "done", "title": "T", "body": "B"})
+        D.process_spool()
+        D.process_spool()
+        self.assertEqual(len(got), 1)
+        self.assertEqual(list(D.devices()), ["again"])
+        self.assertFalse(old.exists())
+        kept = D.root() / "devices-retired" / "first.json"
+        self.assertTrue(kept.exists(), "the older record is moved aside, never deleted")
+        self.assertPrivate(kept)
+        rows = [json.loads(x) for x in (D.root() / "sent.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["id"], r["device"], r["result"]) for r in rows], [(e["id"], "again", "sent")])
+        D.tidy(time.time() + 13 * 86400)
+        self.assertTrue(kept.exists(), "kept for two weeks, in case it is wanted")
+        D.tidy(time.time() + 15 * 86400)
+        self.assertFalse(kept.exists(), "then it goes, with the old alert key in it")
+
+    def test_a_record_that_comes_back_is_still_sent_to_once(self):
+        # Two records for one phone that are both in use, as when the old one is written again before it is moved.
+        self.add("a")
+        self.add("b")
+        D.record({"kind": "done", "title": "T", "body": "B"})
+        with mock.patch.object(D, "devices", lambda: {"a": device(), "b": device()}):
+            D.process_spool()
+        self.assertEqual(len(got), 1)
+        rows = [json.loads(x)["result"] for x in (D.root() / "sent.jsonl").read_text().splitlines()]
+        self.assertEqual(sorted(rows), ["same", "sent"])
+
+    def test_two_phones_each_get_theirs(self):
+        self.add("one")
+        self.add("two", ntfy={"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}",
+                              "topic": "hermsight-zyxwvut98765", "contents": True})
+        D.record({"kind": "done", "title": "T", "body": "B"})
+        D.process_spool()
+        self.assertEqual(len(got), 2)
+        self.assertEqual(sorted(D.devices()), ["one", "two"])
 
     def test_logs_then_sends_once(self):
         self.add()
@@ -127,12 +170,80 @@ class T(unittest.TestCase):
     def test_preferences(self):
         noon, night = datetime(2026, 1, 1, 12, tzinfo=timezone.utc), datetime(2026, 1, 1, 2, tzinfo=timezone.utc)
         d = device(quiet={"from": 23, "to": 7}, min_seconds=30, kinds={"cron": False})
+        self.assertFalse(D.wants(device(quiet={"on": False}), {"kind": "cron", "silent": True}, noon))
         self.assertTrue(D.wants(d, {"kind": "done", "seconds": 40}, noon))
         self.assertFalse(D.wants(d, {"kind": "done", "seconds": 40}, night))
         self.assertFalse(D.wants(d, {"kind": "done", "seconds": 5}, noon))
         self.assertFalse(D.wants(d, {"kind": "cron"}, noon))
         self.assertTrue(D.wants(d, {"kind": "approval"}, night))
         self.assertFalse(D.wants(device(kinds={"approval": False}), {"kind": "question"}, noon))
+
+    def test_quiet_hours_are_on_unless_turned_off(self):
+        night, noon = datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc), datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+        d = {k: v for k, v in device().items() if k != "quiet"}  # an app that never said: 10 PM to 7 AM there
+        self.assertEqual(D.decide(d, {"kind": "cron"}, night), "held")
+        self.assertEqual(D.decide(d, {"kind": "cron"}, noon), "send")
+        self.assertEqual(D.decide(d, {"kind": "approval"}, night), "send", "approvals still ring")
+        self.assertEqual(D.decide(d, {"kind": "note", "ask": True}, night), "send", "so do questions")
+        self.assertEqual(D.decide(device(quiet={"on": False, "from": 22, "to": 7}), {"kind": "cron"}, night), "send")
+        self.assertEqual(D.decide(device(quiet={"from": 1, "to": 5}), {"kind": "cron"}, night), "send")
+        self.assertEqual(D.decide({**d, "timezone": "America/New_York"}, {"kind": "cron"},
+                                  datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)), "send", "6:30 PM there")
+
+    def test_how_often_each_automation_rings(self):
+        noon = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+        run, same = {"kind": "cron", "job_id": "j"}, {"kind": "cron", "job_id": "j", "same": True}
+        broke = {"kind": "failed", "job_id": "j"}
+        mode = lambda m: device(quiet={"on": False}, jobs={"j": m})
+        self.assertEqual([D.decide(mode("every"), e, noon) for e in (run, same, broke)], ["send", "send", "send"])
+        self.assertEqual([D.decide(mode("changed"), e, noon) for e in (run, same, broke)], ["send", "silent", "send"])
+        self.assertEqual([D.decide(mode("failures"), e, noon) for e in (run, same, broke)], ["off", "off", "send"])
+        self.assertEqual([D.decide(mode("never"), e, noon) for e in (run, same, broke)], ["off", "off", "off"])
+        self.assertEqual(D.decide(mode(False), run, noon), "off", "an app from before the choice")
+        # Nothing chosen: an automation that runs many times a day says only what is new.
+        auto = device(quiet={"on": False})
+        self.assertEqual(D.decide(auto, {**same, "often": True}, noon), "silent")
+        self.assertEqual(D.decide(auto, {**run, "often": True}, noon), "send")
+        self.assertEqual(D.decide(auto, same, noon), "send", "a daily job says what it found every day")
+        # A board that keeps itself up to date changes the board, not the phone.
+        self.assertEqual(D.decide(auto, {"kind": "cron", "job_id": "b", "silent": True}, noon), "silent")
+        self.assertEqual(D.decide(auto, {"kind": "failed", "job_id": "b", "silent": True}, noon), "send")
+
+    def test_a_night_of_results_is_one_line_in_the_morning(self):
+        h = datetime.now(timezone.utc).hour
+        self.add(quiet={"from": h, "to": (h + 1) % 24})
+        for kind in ("cron", "cron", "failed", "done"):
+            D.record({"kind": kind, "title": "SECRET", "body": "SECRET", "job_id": "j"})
+        D.record({"kind": "approval", "title": "Approve?", "body": "x"})
+        D.process_spool()
+        self.assertEqual(len(got), 1, "only the approval rang")
+        self.assertEqual(got[0]["title"], "Approve?")
+        self.assertEqual([o["result"] for o in self.outcomes()].count("held"), 4)
+        D.process_spool()
+        self.assertEqual(len(got), 1, "nothing more while it is still night")
+        self.add(quiet={"from": (h + 2) % 24, "to": (h + 3) % 24})  # morning
+        D.process_spool()
+        D.process_spool()
+        D.process_spool()
+        self.assertEqual(len(got), 2, "one line, said once")
+        self.assertEqual(got[1]["title"], "While you were away")
+        self.assertEqual(got[1]["message"], "4 results came in overnight, 1 failed. They’re in Today.")
+        self.assertNotIn("SECRET", json.dumps(got[1]))
+        self.assertNotIn("SECRET", (D.root() / "held.json").read_text())
+
+    def test_the_morning_line_goes_only_to_the_phone_that_was_quiet(self):
+        h = datetime.now(timezone.utc).hour
+        self.add("sleepy", quiet={"from": h, "to": (h + 1) % 24})
+        self.add("awake", quiet={"on": False}, ntfy={"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}",
+                                                     "topic": "hermsight-awakephone", "contents": True})
+        D.record({"kind": "cron", "title": "Orders", "body": "2 new"})
+        D.process_spool()
+        self.assertEqual([g["topic"] for g in got], ["hermsight-awakephone"])
+        self.add("sleepy", quiet={"from": (h + 2) % 24, "to": (h + 3) % 24})
+        D.process_spool()
+        D.process_spool()
+        self.assertEqual([g["topic"] for g in got], ["hermsight-awakephone", "hermsight-abcdefgh1234"])
+        self.assertEqual(got[1]["message"], "1 result came in overnight. It’s in Today.")
 
     def test_previews_off_hides_content(self):
         self.add(preview=False)
@@ -281,7 +392,8 @@ class T(unittest.TestCase):
 
     def test_what_became_of_each_alert_is_kept_without_its_words(self):
         self.add("a")
-        self.add("b", kinds={"done": False})
+        self.add("b", kinds={"done": False}, ntfy={"enabled": True, "server": f"http://127.0.0.1:{srv.server_port}",
+                                                   "topic": "hermsight-otherphone1", "contents": True})
         e = D.record({"kind": "done", "title": "SECRET", "body": "SECRET", "session_id": "SECRET"})
         D.process_spool()
         o = {x["device"]: x for x in self.outcomes()}

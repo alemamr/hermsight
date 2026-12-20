@@ -166,6 +166,7 @@ private struct AutomationDetail: View {
                         LabeledContent("Last run", value: l.formatted(date: .abbreviated, time: .shortened))
                     }
                     Toggle("Active", isOn: Binding(get: { !j.isPaused }, set: { _ in Task { await model.toggle(j) } }))
+                    AlertModePicker(job: j) { Text("Alerts") }
                 }
                 if let f = j.failure {
                     Section("Last problem") {

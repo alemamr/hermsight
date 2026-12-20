@@ -1,5 +1,7 @@
+import CryptoKit
 import Foundation
 import Testing
+import UserNotifications
 
 @testable import HermsightKit
 
@@ -584,5 +586,46 @@ private func texts(_ t: Transcript) -> [String] {
         #expect(ask.count < 4000, "a long job description is cut")
         #expect(BoardIdeas.look("Amazon orders").icon == "tag.fill")
         #expect(BoardIdeas.look("Something unusual").accent == "indigo")
+    }
+}
+
+struct AlertModeTests {
+    @Test func howOftenAJobRuns() {
+        let cases: [(String, Bool)] = [
+            ("every 60m", true), ("every 6h", false), ("every 5h", true), ("every 1d", false), ("0 * * * *", true),
+            ("0 8 * * *", false), ("0 8,12,18 * * *", false), ("0 7,9,11,13,15 * * *", true), ("*/30 * * * *", true),
+            ("0 */2 * * *", true), ("0 9-17 * * *", true), ("*/15 9-17 * * 1-5", true), ("nonsense", false),
+            ("", false),
+        ]
+        for (s, often) in cases {
+            #expect(CronJob(sample: "j", name: "J", prompt: "", schedule: s).runsOften == often, "\(s)")
+        }
+    }
+
+    @Test func fewerAlertsStepsDown() {
+        #expect(AlertMode.every.fewer == .changed)
+        #expect(AlertMode.changed.fewer == .failures)
+        #expect(AlertMode.failures.fewer == .never)
+        #expect(AlertMode.never.fewer == .never)
+        #expect(AlertMode.standard(for: CronJob(sample: "j", name: "J", prompt: "", schedule: "every 60m")) == .changed)
+        #expect(AlertMode.standard(for: CronJob(sample: "j", name: "J", prompt: "", schedule: "0 8 * * *")) == .every)
+    }
+
+    @Test func anAutomationsAlertStacksAndOffersFewer() throws {
+        let key = SealedAlert.newKey()
+        let a = SealedAlert(
+            id: "e1", kind: "cron", title: "Price watch", body: "$479", session: nil, board: nil, prompt: nil,
+            generation: nil, job: "j1", thread: "j1")
+        let plain = try JSONEncoder().encode(a)
+        let box = try AES.GCM.seal(
+            plain, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(), authenticating: Data("locked-alert-1".utf8))
+        let text = box.combined!.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let c = UNMutableNotificationContent()
+        c.userInfo = ["event": "e1", "e": text]
+        #expect(SealedAlert.unlock(c, key: key))
+        #expect(c.threadIdentifier == "j1")
+        #expect(c.categoryIdentifier == "result")
+        #expect(c.userInfo["job"] as? String == "j1")
     }
 }

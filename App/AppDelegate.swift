@@ -91,6 +91,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 app.chat(session).send(text: text)
             }
             await QuickAction.waitForOutbox()
+        case "fewer":
+            guard let job = id("job", "job_id") else { return }
+            await app.push.fewer(job: job)
         default:
             if let session {
                 app.openChat(info["kind"] as? String == "note" ? await app.rootSession(of: session) : session)

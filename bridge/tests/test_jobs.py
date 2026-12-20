@@ -94,7 +94,7 @@ class T(unittest.TestCase):
         # "local" is where Hermes keeps the result, and how the app makes every automation. It still alerts.
         self.assertNotEqual(second.pop("id"), one)
         self.assertEqual(second, {"kind": "cron", "title": "Notes", "body": "Saved", "job_id": "loc", "more": True})
-        self.assertTrue(D.wants({}, got[1]))
+        self.assertTrue(D.wants({"quiet": {"on": False}}, got[1]))
         # A restart reads its place from disk.
         w = J.Watcher(root, got.append, D._write)
         self.assertEqual(look(), 0)
@@ -136,6 +136,53 @@ class T(unittest.TestCase):
         self.assertEqual(look(), 1)
         self.assertEqual(got[-1]["body"], "No room")
         self.assertNotIn("more", got[-1])
+
+    def test_what_the_phone_is_told_about_a_job(self):
+        home = pathlib.Path(tempfile.mkdtemp())
+        root, out, got = home / "hermsight", home / "cron" / "output", []
+        root.mkdir()
+        for j in ("hourly", "daily", "board", "cronly"):
+            (out / j).mkdir(parents=True)
+        (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+            {"id": "hourly", "name": "Price watch", "schedule": {"kind": "interval", "minutes": 60}},
+            {"id": "daily", "name": "Brief", "schedule": {"kind": "cron", "expr": "0 8 * * *"}},
+            {"id": "board", "name": "Board: Job search", "schedule": {"kind": "interval", "minutes": 60}},
+            {"id": "cronly", "name": "Inbox", "schedule": {"kind": "cron", "expr": "*/15 9-17 * * 1-5"}}]}))
+        clock = [1_800_000_000.0]
+        w = J.Watcher(root, got.append, D._write, clean=D.plain)
+        w.check(clock[0])
+
+        def run(job, text):
+            clock[0] += 60
+            f = out / job / f"{clock[0]}.md"
+            f.write_text(SCRIPT + "\n---\n\n" + text + "\n")
+            os.utime(f, (clock[0] - 5, clock[0] - 5))
+            os.utime(out / job, (clock[0], clock[0]))
+            clock[0] += 30
+            w.check(clock[0])
+            return got[-1]
+
+        first = run("hourly", "$499")
+        self.assertTrue(first["often"])
+        self.assertNotIn("same", first)
+        self.assertTrue(run("hourly", "$499")["same"])
+        self.assertNotIn("same", run("hourly", "$479"), "a new price is news")
+        self.assertNotIn("often", run("daily", "Two meetings"))
+        self.assertTrue(run("daily", "Two meetings")["same"])
+        self.assertTrue(run("cronly", "3 new")["often"])
+        b = run("board", "Updated the board.")
+        self.assertTrue(b["silent"])
+        self.assertTrue(b["often"])
+
+    def test_how_often_a_schedule_runs(self):
+        for schedule, often in [({"kind": "interval", "minutes": 60}, True), ({"kind": "interval", "minutes": 360}, False),
+                                ({"kind": "interval", "minutes": 300}, True), ({"kind": "cron", "expr": "0 * * * *"}, True),
+                                ({"kind": "cron", "expr": "0 8 * * *"}, False), ({"kind": "cron", "expr": "0 8,12,18 * * *"}, False),
+                                ({"kind": "cron", "expr": "0 7,9,11,13,15 * * *"}, True), ({"kind": "cron", "expr": "*/30 * * * *"}, True),
+                                ({"kind": "cron", "expr": "0 */2 * * *"}, True), ({"kind": "cron", "expr": "0 9-17 * * *"}, True),
+                                ({"kind": "once"}, False), ({}, False), ("junk", False), ({"kind": "cron", "expr": "nonsense"}, False)]:
+            with self.subTest(schedule):
+                self.assertEqual(J.often(schedule), often)
 
     def test_each_job_has_its_own_switch(self):
         e = {"kind": "cron", "job_id": "abc"}

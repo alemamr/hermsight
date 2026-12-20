@@ -81,9 +81,9 @@ struct NotificationSettings: View {
             if push.onCron, !automations.jobs.isEmpty {
                 Section {
                     ForEach(automations.jobs) { j in
-                        Toggle(isOn: Binding(get: { push.alerts(for: j) }, set: { push.setAlerts($0, for: j) })) {
+                        AlertModePicker(job: j) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(j.name).lineLimit(2)
+                                Text(j.displayName).lineLimit(2)
                                 Text(j.isPaused ? "Paused" : j.scheduleText).font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -92,7 +92,7 @@ struct NotificationSettings: View {
                     Text("Automations")
                 } footer: {
                     Text(
-                        "You hear from an automation only when a run has something to say or fails. Quiet runs never alert."
+                        "Quiet runs never alert. An automation that runs more than four times a day tells you only when its result changes, unless you choose otherwise. A board that keeps itself up to date changes the board, not your phone. You can also touch and hold an alert and choose Fewer alerts like this."
                     )
                 }
             }
@@ -104,7 +104,9 @@ struct NotificationSettings: View {
                     Picker("To", selection: $push.quietTo) { hours }
                 }
             } footer: {
-                Text("Approvals and questions always come through, even in quiet hours.")
+                Text(
+                    quietFooter
+                )
             }
         }
         .navigationTitle("Notifications").navigationBarTitleDisplayMode(.inline)
@@ -112,6 +114,12 @@ struct NotificationSettings: View {
             push.refreshPermission()
             await push.checkBridge()
         }
+    }
+
+    private var quietFooter: String {
+        push.quiet
+            ? "During quiet hours, results wait in Today instead of alerting, and one line in the morning says what came in. Approvals and questions still come through. The hours follow this iPhone’s time zone."
+            : "Approvals and questions always come through. Turn on quiet hours to keep results from alerting at night."
     }
 
     private enum Step { case none, ask, loud, settings, computer }
@@ -178,5 +186,20 @@ struct NotificationSettings: View {
             .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// How often one automation may alert. Shown in Notifications and on the automation's own page.
+struct AlertModePicker<Label: View>: View {
+    let job: CronJob
+    @ViewBuilder var label: Label
+    @Environment(PushModel.self) private var push
+    var body: some View {
+        Picker(selection: Binding(get: { push.mode(for: job) }, set: { push.setMode($0, for: job) })) {
+            ForEach(AlertMode.allCases) { Text($0.title).tag($0) }
+        } label: {
+            label
+        }
+        .accessibilityIdentifier("alerts.\(job.id)")
     }
 }

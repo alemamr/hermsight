@@ -12,9 +12,12 @@ enum Notifications {
         let reply = UNTextInputNotificationAction(
             identifier: "reply", title: "Reply", options: [.authenticationRequired], textInputButtonTitle: "Send",
             textInputPlaceholder: "Message Hermes")
+        // Changes a setting and nothing else, so it needs neither the app on screen nor Face ID.
+        let fewer = UNNotificationAction(identifier: "fewer", title: "Fewer alerts like this", options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "approval", actions: [once, deny], intentIdentifiers: []),
             UNNotificationCategory(identifier: "chat", actions: [reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "result", actions: [fewer], intentIdentifiers: []),
         ])
     }
 

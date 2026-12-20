@@ -244,7 +244,8 @@ import XCTest
         let field = a.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Manager status relay", "it starts from the name shown now")
-        field.tap()
+        // A tap in the middle of the words puts the cursor there, and deleting then leaves the end behind.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "Session manager")
         // The keyboard is still settling when the last letter lands, and a tap then can miss the button.
         let save = a.alerts.buttons["Save"]

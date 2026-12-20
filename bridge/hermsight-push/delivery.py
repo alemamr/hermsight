@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -143,24 +143,26 @@ def _read(path: Path, limit=200_000):
         return None
 
 
-def record(event: dict) -> dict:
-    """Logged first: whatever happens to the push, the app can still show it."""
+def record(event: dict, log: bool = True) -> dict:
+    """Logged first: whatever happens to the push, the app can still show it. A note about other alerts, such as
+    the morning line, is not logged (log=False): those alerts are in the log already."""
     r = root()
     event = {"id": uuid.uuid4().hex, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), **event}
-    with open(r / ".log.lock", "w") as lock:
-        _lock(lock, wait=True)
-        log = r / "inbox.jsonl"
-        if log.exists() and log.stat().st_size > LOG_MAX:
-            tail = log.read_text("utf-8", "replace").splitlines()[-LOG_KEEP:]
-            tmp = r / ".inbox.tmp"
-            tmp.write_text("\n".join(tail) + "\n", "utf-8")
-            tmp.chmod(0o600)
-            _patient(os.replace, tmp, log)
-        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
-            f.write(json.dumps(event, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+    if log:
+        with open(r / ".log.lock", "w") as lock:
+            _lock(lock, wait=True)
+            inbox = r / "inbox.jsonl"
+            if inbox.exists() and inbox.stat().st_size > LOG_MAX:
+                tail = inbox.read_text("utf-8", "replace").splitlines()[-LOG_KEEP:]
+                tmp = r / ".inbox.tmp"
+                tmp.write_text("\n".join(tail) + "\n", "utf-8")
+                tmp.chmod(0o600)
+                _patient(os.replace, tmp, inbox)
+            fd = os.open(inbox, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(json.dumps(event, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
     job = {"event": event, "created": time.time(), "tries": 0, "next": 0, "done": []}
     _write(r / "spool" / f"{event['id']}.json", job)
     _wake.set()
@@ -195,7 +197,10 @@ OUTCOMES = {"sent": "sent", "off": "not sent, because that kind of alert is turn
             "waiting": "waiting for the phone to say how to reach it. Open the app on it",
             "unreachable": "not sent: the phone never said how to reach it. Open the app on it",
             "gone": "not sent: the app was removed or reinstalled. Open it once", "retrying": "being sent again",
-            "expired": "given up on after a day of trying"}
+            "expired": "given up on after a day of trying",
+            "same": "not sent again: an older record of the same phone already got it",
+            "held": "kept for the morning: it came in during quiet hours",
+            "silent": "not rung: nothing new since the last run, or a board that keeps itself up to date"}
 
 
 def last() -> dict | None:
@@ -234,23 +239,68 @@ def tidy(now: float | None = None) -> None:
                 p.unlink(missing_ok=True)
         except OSError:
             continue
+    for p in (r / "devices-retired").glob("*.json"):  # an old record holds that phone's old alert key
+        try:
+            if now - p.stat().st_mtime > LOG_DAYS * 86400:
+                p.unlink(missing_ok=True)
+        except OSError:
+            continue
     for p in (r / "watch").glob("*.json"):  # copies of boards that no longer exist
         if not p.name.startswith(".") and not (r / "boards" / p.name).exists():
             p.unlink(missing_ok=True)
 
 
+def reaches(d: dict) -> set[str]:
+    """What gets an alert to one phone. Two records that share any of these are the same phone."""
+    out = set()
+    a, r, n = d.get("apns"), d.get("relay"), d.get("ntfy")
+    if isinstance(a, dict) and a.get("token"):
+        out.add("apns:" + str(a["token"]))
+    if isinstance(r, dict) and r.get("address"):
+        out.add("relay:" + str(r["address"]))
+    if isinstance(n, dict) and n.get("enabled") and n.get("topic"):
+        out.add("ntfy:" + str(n.get("server") or "https://ntfy.sh").rstrip("/") + "/" + str(n["topic"]))
+    return out
+
+
+def _retire(p: Path) -> None:
+    """An older record of a phone that registered again. It is moved aside, beside the others, never deleted."""
+    to = root() / "devices-retired"
+    to.mkdir(exist_ok=True, mode=0o700)
+    dest = to / p.name
+    if dest.exists():
+        dest = to / f"{p.stem}-{int(time.time())}.json"
+    try:
+        _patient(os.replace, p, dest)
+        os.utime(dest)  # the two weeks it is kept start now
+        _LOG.info("hermsight-push: an older record of a phone was set aside")
+    except OSError:
+        pass  # in use: it is still sent to only once, see process_spool
+
+
 def devices() -> dict[str, dict]:
-    out = {}
-    for p in sorted((root() / "devices").glob("*.json")):
+    """One record per phone. A phone set up again (reinstalled, a new build, paired again) writes a new record
+    under a new name; the newest one is kept and the older ones are set aside."""
+    found = []
+    for p in (root() / "devices").glob("*.json"):
         d = _read(p, 20_000)
         if isinstance(d, dict):
             try:  # it holds the phone's alert key
-                if p.stat().st_mode & 0o077:
+                st = p.stat()
+                if st.st_mode & 0o077:
                     p.chmod(0o600)
+                found.append((st.st_mtime, p, d))
             except OSError:
-                pass
-            out[p.stem] = d
-    return out
+                continue
+    out, seen = {}, set()
+    for _, p, d in sorted(found, key=lambda x: (-x[0], x[1].name)):
+        ways = reaches(d)
+        if ways & seen:
+            _retire(p)
+            continue
+        seen |= ways
+        out[p.stem] = d
+    return dict(sorted(out.items()))
 
 
 def _zone(d: dict):
@@ -262,34 +312,94 @@ def _zone(d: dict):
         return timezone(timedelta(minutes=int(d.get("utc_offset") or 0)))
 
 
+QUIET = {"from": 22, "to": 7}  # where the phone is; an app that never said gets these
+
+
 def _quiet(d: dict, now: datetime | None = None) -> bool:
-    q = d.get("quiet")
-    if not isinstance(q, dict):
+    q = d.get("quiet", QUIET)
+    if not isinstance(q, dict) or q.get("on") is False:
         return False
     try:
         h = (now or datetime.now(timezone.utc)).astimezone(_zone(d)).hour
-        a, b = int(q["from"]), int(q["to"])
+        a, b = int(q.get("from", QUIET["from"])), int(q.get("to", QUIET["to"]))
     except Exception:
         return False
     return a <= h < b if a < b else (h >= a or h < b) if a != b else False
 
 
-def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
+MODES = ("every", "changed", "failures", "never")  # how often an automation may ring, chosen on the phone
+
+
+def decide(d: dict, e: dict, now: datetime | None = None) -> str:
+    """send, off, silent (in the log and Today, no alert) or held (in the morning line, after quiet hours)."""
     kind = e.get("kind")
     if kind == "test":
-        return True
+        return "send"
     kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
     # A note that asks for an answer is a question, whatever tool sent it.
     if kinds.get("approval" if asks(e) else kind, True) is False:
-        return False
-    if e.get("job_id"):  # each scheduled job can be turned off by itself
-        if (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"]) is False:
-            return False
+        return "off"
+    mode = "auto"
+    if e.get("job_id"):  # each scheduled job has its own choice
+        m = (d.get("jobs") if isinstance(d.get("jobs"), dict) else {}).get(e["job_id"])
+        if m is False or m == "never":
+            return "off"
+        mode = m if m in MODES else "auto"
     if kind in URGENT or asks(e):
-        return True
+        return "send"
+    if mode == "failures" and kind != "failed":
+        return "off"
+    if kind != "failed":
+        if e.get("silent") and mode == "auto":
+            return "silent"
+        if e.get("same") and (mode == "changed" or mode == "auto" and e.get("often")):
+            return "silent"
     if kind == "done" and float(e.get("seconds") or 0) < float(d.get("min_seconds") or 0):
-        return False
-    return not _quiet(d, now)
+        return "off"
+    return "held" if _quiet(d, now) else "send"
+
+
+def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
+    return decide(d, e, now) == "send"
+
+
+def _held() -> dict:
+    v = _read(root() / "held.json", 50_000)
+    return v if isinstance(v, dict) else {}
+
+
+def hold(name: str, e: dict) -> None:
+    """Counts what quiet hours kept back for one phone. Only numbers: the alerts themselves are in the log."""
+    h = _held()
+    n = h.get(name) if isinstance(h.get(name), dict) else {}
+    n = {"n": int(n.get("n") or 0) + 1, "failed": int(n.get("failed") or 0) + (e.get("kind") == "failed"),
+         "since": n.get("since") or datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    h[name] = n
+    _write(root() / "held.json", h)
+
+
+def morning(devs: dict, now: datetime | None = None) -> None:
+    """When quiet hours end, one line says what came in, in place of an alert for each."""
+    h = _held()
+    changed = False
+    for name in list(h):
+        d = devs.get(name)
+        if d is None:
+            h.pop(name)
+            changed = True
+            continue
+        if _quiet(d, now):
+            continue
+        c = h.pop(name)
+        changed = True
+        n, f = int(c.get("n") or 0), int(c.get("failed") or 0)
+        if not n:
+            continue
+        body = f"{n} result{'s' if n != 1 else ''} came in overnight" + (f", {f} failed" if f else "")
+        body += ". They’re in Today." if n != 1 else ". It’s in Today."
+        record({"kind": "digest", "title": "While you were away", "body": body, "for": name}, log=False)
+    if changed:
+        _write(root() / "held.json", h)
 
 
 DISCREET = {
@@ -300,6 +410,7 @@ DISCREET = {
     "board": "A board changed",
     "cron": "A scheduled job has something for you",
     "note": "A note from Hermes",
+    "digest": "While you were away",
 }
 NTFY_TAGS = {"approval": "raised_hand", "question": "question", "failed": "warning", "test": "bell"}
 
@@ -389,7 +500,7 @@ def apns_payload(d: dict, e: dict) -> dict:
     title, body = message(d, e)
     aps = {"alert": {"title": title, "body": body}, "sound": "default", "mutable-content": 1,
            "interruption-level": level,
-           "thread-id": e.get("session_id") or e.get("board_id") or "hermes",
+           "thread-id": e.get("job_id") or e.get("session_id") or e.get("board_id") or "hermes",
            "category": "approval" if e["kind"] == "approval" else "chat" if e.get("session_id") else ""}
     out = {"aps": aps, "event": e["id"]}
     if e.get("session_id"):
@@ -435,6 +546,11 @@ def seal(d: dict, e: dict) -> str:
         raise ValueError("alert key is not valid")
     title, body = message(d, e)
     o = {"id": e["id"], "kind": e["kind"], "title": title[:120], "body": body, "ts": e.get("ts") or ""}
+    if e.get("job_id"):  # lets "Fewer alerts like this" on the phone find its automation
+        o["job"] = str(e["job_id"])[:200]
+    thread = e.get("job_id") or e.get("board_id") or e.get("session_id")
+    if thread:  # alerts from one automation stack as one on the phone
+        o["thread"] = str(thread)[:200]
     for a, b in (("session", "session_id"), ("board", "board_id"), ("prompt", "prompt_id")):
         if e.get(b):
             o[a] = str(e[b])[:200]
@@ -513,6 +629,11 @@ def process_spool(now: float | None = None) -> float:
     now = time.time() if now is None else now
     wait = 30.0
     devs = devices()
+    at = datetime.fromtimestamp(now, timezone.utc)
+    try:
+        morning(devs, at)
+    except Exception as ex:  # the morning line must never hold up the alerts themselves
+        _LOG.info("hermsight-push: morning line failed (%s)", type(ex).__name__)
     for p in sorted((root() / "spool").glob("*.json"), key=lambda x: x.stat().st_mtime if x.exists() else 0):
         job = _read(p)
         if not _usable(job):  # one damaged file must not hold up the rest
@@ -529,12 +650,23 @@ def process_spool(now: float | None = None) -> float:
             wait = min(wait, job["next"] - now)
             continue
         left, failed = [], False
+        reached = set(job.get("reached") or [])
         for name, d in devs.items():
             if name in job["done"]:
                 continue
+            if reaches(d) & reached:  # never twice to one phone, however many records it left
+                job["done"].append(name)
+                note(e, name, "same")
+                continue
+            if e.get("for") and e["for"] != name:  # meant for another phone
+                job["done"].append(name)
+                continue
             try:
-                if not wants(d, e):
-                    note(e, name, "off")
+                choice = decide(d, e, at)
+                if choice in ("off", "silent", "held"):
+                    note(e, name, choice)
+                    if choice == "held":
+                        hold(name, e)
                 elif not channels(d):
                     # The app writes how to reach it each time it opens, and for a moment that can be missing.
                     if now - job["created"] < NO_ROUTE:
@@ -546,6 +678,8 @@ def process_spool(now: float | None = None) -> float:
                     note(e, name, "unreachable")
                 else:
                     note(e, name, "sent", send(d, e))
+                    reached |= reaches(d)
+                    job["reached"] = sorted(reached)
                 job["done"].append(name)
             except Gone as ex:  # retrying can't help; the app registers again the next time it opens
                 job["done"].append(name)

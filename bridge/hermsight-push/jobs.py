@@ -75,6 +75,52 @@ def said(doc: str) -> dict | None:
     return {"name": name, "failed": failed, "body": body}
 
 
+def _count(field: str, span: int, start: int) -> int | None:
+    """How many values one field of a cron line allows: "*", "*/15", "9-17", "0,30" or "5"."""
+    n = 0
+    for part in field.split(","):
+        rng, _, step = part.partition("/")
+        if rng == "*":
+            lo, hi = start, start + span - 1
+        elif "-" in rng:
+            a, b = rng.split("-", 1)
+            if not (a.isdigit() and b.isdigit()):
+                return None
+            lo, hi = int(a), int(b)
+        elif rng.isdigit():
+            lo = hi = int(rng)
+        else:
+            return None
+        if step and not step.isdigit() or step == "0" or hi < lo:
+            return None
+        n += (hi - lo) // int(step or 1) + 1
+    return n
+
+
+def often(schedule) -> bool:
+    """Runs more than four times a day. Such a job says only what is new, unless the person chose otherwise."""
+    if not isinstance(schedule, dict):
+        return False
+    if schedule.get("kind") == "interval":
+        try:
+            return 0 < float(schedule.get("minutes") or 0) < 360
+        except (TypeError, ValueError):
+            return False
+    if schedule.get("kind") == "cron":
+        f = str(schedule.get("expr") or "").split()
+        if len(f) < 5:
+            return False
+        m, h = _count(f[0], 60, 0), _count(f[1], 24, 0)
+        return bool(m and h and m * h > 4)
+    return False
+
+
+def keeps_a_board(job: dict, name: str) -> bool:
+    """A job the app made to keep a board up to date. Its news is the board itself."""
+    prompt = str(job.get("prompt") or "")
+    return name.startswith("Board: ") or ("/boards/" in prompt and ".json" in prompt)
+
+
 def _load(p: Path):
     try:
         v = json.loads(p.read_text("utf-8"))
@@ -128,6 +174,7 @@ class Watcher:
         since = float(st["since"])
         seen = st["seen"] if isinstance(st.get("seen"), dict) else {}
         failures = st["failed"] if isinstance(st.get("failed"), dict) else {}
+        last = st["last"] if isinstance(st.get("last"), dict) else {}
         found = []
         for d in os.scandir(out):
             try:
@@ -177,6 +224,16 @@ class Watcher:
             title = str(job.get("name") or r["name"] or "Scheduled job")[:80]
             e = {"kind": "failed" if r["failed"] else "cron", "title": f"{title} failed" if r["failed"] else title,
                  "body": self.clean(r["body"])[:600] or "Open Hermsight to see what happened.", "job_id": job_id}
+            # What the phone needs to decide how loudly to say it. The words themselves stay in the alert.
+            if often(job.get("schedule")):
+                e["often"] = True
+            if not r["failed"]:
+                mark = hashlib.sha256(self.clean(r["body"]).encode()).hexdigest()[:16]
+                if last.get(job_id) == mark:
+                    e["same"] = True
+                last[job_id] = mark
+                if keeps_a_board(job, title):
+                    e["silent"] = True
             whole = r["body"].strip()
             if whole:
                 e["id"] = uuid.uuid4().hex
@@ -187,5 +244,5 @@ class Watcher:
         newest = max(m for m, *_ in found)
         since = max(since, newest - 120)
         self.write(place, {"since": since, "seen": {k: v for k, v in seen.items() if v > since},
-                           "failed": failures})
+                           "failed": failures, "last": last})
         return sent

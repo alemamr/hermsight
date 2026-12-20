@@ -17,6 +17,10 @@
 - Twelve ready-made automations that stay silent when there is nothing to say, sixteen starter playbooks and eight personalities to start from
 - Skills and plugins are listed by how much Hermes uses them, with readable names and descriptions
 - Memory notes can be deleted with Edit, and the usage screen shows what Hermes did with its time
+- Each alert reaches a phone once, even when the phone was set up again and left an older registration behind. The older one is set aside, not deleted
+- Quiet hours are on from 10 PM to 7 AM where the phone is. Results wait in Today and one line in the morning says what came in; approvals and questions still ring
+- Each automation can alert every run, only if its result changed, only when it fails, or never. One that runs more than four times a day says only what changed, a board that keeps itself up to date doesn’t ring, and alerts from one automation stack together. "Fewer alerts like this" is on the alert itself
+- When Hermes on the computer can’t check sign-ins for a while, the app says so and reconnects by itself instead of asking for a password
 - Instant alerts come first in the notification settings; ntfy moved under Advanced
 - Reading aloud can be paused, carried on and stopped, shows the paragraph it has reached, and moves to any paragraph you tap. Hermes's voice starts sooner because it is fetched a paragraph at a time
 - Talk to Hermes: a spoken conversation that sends what you say when you pause and reads the answer back
