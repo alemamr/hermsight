@@ -11,6 +11,19 @@ struct HermesHub: View {
                 link("Abilities", "Web, browser, terminal, files and more", "wrench.and.screwdriver.fill", .blue) {
                     AbilitiesView()
                 }
+                Button {
+                    app.browser.open()
+                } label: {
+                    HStack(spacing: 12) {
+                        Glyph(symbol: "safari.fill", tint: .teal)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Browser").font(.body.weight(.medium))
+                            Text("Watch Hermes’s browser live and take control").font(.caption).foregroundStyle(
+                                .secondary)
+                        }
+                    }
+                }
+                .tint(.primary)
                 link("Skills", "Know-how for particular jobs", "wand.and.stars", .purple) { SkillsView() }
                 link("Plugins", "Add new features to Hermes", "puzzlepiece.extension.fill", .indigo) { PluginsView() }
                 link("Connected apps", "Mail, calendars, documents and more", "link", .teal) { ConnectionsView() }

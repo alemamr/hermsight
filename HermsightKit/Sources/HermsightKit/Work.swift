@@ -163,6 +163,11 @@ enum WorkSubject {
         case .phone: s = first("title", "kind")
         case .plan, .other: s = first("query", "path", "url", "command", "prompt", "goal", "name")
         }
+        if s == nil, WorkKind(tool: tool) == .browser {
+            // A browser step is a piece of code. With no site in it to name, saying nothing beats showing a line of it.
+            return [v["context"].string, v["preview"].string, v["args_text"].string].lazy.compactMap { $0 }
+                .compactMap { site($0) }.first ?? ""
+        }
         let t = s ?? v["context"].string ?? v["preview"].string ?? v["args_text"].string ?? ""
         return String(line(t).prefix(300))
     }

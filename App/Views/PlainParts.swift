@@ -104,6 +104,9 @@ struct ReplySheet: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending)
+                    if event.wantsACode || event.couldUseTheBrowser {
+                        OpenBrowserButton { dismiss() }.frame(maxWidth: .infinity)
+                    }
                     Text(
                         "Your answer goes to the main chat, which passes it on. A helper’s own chat ends when the helper does."
                     )
@@ -130,7 +133,10 @@ struct ReplySheet: View {
                     }
                 }
             }
-            .onAppear { typing = true }
+            .onAppear {
+                typing = true
+                app.browser.nudge()
+            }
         }
         .presentationDetents([.medium, .large])
     }

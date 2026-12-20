@@ -55,6 +55,7 @@ struct Banner: Identifiable, Hashable {
     let push = PushModel()
     let pro = ProModel()
     let commands = CommandsModel()
+    let browser = BrowserModel()
 
     @ObservationIgnored private(set) var api: HermesAPI?
     @ObservationIgnored private(set) var socket: GatewaySocket?
@@ -80,6 +81,7 @@ struct Banner: Identifiable, Hashable {
         push.app = self
         pro.app = self
         commands.app = self
+        browser.app = self
     }
 
     // MARK: Lifecycle
@@ -281,6 +283,7 @@ struct Banner: Identifiable, Hashable {
         guard !keepingChats else { return }
         stores = [:]
         liveIDs = [:]
+        browser.reset()
     }
 
     private func wipeLocal() async {
@@ -315,6 +318,7 @@ struct Banner: Identifiable, Hashable {
 
     func becameActive() {
         isActive = true
+        browser.returned()
         Task {
             await launch()
             if let a = PendingAction.take() { perform(a) }
@@ -339,6 +343,7 @@ struct Banner: Identifiable, Hashable {
 
     func becameInactive() {
         isActive = false
+        browser.leftApp()
         Task { await socket?.setWatched(false) }
         updateWidgets()
         BackgroundRefresh.schedule()
@@ -727,6 +732,7 @@ struct Banner: Identifiable, Hashable {
         isDemo = false
         stores = [:]
         liveIDs = [:]
+        browser.reset()
     }
 
     func demoReply(to item: OutboxItem, in s: ChatStore) async {

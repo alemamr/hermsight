@@ -27,6 +27,8 @@
 - Opening the app no longer empties Notification Center. An alert leaves when its chat is opened or it is marked read
 - The computer notes what became of each alert, without any of its words. `hermes hermsight check` shows the last one
 - Reading aloud carries on with the phone locked or another app in front. It can be paused, carried on and moved a paragraph from the Lock Screen and from headphones. Music now pauses for it and comes back afterwards
+- Watch Hermes’s browser live, from Today or from the chat it is working in, and take control of it: your taps, swipes and typing go to the page while Hermes’s own browser steps wait. Hand it back with a note for the chat. Control also goes back by itself when you leave the app or stop touching the page. Only the browser Hermes keeps for itself is shown, nothing is recorded, and none of it passes through the relay. Needs plugin 1.12.0
+- A request for a code or a sign-in offers “Open the browser and do it myself” while Hermes’s browser is open
 - Stop asks before it ends what Hermes is doing. Settings can make it need a touch and hold, or act at once as before
 - Reading speed from 0.75× to 2×, on the Voice screen and on the bar that shows while a reply is read
 - The Voice screen lists the voices on the iPhone and the voices set up in Hermes, and switches between them. A voice added to Hermes under `tts.providers` appears there

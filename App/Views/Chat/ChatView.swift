@@ -90,6 +90,11 @@ struct ChatView: View {
                 if Speaker.shared.reading?.isEmpty == false { Speaker.shared.stop() }
             }
             .task(id: app.connection) { await store.readSettings() }
+            .task(id: store.id) { await app.browser.watch(full: false) }
+            // Hermes has just gone to a page: look now, so the card with its picture is there within the second.
+            .onChange(of: store.transcript.live?.kind == .browser, initial: true) { _, on in
+                if on { app.browser.nudge() }
+            }
     }
 
     private var options: some View {

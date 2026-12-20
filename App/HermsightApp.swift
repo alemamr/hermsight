@@ -59,7 +59,9 @@ import SwiftUI
                 case .background:
                     lock.leaving()
                     app.becameInactive()
-                default: app.isActive = false
+                default:
+                    app.isActive = false
+                    app.browser.cover()
                 }
             }
         }
@@ -88,6 +90,7 @@ struct MainView: View {
     var body: some View {
         @Bindable var router = router
         @Bindable var app = app
+        @Bindable var browser = app.browser
         TabView(selection: $router.tab) {
             Tab("Today", systemImage: "sun.max.fill", value: AppTab.today) { TodayView() }.badge(app.inbox.unreadCount)
             Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chats) { ChatsView() }
@@ -103,6 +106,7 @@ struct MainView: View {
         .sheet(isPresented: $app.finishing) { FinishSetup() }
         .sheet(isPresented: $router.fixing) { DoctorView() }
         .sheet(isPresented: $router.playbooks) { PlaybooksSheet() }
+        .fullScreenCover(isPresented: $browser.showing) { BrowserLiveView() }
     }
 }
 

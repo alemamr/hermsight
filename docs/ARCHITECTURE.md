@@ -24,6 +24,14 @@ Each message gets an id, is written to the outbox, and is then delivered, oldest
 
 `BoardFacts` flattens a board into comparable facts. Alerts, history, goals and loose ends all read it, so they can't disagree.
 
+## The browser view
+
+The plugin answers five calls on the gateway's own socket, `plugin.hermsight-push.browser.status`, `frame`, `take`, `give` and `act`, so pictures and touches travel on the app's signed-in connection and nowhere else. It finds Hermes's browsers where Hermes keeps them: the profile named in `browser.user_data_dir`, or the throwaway profiles under `cache/browser/chromium`, one per chat. Each has a DevTools port on the loopback address, and the plugin checks that what answers there is the browser that wrote the note before using it. With `browser.use_real_profile` on, there is no view at all.
+
+`frame` is one JPEG of the visible page. The app asks about four times a second while the view is open and holds only the newest. `take` hands out a key. While it is good, a `pre_tool_call` hook refuses Hermes's own browser tools with fixed words, and `act` passes a tap, a scroll, typing or a key to the page. The key stops being good when it is handed back, 45 seconds after the app last asked, or 3 minutes after the last touch. Hermes closes a browser it has not used for two minutes, so while the key is good the plugin tells Hermes the browser is in use.
+
+`BrowserScreen` in the kit works out what the view says from what is known: connecting, live, a picture that is old and how old, unreachable, closed, no view, or an older plugin. `BrowserModel` in the app has a browser of its own for the sample data that answers the same five calls, and can act out each kind of trouble for the UI tests.
+
 ## Alerts
 
 ```mermaid

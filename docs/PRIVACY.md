@@ -24,6 +24,10 @@ Alerts are encrypted by your computer and can be opened only by your iPhone. The
 
 Keys you type for a plugin, app or channel go straight to your computer and aren’t kept on your iPhone.
 
+## Hermes’s browser
+
+When you open the browser view, your computer sends pictures of the page Hermes has open straight to your iPhone, over the same connection as your chats. Your iPhone holds only the newest picture, in memory, and lets go of it when you close the view or leave the app. Nothing is recorded or saved, and none of it passes through the relay. If you take control, your taps and what you type go to that page on your computer and aren’t kept on your iPhone. The view shows only the browser Hermes keeps for itself, never your own Chrome, and lists its tabs by title and site. The plugin on your computer keeps no record of what was shown or typed.
+
 ## The App Store
 
 Apple tells developers how many times an app was downloaded and, if you share analytics with developers in iOS settings, app statistics.

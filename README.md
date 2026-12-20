@@ -20,6 +20,7 @@ Hermsight is free, with no purchases and no ads.
 | A browser tab loses its place when you lock the phone or lose signal | The chat catches up from where it was, and what you wrote offline goes out once, in order |
 | You can't tell what it's doing | Each search, site, command and file as it happens. Guide it, ask on the side, or stop it |
 | Good results sink into old chats | Boards Hermes keeps up to date, with what changed marked and alerts when it matters |
+| A site asks Hermes for a code or a sign-in and the run stalls | Watch Hermes’s browser live and take control: do that step yourself, hand it back, and Hermes carries on |
 | Skills, models, schedules and memory need a terminal | Manage them from the phone |
 | Getting at your computer from outside is hard to do safely | One command and one code to scan. Nothing is opened to the internet |
 | Alerts sent through other services can be read there | Locked by your computer, opened on your phone |

@@ -57,6 +57,9 @@ struct MessageList: View {
                 if store.transcript.isRunning, !store.transcript.todos.isEmpty {
                     TodoCard(todos: store.transcript.todos)
                 }
+                BrowserCard(store: store)
+                    .padding(10)
+                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
                 if store.transcript.agents.contains(where: \.isActive) {
                     HelpersCard(agents: store.transcript.agents) { app.router.chatPanel = .activity }
                     if !store.transcript.isRunning {

@@ -48,6 +48,7 @@ private struct PromptCard: View {
                 QuestionsForm(qs: qs, picks: $picks, typed: $typed) {
                     go { await store.answer(prompt, answers: answers(qs)) }
                 }
+                if qs.contains(where: { BrowserHint.fits($0.text) }) { OpenBrowserButton() }
             case .secret(let text, let sudo):
                 Label(sudo ? "Hermes needs your computer’s password" : "Hermes needs a secret", systemImage: "key.fill")
                     .font(.headline)
@@ -64,6 +65,7 @@ private struct PromptCard: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(secret.isEmpty)
                 }
+                if !sudo, BrowserHint.fits(text) { OpenBrowserButton() }
             }
         }
         .disabled(busy)

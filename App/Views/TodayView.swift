@@ -11,6 +11,7 @@ struct TodayView: View {
             List {
                 SummarySection()
                 WaitingSection()
+                BrowserSection()
                 RunningSection()
                 SuggestionsSection()
                 InboxSection()
@@ -24,6 +25,7 @@ struct TodayView: View {
             .navigationTitle(greeting)
             .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar() }
             .refreshable { await app.refreshAll() }
+            .task { await app.browser.watch(full: false) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Playbooks", systemImage: "bolt") { router.playbooks = true }
@@ -172,6 +174,16 @@ private struct WaitingSection: View {
         case .questions(let q): q.first?.text ?? "Hermes has a question"
         case .secret: "Hermes needs a password"
         case nil: ""
+        }
+    }
+}
+
+/// Hermes's own browser while it is in use, with a live picture. Tapping it opens the view where it can be taken over.
+private struct BrowserSection: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if app.browser.status?.isInUse == true {
+            Section("Browser") { BrowserCard() }
         }
     }
 }

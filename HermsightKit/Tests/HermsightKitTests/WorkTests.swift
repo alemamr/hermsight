@@ -37,6 +37,32 @@ private func tool(_ t: Transcript) -> ToolRun? {
         #expect(thoughts(t) == ["A", "B"])
     }
 
+    /// Hermes drives its browser with code. A step names the site it went to, and never shows a line of the code.
+    @Test func aBrowserStepNamesTheSiteAndNeverTheCode() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(
+            ev(
+                "tool.start",
+                [
+                    "tool_id": "1", "name": "browser_exec",
+                    "args": ["code": "new_tab(\"https://careers.example.com/apply?id=7\")\nwait_for_load()"],
+                ]))
+        #expect(tool(t)?.detail == "careers.example.com")
+        #expect(tool(t)?.headline == "Visiting careers.example.com")
+        t.apply(
+            ev(
+                "tool.start",
+                [
+                    "tool_id": "2", "name": "browser_exec", "args": ["code": "print(js(\"document.title\"))"],
+                    "context": "print(js(\"document.title\"))",
+                ]))
+        #expect(tool(t)?.detail == "", "no site to name, so nothing of the code is shown")
+        #expect(tool(t)?.headline == "Using the browser")
+        t.apply(ev("tool.start", ["tool_id": "3", "name": "browser_exec", "context": "https://fares.example.com/x"]))
+        #expect(tool(t)?.detail == "fares.example.com", "a step known only by its summary still names its site")
+    }
+
     @Test func saysWhatIsHappening() {
         var t = Transcript()
         t.apply(ev("message.start"))
