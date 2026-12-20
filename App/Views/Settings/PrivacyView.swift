@@ -55,7 +55,7 @@ struct PrivacyView: View {
                         Text("\(c.count)×").monospacedDigit()
                     } label: {
                         Text(c.host).font(.callout.monospaced())
-                        Text("\(c.why), \(c.last.relative)")
+                        Ticking { Text("\(c.why), \(c.last.relative)") }
                     }
                 }
             } header: {

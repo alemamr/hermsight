@@ -468,8 +468,11 @@ struct ChatListRow: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                TitleAndDate(
-                    title: row.title, date: row.isActive ? "" : row.lastActive.relative, bold: unread || row.isActive)
+                Ticking {
+                    TitleAndDate(
+                        title: row.title, date: row.isActive ? "" : row.lastActive.relative,
+                        bold: unread || row.isActive)
+                }
                 if let live, live.waiting {
                     pill("Needs you", "hand.raised.fill", .orange)
                 } else if row.isActive {

@@ -216,7 +216,7 @@ private struct RowDetail: View {
                         Section("History") {
                             ForEach(past, id: \.offset) { _, h in
                                 LabeledContent {
-                                    Text(h.at.relative)
+                                    Ticking { Text(h.at.relative) }
                                 } label: {
                                     Text(ChangeRow.describe(h.change))
                                 }

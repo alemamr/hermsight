@@ -173,9 +173,11 @@ struct BoardTile: View {
                     .lineLimit(2)
             }
             if let u = board.updatedAt {
-                Label("Updated \(u.relative)", systemImage: board.isStale() ? "exclamationmark.clock" : "clock")
-                    .font(.caption)
-                    .foregroundStyle(board.isStale() ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                Ticking {
+                    Label("Updated \(u.relative)", systemImage: board.isStale() ? "exclamationmark.clock" : "clock")
+                        .font(.caption)
+                        .foregroundStyle(board.isStale() ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

@@ -83,7 +83,7 @@ struct ReplySheet: View {
                         Text(event.body).font(.body).fixedSize(horizontal: false, vertical: true).textSelection(
                             .enabled)
                     }
-                    Text("Asked \(event.date.relative)").font(.footnote).foregroundStyle(.secondary)
+                    Ticking { Text("Asked \(event.date.relative)") }.font(.footnote).foregroundStyle(.secondary)
                     TextField(event.wantsACode ? "The code" : "Your answer", text: $text, axis: .vertical)
                         .keyboardType(event.wantsACode ? .numberPad : .default)
                         .textContentType(event.wantsACode ? .oneTimeCode : nil)
@@ -310,9 +310,11 @@ struct LooseEndSheet: View {
                     let ahead = Calendar.current.startOfDay(for: d).addingTimeInterval(86400) > .now
                     fact("calendar", ahead ? "When" : "Since", HermesDate.label(d, allDay: true))
                 } else {
-                    fact(
-                        "calendar", d > .now ? "When" : "Since",
-                        "\(d.formatted(date: .abbreviated, time: .shortened)), \(d.relative)")
+                    Ticking {
+                        fact(
+                            "calendar", d > .now ? "When" : "Since",
+                            "\(d.formatted(date: .abbreviated, time: .shortened)), \(d.relative)")
+                    }
                 }
             }
             if let job {

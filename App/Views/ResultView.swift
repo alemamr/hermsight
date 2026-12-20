@@ -29,9 +29,12 @@ struct ResultView: View {
                         if headline != nil {
                             Text(event.displayTitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         }
-                        Label(
-                            when(event), systemImage: event.kind == .failed ? "exclamationmark.triangle.fill" : "clock"
-                        )
+                        Ticking {
+                            Label(
+                                when(event),
+                                systemImage: event.kind == .failed ? "exclamationmark.triangle.fill" : "clock"
+                            )
+                        }
                         .font(.subheadline)
                         .foregroundStyle(event.kind == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     }
