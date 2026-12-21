@@ -14,7 +14,17 @@ final class NotificationService: UNNotificationServiceExtension {
         content = c
         if let id = c.userInfo["event"] as? String { AlertReceipts.add(id) }
         PlainName.setChosen(JobNamesStore.load())
-        SealedAlert.unlock(c, key: Secrets.load(.alertKey))
+        let key = Secrets.load(.alertKey)
+        let opened = SealedAlert.unlock(c, key: key)
+        // Only alerts that ask for an answer are noted, with ids, never their words.
+        if ["approval", "expired"].contains(c.categoryIdentifier) || !opened {
+            ActionNotes.note([
+                "from": "alert", "step": opened ? "arrived and unlocked" : "arrived but couldn’t be unlocked",
+                "category": c.categoryIdentifier.isEmpty ? "none, so no buttons" : c.categoryIdentifier,
+                "key": key == nil ? "missing" : "present", "prompt": c.userInfo["prompt"] as? String ?? "",
+                "event": c.userInfo["event"] as? String ?? "",
+            ])
+        }
         h(c)
     }
 

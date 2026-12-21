@@ -174,6 +174,19 @@ class T(unittest.TestCase):
         self.c.hooks["on_session_end"](session_id="s1", turn_id="t1", completed=True)
         self.assertEqual(self.live.activity({})["sessions"], {})
 
+    def test_an_approval_alert_carries_its_buttons_and_ids_in_clear(self):
+        e = {"id": "a1", "kind": "approval", "title": "Approval needed", "body": "rm -rf ~/secret",
+             "session_id": "s1", "prompt_id": "p9", "generation": 2}
+        ids = self.d.clear_ids(e)
+        self.assertEqual(ids, {"category": "approval", "prompt": "p9", "generation": 2, "session": "s1"})
+        self.assertEqual(self.d.clear_ids({"id": "x", "kind": "done", "session_id": "s1"}), {})
+        sent = {}
+        self.d._post = lambda url, data, headers: sent.update(json.loads(data))
+        self.d.send_relay({"relay": {"url": "https://relay.example", "address": "x"}}, e)
+        self.assertEqual((sent["category"], sent["prompt"], sent["generation"], sent["session"]),
+                         ("approval", "p9", 2, "s1"))
+        self.assertNotIn("secret", json.dumps({k: v for k, v in sent.items() if k != "data"}))
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

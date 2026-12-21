@@ -9,11 +9,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         Notifications.configure()
         ApprovalHook.answer = { session, prompt, generation, allow in
-            await AppModel.shared.launch()
+            ActionLog.note(["from": "lock screen card", "step": "button reached the app", "prompt": prompt])
             await QuickAction.respond(
                 session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny",
                 from: "lock screen card")
-            await AppModel.shared.resync(session: session)
         }
         BackgroundRefresh.register()
         addShortcuts(application)
@@ -62,6 +61,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        let category = r.notification.request.content.categoryIdentifier
+        // Noted before anything else, so a tap that goes no further still leaves a trace.
+        if ["approve", "deny", "again"].contains(r.actionIdentifier) || category == "approval" {
+            ActionLog.note([
+                "from": "alert", "step": "button reached the app", "action": r.actionIdentifier,
+                "category": category, "app": UIApplication.shared.applicationState == .active ? "open" : "background",
+                "unlocked": UIApplication.shared.isProtectedDataAvailable ? "yes" : "no",
+                "prompt": r.notification.request.content.userInfo["prompt"] as? String ?? "",
+            ])
+        }
         var info = r.notification.request.content.userInfo
         // Still locked, for example because iOS was too busy to unlock it: open it now, so the tap leads to the right place.
         if let e = info["e"] as? String, let k = Secrets.load(.alertKey), let a = SealedAlert.open(e, key: k) {
@@ -72,10 +81,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             keys.lazy.compactMap { info[$0] as? String }.first.flatMap { PairLink.plainID($0) ? $0 : nil }
         }
         let session = id("session", "session_id")
-        let app = AppModel.shared
-        await app.launch()
-        switch r.actionIdentifier {
-        case "approve", "deny":
+        // Allow and Deny answer in one plain request, before and without starting the app: on a phone that woke
+        // the app for this, that is what fits in the seconds iOS gives. The ids come in clear with the alert, so
+        // this works even when the alert couldn't be unlocked.
+        if ["approve", "deny"].contains(r.actionIdentifier) {
             guard let session, let prompt = id("prompt", "prompt_id") else {
                 ActionLog.note([
                     "from": "alert", "step": "unreadable: the alert had no chat or request id",
@@ -83,11 +92,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 ])
                 return
             }
-            let generation = info["generation"] as? Int ?? info["execution_generation"] as? Int ?? 0
+            let generation =
+                info["generation"] as? Int ?? (info["generation"] as? NSNumber)?.intValue
+                ?? info["execution_generation"] as? Int ?? 0
             await QuickAction.respond(
                 session: session, prompt: prompt, generation: generation,
                 choice: r.actionIdentifier == "approve" ? "once" : "deny", from: "alert")
-            await app.resync(session: session)
+            return
+        }
+        let app = AppModel.shared
+        await app.launch()
+        switch r.actionIdentifier {
         case "reply":
             guard let session, let text = (r as? UNTextInputNotificationResponse)?.userText else { return }
             // Woken for this, the connection it had may lead nowhere. See AlertAnswer.

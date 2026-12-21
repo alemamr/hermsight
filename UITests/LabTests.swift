@@ -342,6 +342,65 @@ import XCTest
         return onLock
     }
 
+    // MARK: With the app not running
+
+    /// What Hermes logged about one request: the choice it was answered with, if it was.
+    private func hermesLogged(_ folder: String) -> String? {
+        let log = (try? String(contentsOfFile: home + "/.hermes/logs/agent.log", encoding: .utf8)) ?? ""
+        return log.split(separator: "\n").last { $0.contains("Approval wait ended") }.flatMap { line in
+            line.range(of: "choice=[a-z]+", options: .regularExpression).map { String(line[$0].dropFirst(7)) }
+        }
+    }
+
+    /// The owner's case: the app isn't running at all when the approval comes, the alert reaches the phone the way
+    /// the relay sends it (LAB_SIM set for the lab, see live.to_simulator), and Allow is tapped on the Lock Screen.
+    /// `mode` is how the alert arrives: "unlocked", "unreadable" (the alert extension can't read it), or "old" (as the
+    /// relay sent it before the buttons and ids went in clear).
+    private func allowWithTheAppKilled(_ folder: String, mode: String) throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["LAB_SIM"] == nil, "needs LAB_SIM: the lab pushes to it")
+        try mode.write(toFile: home + "/push-mode", atomically: true, encoding: .utf8)
+        let a = try launch()
+        say(
+            a,
+            "Clean up the \(folder) folder in Downloads. DO RUN mkdir -p ~/Downloads/\(folder) ;; WAIT 8 ;; RUN rm -rf ~/Downloads/\(folder) ;; SAY Allowed. The \(folder) folder was deleted."
+        )
+        XCTAssertTrue(waitFor(self.exists(folder)))
+        a.terminate()  // not in the background: gone, as iOS leaves an app it has put away for long
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.press(.home)  // wakes the Lock Screen without unlocking it
+        let alert = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Approval needed' OR label CONTAINS 'Open Hermsight to see'")
+        ).firstMatch
+        XCTAssertTrue(
+            alert.waitForExistence(timeout: 40), "the approval reaches the Lock Screen with the app not running")
+        shot("killed-\(mode)-1-lock-screen")
+        alert.press(forDuration: 1.5)
+        let approve = springboard.buttons["Approve once"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10), "touch and hold shows Approve once")
+        shot("killed-\(mode)-2-buttons")
+        approve.tap()
+        Thread.sleep(forTimeInterval: 1)
+        springboard.swipeUp()  // iOS asks to unlock before it acts on an approval
+        XCTAssertTrue(waitFor(!self.exists(folder), 40), "Hermes ran the command it was allowed to")
+        XCTAssertEqual(hermesLogged(folder), "once", "Hermes logged the answer as once")
+        XCTAssertFalse(a.state == .runningForeground, "answered without the app coming forward")
+    }
+
+    func testAllowFromTheLockScreenWithTheAppKilled() throws {
+        try allowWithTheAppKilled("lab-killed-allow", mode: "unlocked")
+    }
+
+    func testAllowFromTheLockScreenWithTheAppKilledAndTheAlertUnreadable() throws {
+        try allowWithTheAppKilled("lab-killed-unread", mode: "unreadable")
+    }
+
+    /// The same, as alerts were sent before 2026-12-21: expected to fail, and kept to show why the change was made.
+    func testOldAlertsCouldNotBeAnsweredOnceTheyWereUnreadable() throws {
+        XCTExpectFailure("before the buttons and ids went in clear, an alert the phone couldn't read had no Allow")
+        try allowWithTheAppKilled("lab-killed-old", mode: "old")
+    }
+
     /// The Lock Screen card's own Allow once button.
     func testApproveFromTheLockScreen() throws {
         _ = try lockedWithApproval(

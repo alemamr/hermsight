@@ -318,3 +318,26 @@ test('passes a Lock Screen card update on as Apple expects, and nothing else', a
   assert.equal((await handle(post('/v1/live', { to, event: 'start', state }), e, okSend(calls))).status, 400)
   assert.equal(calls.length, 2, 'nothing refused was sent')
 })
+
+test('an approval carries its buttons and the ids to answer it in clear, never its words', async () => {
+  const e = env(),
+    calls = [],
+    to = await makeAddress(e, { t: token, s: 0 })
+  const r = await handle(
+    post('/v1/push', {
+      to, id, data: 'QUJD', urgent: true, category: 'approval',
+      prompt: '0d207b996f104a7f916c72fbbca41b8a', generation: 1, session: 'local-7bfe483c',
+    }),
+    e,
+    okSend(calls),
+  )
+  assert.equal(r.status, 200)
+  const v = JSON.parse(calls[0][3])
+  assert.equal(v.aps.category, 'approval')
+  assert.equal(v.prompt, '0d207b996f104a7f916c72fbbca41b8a')
+  assert.equal(v.generation, 1)
+  assert.equal(v.session, 'local-7bfe483c')
+  assert.equal(v.e, 'QUJD')
+  for (const bad of [{ category: 'evil' }, { prompt: 'rm -rf ~' }, { generation: '1' }, { session: 'a b' }])
+    assert.equal((await handle(post('/v1/push', { to, id, ...bad }), e, okSend(calls))).status, 400)
+})

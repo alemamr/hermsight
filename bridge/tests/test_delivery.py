@@ -326,7 +326,10 @@ class T(unittest.TestCase):
         D.record({"kind": "approval", "title": "Approval needed", "body": "rm -rf secret", "session_id": "s1", "prompt_id": "p1", "generation": 3})
         with mock.patch.object(D, "seal", lambda d, e: "QUJD"):
             D.process_spool()
-        self.assertEqual(sorted(got[0]), ["data", "id", "to", "ttl", "urgent"])
+        # The sealed alert, and in clear only what answering it needs: its buttons and which request it is.
+        self.assertEqual(sorted(got[0]), ["category", "data", "generation", "id", "prompt", "session", "to", "ttl",
+                                          "urgent"])
+        self.assertEqual((got[0]["category"], got[0]["prompt"], got[0]["generation"]), ("approval", "p1", 3))
         self.assertEqual(got[0]["to"], "addr")
         self.assertTrue(got[0]["urgent"])
         self.assertEqual(got[0]["ttl"], 600)
@@ -345,8 +348,9 @@ class T(unittest.TestCase):
         with mock.patch.object(D, "seal", no):
             self.assertNotIn("SECRET", json.dumps(D.apns_payload({"alert_key": "x"}, {"id": "e", "kind": "done", "title": "SECRET", "body": "SECRET"})))
         with mock.patch.object(D, "seal", lambda d, e: "QUJD"):
-            p = D.apns_payload({"alert_key": "x"}, {"id": "e", "kind": "approval", "title": "SECRET", "body": "SECRET", "session_id": "SECRET"})
-        self.assertNotIn("SECRET", json.dumps(p))
+            p = D.apns_payload({"alert_key": "x"}, {"id": "e", "kind": "approval", "title": "SECRET", "body": "SECRET", "session_id": "s-7"})
+        self.assertNotIn("SECRET", json.dumps(p), "the words stay sealed; the chat's id is not a word")
+        self.assertEqual((p["aps"]["category"], p["session"]), ("approval", "s-7"))
         self.assertEqual(p["e"], "QUJD")
 
     def test_ntfy_says_nothing_unless_asked(self):

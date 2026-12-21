@@ -490,13 +490,30 @@ def _apns_token(cfg: dict) -> str:
     return tok
 
 
+def clear_ids(e: dict) -> dict:
+    """What a phone needs to show an alert's buttons and answer it without unlocking anything: the kind of buttons,
+    and which request they answer. Ids only; what was asked stays sealed."""
+    out = {}
+    category = {"approval": "approval", "expired": "expired"}.get(e.get("kind", ""))
+    if category:
+        out["category"] = category
+    if e.get("prompt_id"):
+        out["prompt"], out["generation"] = str(e["prompt_id"])[:200], int(e.get("generation") or 0)
+    if e.get("session_id") and category:
+        out["session"] = str(e["session_id"])[:200]
+    return out
+
+
 def apns_payload(d: dict, e: dict) -> dict:
     level = "time-sensitive" if asks(e) else "active"
     if d.get("alert_key"):
         try:
             alert = {"title": "Hermes", "body": "Open Hermsight to see what’s new."}
             aps = {"alert": alert, "sound": "default", "mutable-content": 1, "interruption-level": level}
-            return {"aps": aps, "event": e["id"], "e": seal(d, e)}
+            ids = clear_ids(e)
+            if "category" in ids:
+                aps["category"] = ids.pop("category")
+            return {"aps": aps, "event": e["id"], **ids, "e": seal(d, e)}
         except (ImportError, KeyError, ValueError):
             d = {**d, "preview": False}
     title, body = message(d, e)
@@ -580,7 +597,7 @@ def send_relay(d: dict, e: dict) -> None:
         raise ValueError("relay address must use https")
     # Under the id of the alert it replaces, when it replaces one: the phone then shows it in that one's place.
     out = {"to": str(r["address"]), "id": (e.get("replaces") or e["id"])[:64], "ttl": STALE.get(e["kind"], 86400),
-           "urgent": asks(e)}
+           "urgent": asks(e), **clear_ids(e)}
     try:
         out["data"] = seal(d, e)
     except (ImportError, KeyError, ValueError):
@@ -838,6 +855,11 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 _wake.clear()
                 spooled = changed
                 due = now + process_spool()
+            try:  # answers from alert buttons, first: a request is waiting on them
+                from . import answers
+                answers.apply(root(), action_note)
+            except Exception as ex:
+                _LOG.info("hermsight-push: a reply from the phone was not applied yet (%s)", type(ex).__name__)
             try:
                 collect_actions()
             except Exception as ex:

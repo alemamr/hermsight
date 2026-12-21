@@ -311,6 +311,10 @@ import UserNotifications
                 "contents": .bool(ntfyContents),
             ],
             "timezone": .string(TimeZone.current.identifier),
+            // Which build this phone runs, so a problem can be matched to the code it ran.
+            "app_version": .string(
+                Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
+            "app_build": .string(ActionNotes.build),
             "utc_offset": .number(Double(TimeZone.current.secondsFromGMT() / 60)),
         ]
         // Always said, so the computer never has to guess. "on": false keeps an older plugin from going quiet.

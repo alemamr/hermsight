@@ -102,40 +102,49 @@ enum QuickAction {
         return app.connection == .online
     }
 
-    /// From an alert's button or the Lock Screen card. `from` says which, for the record of what happened.
+    /// From an alert's button or the Lock Screen card, with the app woken in the background for a few seconds.
+    /// The way apps that answer a server from the Lock Screen do it: one plain request, made straight from the saved
+    /// sign-in, on a new connection. It writes the answer as a small file on the computer, and the plugin applies
+    /// it inside Hermes. The app isn't started and its live connection isn't touched, so neither can hold it up.
     static func respond(session: String, prompt: String, generation: Int, choice: String, from: String) async {
-        let app = AppModel.shared
-        let id = UUID().uuidString.prefix(8)
-        @Sendable func note(_ step: String) async {
+        let began = Date.now
+        func note(_ step: String) {
             ActionLog.note([
-                "try": String(id), "from": from, "choice": choice, "prompt": prompt, "session": session,
-                "generation": String(generation), "step": step,
-                "app": UIApplication.shared.applicationState == .active ? "open" : "background",
-                "unlocked": UIApplication.shared.isProtectedDataAvailable ? "yes" : "no",
+                "from": from, "choice": choice, "prompt": prompt, "step": step,
+                "after": String(format: "%.1f s", Date.now.timeIntervalSince(began)),
             ])
         }
-        // iOS lets a woken app finish what it started only if it says so.
         let hold = UIApplication.shared.beginBackgroundTask(withName: "answer")
         defer { if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) } }
-        await note("tapped")
-        guard let socket = app.socket else {
-            await note("no connection: not signed in, or the phone was still locked after a restart")
+        guard let d = Secrets.load(.server), let server = try? JSONDecoder().decode(ServerProfile.self, from: d) else {
+            note("couldn’t read the sign-in")
             fail("Open Hermsight to answer. It couldn’t read its sign-in yet.")
             return
         }
-        do {
-            try await AlertAnswer.send(
-                socket, session: session, prompt: prompt, generation: generation, choice: choice,
-                fresh: UIApplication.shared.applicationState != .active, note: { await note($0) })
-            app.pro.award(.decided, prompt)
-        } catch let f as AlertAnswer.Failed {
-            fail(f.step == "connect" ? "Couldn’t reach your computer. Open the app to answer." : f.why)
-        } catch {
-            await note("failed: \(error.friendly)")
-            fail(error.friendly)
+        let api = HermesAPI(base: server.url, store: KeychainTokenStore(server.id, base: server.url), timeout: 8)
+        let answer: JSONValue = [
+            "prompt": .string(prompt), "generation": .number(Double(generation)), "choice": .string(choice),
+            "session": .string(session), "from": .string(from),
+            "at": .string(ISO8601DateFormatter().string(from: .now)),
+        ]
+        let file = "~/.hermes/hermsight/answers/\(prompt)-\(choice).json"
+        for attempt in 1...2 {
+            do {
+                try await api.makeDirectory("~/.hermes/hermsight/answers")
+                try await api.writeText(file, String(decoding: answer.data(), as: UTF8.self))
+                note("sent to the computer")
+                await ActionLog.send(api, device: Self.device)
+                return
+            } catch {
+                note("try \(attempt) failed: \(error.friendly)")
+                if attempt == 1 { try? await Task.sleep(for: .seconds(1)) }
+            }
         }
-        if let api = app.api { await ActionLog.send(api, device: app.push.fileID) }
+        fail("Couldn’t reach your computer. Open the app to answer.")
     }
+
+    /// This phone's name on the computer, the same one its alert settings are saved under.
+    private static var device: String { (UIDevice.current.identifierForVendor ?? UUID()).uuidString.lowercased() }
 
     static func waitForOutbox() async {
         let end = Date(timeIntervalSinceNow: 20)

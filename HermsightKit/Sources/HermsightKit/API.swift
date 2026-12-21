@@ -20,18 +20,22 @@ public actor HermesAPI {
     private var refreshing: Task<HermesTokens, Error>?
     private var closed = false
 
-    public init(base: URL, store: TokenStore) {
+    private let timeout: TimeInterval
+
+    /// `timeout` is how long one request may take; something done in the seconds iOS gives a woken app asks for less.
+    public init(base: URL, store: TokenStore, timeout: TimeInterval = 25) {
         self.base = base
         self.store = store
-        session = Self.makeSession()
+        self.timeout = timeout
+        session = Self.makeSession(timeout)
     }
 
-    private static func makeSession() -> URLSession {
+    private static func makeSession(_ timeout: TimeInterval = 25) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
         c.urlCache = nil
-        c.timeoutIntervalForRequest = 25
+        c.timeoutIntervalForRequest = timeout
         c.waitsForConnectivity = false
         // A redirect could carry a sign-in to another address. Hermes never needs one.
         return URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
@@ -43,7 +47,7 @@ public actor HermesAPI {
     /// lead nowhere.
     public func freshConnections() {
         session.finishTasksAndInvalidate()
-        session = Self.makeSession()
+        session = Self.makeSession(timeout)
     }
 
     /// Signing out: nothing still under way may finish, and a token renewed a moment too late is not kept.

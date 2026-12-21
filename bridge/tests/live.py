@@ -123,10 +123,51 @@ class Inbox(Quiet):
         if self.path == "/v1/push":
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             raw = base64.urlsafe_b64decode(b["data"] + "=" * (-len(b["data"]) % 4))
-            got.append(("relay", json.loads(AESGCM(KEY).decrypt(raw[:12], raw[12:], b"locked-alert-1"))))
+            alert = json.loads(AESGCM(KEY).decrypt(raw[:12], raw[12:], b"locked-alert-1"))
+            got.append(("relay", alert))
+            to_simulator(b, alert)
         else:
             got.append(("ntfy", {"title": b["title"], "body": b["message"]}))
         self.answer(200, {})
+
+
+def to_simulator(b: dict, alert: dict) -> None:
+    """With LAB_SIM naming a simulator, what the relay would send Apple goes to that simulator, as a real phone gets
+    it, so an alert reaches the app even when the app isn't running. <lab>/push-mode says how: "unlocked" (the
+    default) seals it with the app's own key from its device record; "unreadable" leaves it sealed with a key the
+    app doesn't have; "old" also drops the buttons and ids sent in clear, as the relay did before 2026-12-21."""
+    sim = os.environ.get("LAB_SIM")
+    if not sim:
+        return
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    mode = (pathlib.Path(os.environ.get("LAB_ROOT", ".")) / "push-mode")
+    mode = mode.read_text().strip() if mode.exists() else "unlocked"
+    sealed = b.get("data", "")
+    if mode == "unlocked":
+        for f in (HOME / "hermsight" / "devices").glob("*.json"):
+            d = json.loads(f.read_text())
+            if d.get("alert_key") and f.stem != "iphone":
+                key = base64.b64decode(d["alert_key"])
+                body = json.dumps(alert, ensure_ascii=False).encode()
+                body += b" " * (-len(body) % 512)
+                nonce = os.urandom(12)
+                sealed = base64.urlsafe_b64encode(nonce + AESGCM(key).encrypt(nonce, body, b"locked-alert-1")) \
+                    .rstrip(b"=").decode()
+                break
+    aps = {"alert": {"title": "Hermes", "body": "Open Hermsight to see what’s new."}, "sound": "default",
+           "mutable-content": 1, "interruption-level": "time-sensitive" if b.get("urgent") else "active"}
+    payload = {"aps": aps, "event": b.get("id", "")}
+    if mode != "old":  # the same fields relay/core.mjs puts in the clear
+        if b.get("category"):
+            aps["category"] = b["category"]
+        if b.get("prompt"):
+            payload["prompt"], payload["generation"] = b["prompt"], b.get("generation", 0)
+        if b.get("session"):
+            payload["session"] = b["session"]
+    payload["e"] = sealed
+    f = pathlib.Path(os.environ.get("LAB_ROOT", ".")) / "tmp" / f"push-{b.get('id', 'x')}.json"
+    f.write_text(json.dumps(payload))
+    subprocess.run(["xcrun", "simctl", "push", sim, "app.hermsight.ios", str(f)], capture_output=True, timeout=30)
 
 
 def serve(handler, port, host="127.0.0.1"):

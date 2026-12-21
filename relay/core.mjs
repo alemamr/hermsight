@@ -148,6 +148,16 @@ async function push(req, env, send) {
     (typeof v.data !== 'string' || v.data.length > 3000 || !/^[A-Za-z0-9+/=_-]*$/.test(v.data))
   )
     return json(400, { error: 'bad data' })
+  // What the phone needs to answer without unlocking anything: which buttons, and which request they answer.
+  // Ids only, never what was asked; the words stay in the sealed part.
+  const ID = /^[A-Za-z0-9_.:-]{1,200}$/
+  if (
+    (v.category !== undefined && !['approval', 'expired', 'chat', 'result'].includes(v.category)) ||
+    (v.prompt !== undefined && (typeof v.prompt !== 'string' || !ID.test(v.prompt))) ||
+    (v.session !== undefined && (typeof v.session !== 'string' || !ID.test(v.session))) ||
+    (v.generation !== undefined && !Number.isInteger(v.generation))
+  )
+    return json(400, { error: 'bad ids' })
   const d = await openAddress(env, v.to)
   if (!d) return json(410, { error: 'unknown address' })
   if (!(await room(env.PUSH_LIMIT, 'p' + (await hash(d.t)))))
@@ -160,8 +170,11 @@ async function push(req, env, send) {
       sound: 'default',
       'mutable-content': 1,
       'interruption-level': v.urgent === true ? 'time-sensitive' : 'active',
+      ...(v.category ? { category: v.category } : {}),
     },
     event: v.id,
+    ...(v.prompt ? { prompt: v.prompt, generation: v.generation ?? 0 } : {}),
+    ...(v.session ? { session: v.session } : {}),
     ...(v.data ? { e: v.data } : {}),
   })
   for (let attempt = 0; attempt < 2; attempt++) {

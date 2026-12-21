@@ -25,6 +25,7 @@ struct NotificationSettings: View {
                 case .computer: Button("Check again") { Task { await push.checkBridge() } }
                 case .none: EmptyView()
                 }
+                NavigationLink("Alert answers: what happened") { AlertAnswersView() }
                 if status.canTest {
                     Button("Send a test alert") { Task { await push.sendTest() } }
                     if let r = push.testResult { Text(r).font(.subheadline).foregroundStyle(.secondary) }

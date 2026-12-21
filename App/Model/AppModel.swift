@@ -426,6 +426,8 @@ struct Banner: Identifiable, Hashable {
             switch s {
             case .online:
                 hasConnected = true
+                // What happened to alert answers goes to the computer as soon as it can be reached.
+                if let api { Task { await ActionLog.send(api, device: push.fileID) } }
                 // A sign-in form opened earlier has nothing left to do once the saved sign-in works again.
                 needsSignIn = false
                 // Only what is on screen or still working catches up now; the rest do when they're opened.
