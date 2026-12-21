@@ -435,6 +435,10 @@ struct Banner: Identifiable, Hashable {
                 where c.sessionID != nil
                     && (c.id == visibleChat || c.transcript.isRunning || !c.transcript.prompts.isEmpty)
                 { c.open() }
+                let waiting = outbox.items.count
+                if waiting > 0 {
+                    toast(waiting == 1 ? "Sending the message that waited" : "Sending \(waiting) messages that waited")
+                }
                 for id in Set(outbox.items.map(\.storeID)) { chat(id).deliverPending() }
                 push.connected()
                 pro.connected()

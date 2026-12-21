@@ -263,6 +263,36 @@ async function live(req, env, send) {
   }
 }
 
+// Answers to approvals, for a phone that can't reach its computer: each is sealed with the key only the phone and
+// its computer have, kept under a box name only they can work out, for ten minutes at most, and handed over once.
+const BOX = /^[0-9a-f]{32}$/
+const ITEM = /^[A-Za-z0-9_-]{40,1200}$/
+
+async function answer(req, env) {
+  if (!env.ANSWERS) return json(503, { error: 'answers are not set up on this relay' })
+  const v = await body(req)
+  if (!v || typeof v.box !== 'string' || !BOX.test(v.box) || typeof v.item !== 'string' || !ITEM.test(v.item))
+    return json(400, { error: 'bad answer' })
+  if (!(await room(env.PUSH_LIMIT, 'a' + v.box))) return json(429, { error: 'too many answers' })
+  const key = 'a:' + v.box + ':' + Date.now() + ':' + b64u(crypto.getRandomValues(new Uint8Array(6)))
+  await env.ANSWERS.put(key, v.item, { expirationTtl: 600 })
+  return json(200, { ok: true })
+}
+
+async function answers(req, env) {
+  if (!env.ANSWERS) return json(503, { error: 'answers are not set up on this relay' })
+  const v = await body(req)
+  if (!v || typeof v.box !== 'string' || !BOX.test(v.box)) return json(400, { error: 'bad box' })
+  const listed = await env.ANSWERS.list({ prefix: 'a:' + v.box + ':', limit: 20 })
+  const items = []
+  for (const k of listed.keys) {
+    const item = await env.ANSWERS.get(k.name)
+    if (item) items.push(item)
+    await env.ANSWERS.delete(k.name)
+  }
+  return json(200, { items })
+}
+
 export async function handle(req, env, send) {
   try {
     const u = new URL(req.url)
@@ -272,6 +302,8 @@ export async function handle(req, env, send) {
     if (u.pathname === '/v1/register') return await register(req, env)
     if (u.pathname === '/v1/push') return await push(req, env, send)
     if (u.pathname === '/v1/live') return await live(req, env, send)
+    if (u.pathname === '/v1/answer') return await answer(req, env)
+    if (u.pathname === '/v1/answers') return await answers(req, env)
     return json(404, { error: 'not found' })
   } catch {
     // Nothing is written down, not even that it failed. The computer that sent this tries again.

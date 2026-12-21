@@ -75,3 +75,48 @@ def apply(root: Path, note, gate=None, now: float | None = None) -> int:
             note({**base, "step": "answer from the phone gave up"})
         p.unlink(missing_ok=True)
     return done
+
+
+# ---- answers that came by the relay -----------------------------------------------------------------------------
+# A phone that can't reach this computer leaves its answer at the relay instead, sealed with the key only the two of
+# them have, under a box name only they can work out. While an approval waits, this collects them.
+
+def box(alert_key_b64: str) -> str:
+    import base64
+    import hashlib
+    return hashlib.sha256(b"hermsight-answers|" + base64.b64decode(alert_key_b64)).hexdigest()[:32]
+
+
+def unseal(alert_key_b64: str, item: str) -> dict | None:
+    import base64
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raw = base64.urlsafe_b64decode(item + "=" * (-len(item) % 4))
+        v = json.loads(AESGCM(base64.b64decode(alert_key_b64)).decrypt(raw[:12], raw[12:], b"answer-1"))
+        return v if isinstance(v, dict) else None
+    except Exception:
+        return None  # not sealed with this phone's key: not from this phone
+
+
+def pull(devices: dict, root: Path, post) -> int:
+    """Fetches what each phone left at the relay and lays it down beside the answers it sends directly, where
+    apply() takes it. `post(url, body)` returns the relay's JSON."""
+    got = 0
+    folder = root / "answers"
+    for d in devices.values():
+        r, key = d.get("relay") or {}, d.get("alert_key")
+        if not (isinstance(r, dict) and r.get("url") and key):
+            continue
+        try:
+            items = (post(str(r["url"]).rstrip("/") + "/v1/answers", {"box": box(key)}) or {}).get("items") or []
+        except Exception:
+            continue
+        for item in items[:20]:
+            a = unseal(key, str(item))
+            if not a or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", str(a.get("prompt") or "")):
+                continue
+            folder.mkdir(exist_ok=True)
+            (folder / f"{a['prompt']}-{a.get('choice', '')}-relay.json").write_text(
+                json.dumps({**a, "from": str(a.get("from") or "alert") + " by the relay"}), "utf-8")
+            got += 1
+    return got

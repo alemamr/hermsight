@@ -421,7 +421,7 @@ import UserNotifications
 }
 
 /// Where locked alerts go on their way to Apple. If you build your own copy, put your relay's address here, or nil to use ntfy or your own key.
-enum AlertRelay {
+nonisolated enum AlertRelay {
     private static let deployed = URL(string: "https://hermsight-relay.hermsight.workers.dev")
     static var url: URL? {
         #if DEBUG

@@ -2,6 +2,8 @@
 
 ## Unreleased (1.0)
 
+- On a weak signal: a chat opens from what was saved, says "Offline · showing saved messages", and catches up in place when the connection is back. "Can’t reach your computer" shows only after 10 seconds, and messages that waited say when they send
+- An Allow or Deny that can't reach the computer (on cellular, with Tailscale asleep) waits at the relay, sealed with the key only the phone and the computer have, and the computer collects it while the approval waits (plugin 1.18.0)
 - Allow and Deny on an alert or the Lock Screen card answer in one plain request, the way apps that answer a server from the Lock Screen do: no app start and no live connection, so it works with the app not running. The alert carries its buttons and which request it answers, so it can be answered even when the phone couldn't unlock what it says. The plugin applies the answer inside Hermes
 - Settings › Notifications › Alert answers lists what happened to each answer on the phone itself, and the phone tells the computer which build it runs
 - While Hermes works in its Chrome, the page shows it: a soft glow at the edge, a label at the bottom saying what it is doing ("Hermes · Opening Monetization › Passes"), and a dot that moves to each click with a ripple. It takes no clicks, changes nothing on the page, fades when the turn ends and goes the moment you take control. The phone's live view shows the same, with the step under "Hermes has control" (plugin 1.17.0)

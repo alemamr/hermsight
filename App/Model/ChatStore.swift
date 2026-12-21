@@ -61,7 +61,7 @@ enum ChatRow: Identifiable, Hashable {
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var opening: Task<Void, Never>?
-    @ObservationIgnored private var attached = false
+    @ObservationIgnored private(set) var attached = false
     /// When Hermes last sent this chat anything. A chat that should be busy and hears nothing is asked again.
     @ObservationIgnored private var heard = Date.now
     @ObservationIgnored private var markdown: [String: (String, StreamingMarkdown)] = [:]
@@ -204,10 +204,12 @@ enum ChatRow: Identifiable, Hashable {
                 isReadOnly = true
                 attached = true
             } else {
-                loadError = rows.isEmpty ? e.friendly : nil
+                // A lost connection isn't this chat's fault: it waits for the connection and opens then.
+                loadError = rows.isEmpty && !e.isRetryable ? e.friendly : nil
             }
         } catch {
-            if !error.isCancellation { loadError = rows.isEmpty ? error.friendly : nil }
+            let lost = (error as? HermesError)?.isRetryable ?? (error is URLError)
+            if !error.isCancellation { loadError = rows.isEmpty && !lost ? error.friendly : nil }
         }
     }
 

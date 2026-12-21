@@ -6,3 +6,5 @@ xcuserdata/
 *.p8
 Config/Team.xcconfig
 .wrangler/
+relay/.kv-answers
+relay/.wrangler.deploy.toml

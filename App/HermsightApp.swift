@@ -244,11 +244,11 @@ struct ConnectionBar: View {
                 .transition(.opacity)
             }
         }
-        // Brief reconnects are normal on a phone and not worth showing.
+        // Brief reconnects are normal on a phone, more so on the move, and not worth showing.
         .task(id: down) {
             show = false
             if down {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(10))
                 if !Task.isCancelled { withAnimation { show = true } }
             }
         }

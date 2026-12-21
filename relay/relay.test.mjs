@@ -341,3 +341,24 @@ test('an approval carries its buttons and the ids to answer it in clear, never i
   for (const bad of [{ category: 'evil' }, { prompt: 'rm -rf ~' }, { generation: '1' }, { session: 'a b' }])
     assert.equal((await handle(post('/v1/push', { to, id, ...bad }), e, okSend(calls))).status, 400)
 })
+
+test('an answer waits sealed under its box, is handed over once, and nothing else gets in', async () => {
+  const store = new Map()
+  const kv = {
+    put: async (k, v) => store.set(k, v),
+    get: async k => store.get(k) ?? null,
+    delete: async k => store.delete(k),
+    list: async ({ prefix }) => ({ keys: [...store.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name })) }),
+  }
+  const e = { ...env(), ANSWERS: kv }
+  const box = 'ab'.repeat(16),
+    item = 'Q'.repeat(80)
+  assert.equal((await handle(post('/v1/answer', { box, item }), e, okSend([]))).status, 200)
+  const first = await (await handle(post('/v1/answers', { box }), e, okSend([]))).json()
+  assert.deepEqual(first.items, [item])
+  const again = await (await handle(post('/v1/answers', { box }), e, okSend([]))).json()
+  assert.deepEqual(again.items, [], 'handed over once')
+  assert.equal((await handle(post('/v1/answer', { box: 'x', item }), e, okSend([]))).status, 400)
+  assert.equal((await handle(post('/v1/answer', { box, item: 'not sealed!' }), e, okSend([]))).status, 400)
+  assert.equal((await handle(post('/v1/answers', { box }), env(), okSend([]))).status, 503, 'without the store it says so')
+})

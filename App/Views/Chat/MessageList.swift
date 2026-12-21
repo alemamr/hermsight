@@ -152,7 +152,12 @@ private struct MessagePlaceholder: View {
             } else if store.isNew {
                 NewChatHero(store: store, small: small)
             } else if app.connection != .online && !app.isDemo {
-                ProgressView("Waiting for your computer")
+                // Nothing saved yet for this chat: it opens by itself when the computer can be reached.
+                ContentUnavailableView {
+                    Label("Offline", systemImage: "wifi.slash")
+                } description: {
+                    Text("This chat opens as soon as your computer can be reached. Nothing you write is lost.")
+                }
             } else if store.hasLoaded || app.isDemo {
                 // Never a bare white screen: a chat can hold nothing but notes Hermes wrote to itself.
                 ContentUnavailableView(

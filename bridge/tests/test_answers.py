@@ -61,5 +61,35 @@ class T(unittest.TestCase):
         self.assertTrue(all(n["step"] == "answer from the phone was not readable" for n in self.notes))
 
 
+class Relayed(unittest.TestCase):
+    def test_an_answer_left_at_the_relay_is_applied_once_and_only_from_its_own_phone(self):
+        import base64
+        import os
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        key = base64.b64encode(os.urandom(32)).decode()
+        other = base64.b64encode(os.urandom(32)).decode()
+
+        def seal(k, v):
+            n = os.urandom(12)
+            return base64.urlsafe_b64encode(n + AESGCM(base64.b64decode(k)).encrypt(
+                n, json.dumps(v).encode(), b"answer-1")).rstrip(b"=").decode()
+        boxes = {A.box(key): [seal(key, {"prompt": "0d207b99", "generation": 1, "choice": "once", "session": "s1"}),
+                              seal(other, {"prompt": "0d207b99", "choice": "always"})]}
+        asked = []
+
+        def post(url, body):
+            asked.append((url, body["box"]))
+            return {"items": boxes.pop(body["box"], [])}
+        root = pathlib.Path(tempfile.mkdtemp())
+        devs = {"phone": {"relay": {"url": "https://relay.example", "address": "x"}, "alert_key": key}}
+        self.assertEqual(A.pull(devs, root, post), 1, "one from this phone; the other key's item is not its")
+        self.assertEqual(asked, [("https://relay.example/v1/answers", A.box(key))])
+        gate, notes = Gate(), []
+        A.apply(root, notes.append, gate=gate)
+        self.assertEqual(gate.resolved, [("agent:main:local:dm:s1", "once", "0d207b99")])
+        self.assertIn("by the relay", notes[-1]["via"])
+        self.assertEqual(A.pull(devs, root, post), 0, "handed over once")
+
+
 if __name__ == "__main__":
     unittest.main()

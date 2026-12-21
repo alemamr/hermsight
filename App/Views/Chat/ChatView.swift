@@ -97,7 +97,11 @@ struct ChatView: View {
                 router.chatPanel = nil
                 if Speaker.shared.reading?.isEmpty == false { Speaker.shared.stop() }
             }
-            .task(id: app.connection) { await store.readSettings() }
+            .task(id: app.connection) {
+                await store.readSettings()
+                // Back online, a chat that couldn't open, or was showing what was saved, catches up in place.
+                if app.connection == .online, store.rows.isEmpty || !store.attached { await store.reload() }
+            }
             .task(id: store.id) { await app.browser.watch(full: false) }
             // Hermes has just gone to a page: look now, so the card with its picture is there within the second.
             .onChange(of: store.transcript.live?.kind == .browser, initial: true) { _, on in
@@ -183,7 +187,7 @@ private struct ChatTitle: View {
             let m = store.model?.model ?? t.model
             return m.isEmpty ? "Ready" : m.split(separator: "/").last.map(String.init) ?? m
         case .connecting: return "Connecting"
-        case .offline: return "Offline, messages will wait"
+        case .offline: return store.rows.isEmpty ? "Offline, messages will wait" : "Offline · showing saved messages"
         case .signInRequired: return "Signed out"
         case .signInDown: return "Waiting for your computer, messages will wait"
         }

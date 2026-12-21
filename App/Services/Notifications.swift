@@ -128,18 +128,27 @@ enum QuickAction {
             "at": .string(ISO8601DateFormatter().string(from: .now)),
         ]
         let file = "~/.hermes/hermsight/answers/\(prompt)-\(choice).json"
-        for attempt in 1...2 {
+        func direct() async -> Bool {
             do {
                 try await api.makeDirectory("~/.hermes/hermsight/answers")
                 try await api.writeText(file, String(decoding: answer.data(), as: UTF8.self))
                 note("sent to the computer")
                 await ActionLog.send(api, device: Self.device)
-                return
+                return true
             } catch {
-                note("try \(attempt) failed: \(error.friendly)")
-                if attempt == 1 { try? await Task.sleep(for: .seconds(1)) }
+                note("couldn’t reach the computer: \(error.friendly)")
+                return false
             }
         }
+        if await direct() { return }
+        // On the road the computer can be out of reach (no Tailscale, a weak signal). The relay can always be
+        // reached, so the answer waits there, sealed, until the computer collects it.
+        if await RelayAnswer.leave(answer) {
+            note("left at the relay for the computer to collect")
+            return
+        }
+        note("the relay couldn’t be reached either")
+        if await direct() { return }
         fail("Couldn’t reach your computer. Open the app to answer.")
     }
 
