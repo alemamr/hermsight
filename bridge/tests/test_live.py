@@ -247,6 +247,29 @@ class T(unittest.TestCase):
         self.assertEqual((event, s["finished"], s["answered"]), ("end", True, "allowed"))
         self.assertLessEqual(dismiss - 3007, 5, "gone within seconds")
 
+    def test_no_needs_your_answer_once_the_answer_is_here(self):
+        self.route("s6")
+        self.c.hooks["pre_llm_call"](session_id="s6", turn_id="t6", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s6", kind="approval", prompt_id="p6", execution_generation=1,
+                                          params={"command": "ls"})
+        self.live.tick(self.root, self.deliver, now=4000)
+        self.assertTrue(self.sent[-1][1]["waiting"])
+        first = self.sent[-1][1]["rev"]
+        (self.root / "answers").mkdir(exist_ok=True)
+        (self.root / "answers" / "p6-once.json").write_text("{}")
+        try:
+            n = len(self.sent)
+            self.live.tick(self.root, self.deliver, now=4100)  # well past KEEP: it would have said it again
+            self.assertEqual(len(self.sent), n, "a stale ask could undo the tap on the card")
+        finally:
+            (self.root / "answers" / "p6-once.json").unlink()
+        self.live.decided("s6", "p6", "once", now=4101)
+        self.c.hooks["on_session_prompt_settled"](session_id="s6", kind="approval", prompt_id="p6")
+        self.live.tick(self.root, self.deliver, now=4102)
+        s = self.sent[-1][1]
+        self.assertEqual(s["answered"], "allowed")
+        self.assertGreater(s["rev"], first, "each update newer than the last")
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

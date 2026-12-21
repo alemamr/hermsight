@@ -231,9 +231,21 @@ def seal_words(alert_key_b64: str, words: str) -> str:
     return base64.urlsafe_b64encode(nonce + AESGCM(key).encrypt(nonce, raw, b"card-words-1")).rstrip(b"=").decode()
 
 
-def for_phone(s: dict, alert_key_b64) -> dict:
+_REV = _KEPT.setdefault("rev", [0])
+
+
+def revision(now: float) -> int:
+    """Rises with every update sent, across reloads too: a phone can tell an older update from a newer one."""
+    with _LOCK:
+        _REV[0] = max(_REV[0] + 1, int(now * 1000))
+        return _REV[0]
+
+
+def for_phone(s: dict, alert_key_b64, rev: int | None = None) -> dict:
     """The state as one phone gets it: the words sealed with its key, or left out when it has none."""
     out = {k: v for k, v in s.items() if not k.startswith("_")}
+    if rev is not None:
+        out["rev"] = rev
     words = s.get("_words")
     if words and alert_key_b64:
         try:
@@ -445,7 +457,8 @@ def start_cards(found: dict, devices: dict, start, now: float) -> int:
         for d in devices.values():
             if isinstance(d.get("live_start"), dict):
                 try:
-                    start(d["live_start"], {**p, "state": for_phone(p["state"], d.get("alert_key"))}, now)
+                    start(d["live_start"], {**p, "state": for_phone(p["state"], d.get("alert_key"), revision(now))},
+                          now)
                     sent += 1
                 except Exception as ex:
                     _LOG.info("hermsight-push: a card could not be started (%s)", type(ex).__name__)
@@ -460,9 +473,13 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
     phones = devices() if devices is not None else {}
     if start is not None and _STARTS:
         start_cards(found, phones, start, now)
+    answered = {p.name.rsplit("-", 1)[0] for p in (root / "answers").glob("*.json")} if (root / "answers").is_dir() \
+        else set()
     with _LOCK:
         due = []
         for sid, c in list(_CARDS.items()):
+            if c["waiting"] and c["waiting"]["prompt"] in answered:
+                continue  # an answer is here and about to be applied: never "needs your answer" again for it
             ways = found.get(sid)
             if not ways:
                 if not c["open"] and now - c["since"] > 3600:
@@ -492,7 +509,7 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
         for p, d in ways:
             try:
                 key = (phones.get(str(d.get("device") or "")) or {}).get("alert_key")
-                deliver(d, event, for_phone(s, key), now, stale, dismiss)
+                deliver(d, event, for_phone(s, key, revision(now)), now, stale, dismiss)
             except LookupError:
                 _gone(p)
             except Exception as ex:  # tried again at the next tick; never the words, which are the person's

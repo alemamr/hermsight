@@ -39,6 +39,8 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         /// "allowed" or "denied", once an answer has gone; "allow" or "deny" while the card's own tap is sending;
         /// and whether that send failed, so the buttons come back.
         var answered: String? = nil, answering: String? = nil, sendFailed: Bool? = nil
+        /// Rises with each update the computer sends.
+        var rev: Double? = nil
         /// The computer says the turn is open but nothing is running or being thought about, and hasn't been for a
         /// while. Only the computer can know that, so only its updates say it.
         var quiet: Bool? = nil

@@ -1,7 +1,9 @@
 import ActivityKit
 import AppIntents
 import Foundation
+import HermsightKit
 import Synchronization
+import UserNotifications
 
 /// What a control asked for, left where the app finds it as it opens.
 nonisolated enum PendingAction {
@@ -60,6 +62,10 @@ struct AnswerApprovalIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         guard Self.sending.withLock({ $0.insert(prompt).inserted }) else { return .result() }
         defer { _ = Self.sending.withLock { $0.remove(prompt) } }
+        let taps = CardTaps(UserDefaults(suiteName: WidgetSnapshot.group))
+        if taps.held(prompt) != nil { return .result() }  // answered by an earlier tap
+        // Kept first: whatever update reaches the card next, it shows this answer, never the buttons again.
+        taps.hold(prompt, allow: allow)
         let card = Activity<RunActivityAttributes>.activities.first {
             $0.attributes.sessionID == session && $0.content.state.prompt == prompt
         }
@@ -88,6 +94,15 @@ struct AnswerApprovalIntent: LiveActivityIntent {
                 s.sendFailed = true
             }
             await card.update(ActivityContent(state: s, staleDate: card.content.staleDate))
+        }
+        if sent {
+            // The quiet alert for it waiting in Notification Center is answered too.
+            let c = UNUserNotificationCenter.current()
+            let ids = await c.deliveredNotifications()
+                .filter { $0.request.content.userInfo["prompt"] as? String == prompt }.map(\.request.identifier)
+            c.removeDeliveredNotifications(withIdentifiers: ids)
+        } else {
+            taps.release(prompt)
         }
         return .result()
     }

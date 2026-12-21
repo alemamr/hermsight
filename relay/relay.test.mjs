@@ -403,3 +403,15 @@ test('a card carries the sealed words of what it asks, and what was decided', as
   assert.equal(v.aps['content-state'].askLocked, sealed)
   assert.equal(v.aps['content-state'].answered, 'allowed')
 })
+
+test('an approval the card asks for comes as a quiet alert, with no sound', async () => {
+  const e = env(),
+    calls = [],
+    to = await makeAddress(e, { t: token, s: 0 })
+  const r = await handle(post('/v1/push', { to, id: 'abcdef123456', quiet: true, prompt: 'p1', generation: 1 }), e, okSend(calls))
+  assert.equal(r.status, 200)
+  const aps = JSON.parse(calls[0][3]).aps
+  assert.equal(aps['interruption-level'], 'passive')
+  assert.equal(aps.sound, undefined)
+  assert.equal(aps.category, undefined)
+})

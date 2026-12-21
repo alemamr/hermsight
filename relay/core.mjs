@@ -167,9 +167,10 @@ async function push(req, env, send) {
     // Shown only if the phone can't unlock the real alert.
     aps: {
       alert: { title: 'Hermes', body: 'Open Hermsight to see what’s new.' },
-      sound: 'default',
+      // Quiet: an approval the Lock Screen card asks for. It only waits in Notification Center, as a backup.
+      ...(v.quiet === true ? {} : { sound: 'default' }),
       'mutable-content': 1,
-      'interruption-level': v.urgent === true ? 'time-sensitive' : 'active',
+      'interruption-level': v.quiet === true ? 'passive' : v.urgent === true ? 'time-sensitive' : 'active',
       ...(v.category ? { category: v.category } : {}),
     },
     event: v.id,
@@ -215,7 +216,7 @@ const CARD = {
   status: 'string', step: 'number', finished: 'boolean', waiting: 'boolean', quiet: 'boolean', since: 'number',
   planDone: 'number', planTotal: 'number', planNow: 'string', ask: 'string', prompt: 'string', generation: 'number',
   // What the card asks, sealed by the computer for the phone: the relay can't read it.
-  askLocked: 'string', answered: 'string',
+  askLocked: 'string', answered: 'string', rev: 'number',
 }
 
 async function live(req, env, send) {

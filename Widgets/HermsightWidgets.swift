@@ -274,15 +274,18 @@ struct RunLiveActivity: Widget {
                         Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                if !c.isStale, c.state.answered == nil, let prompt = c.state.prompt,
+                let phase = CardPhase.of(
+                    answered: c.state.answered, prompt: c.state.prompt, answering: c.state.answering,
+                    held: CardTaps(UserDefaults(suiteName: WidgetSnapshot.group)).held(c.state.prompt))
+                if !c.isStale, phase != .nothing, c.state.answered == nil, let prompt = c.state.prompt,
                     let generation = c.state.generation
                 {
                     if let ask = words ?? c.state.ask {
                         Text(ask).font(.subheadline).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let a = c.state.answering {
-                        // The tap is answered at once, while the answer is on its way.
-                        Label(a == "allow" ? "Allowing…" : "Denying…", systemImage: "hourglass")
+                    if case .sending(let allow) = phase {
+                        // The tap is answered at once, and stays answered whatever update arrives meanwhile.
+                        Label(allow ? "Allowing…" : "Denying…", systemImage: "hourglass")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     } else {
                         if c.state.sendFailed == true {

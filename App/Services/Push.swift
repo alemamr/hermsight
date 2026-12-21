@@ -351,7 +351,8 @@ import UserNotifications
         if let r = relay, deviceToken == r.token {
             d["relay"] = ["url": .string(r.relay.absoluteString), "address": .string(r.address)]
         }
-        if let s = cardStart {
+        // Only when Live Activities are on for the app: otherwise approvals come as full alerts.
+        if let s = cardStart, ActivityAuthorizationInfo().areActivitiesEnabled {
             d["live_start"] = ["relay": ["url": .string(s.relay.absoluteString), "address": .string(s.address)]]
         }
         if let t = deviceToken {

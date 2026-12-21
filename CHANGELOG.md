@@ -2,6 +2,8 @@
 
 ## Unreleased (1.0)
 
+- A tap on the Lock Screen card is kept on the phone, so an update sent before the answer arrived can no longer bring the buttons back; each card update carries a rising revision, and the computer stops asking once the answer has reached it (plugin 1.21.0)
+- When the Lock Screen card asks for an approval, its alert only waits quietly in Notification Center, with no sound and no buttons, and goes once answered from the card. A full alert comes when no card can be shown
 - The Lock Screen card answers a tap at once ("Allowing…", the buttons gone) and ignores a second tap; if the answer can't be sent it says so and the buttons come back
 - The card says what Hermes asks in the request's own words, sealed by the computer for that phone and opened by the card itself, and once answered it says "Allowed: …" or "Denied: …". A card the computer started leaves a few seconds after the step ran (plugin 1.20.0)
 - The buttons on an approval alert are registered by the alert extension too, whenever it finds them missing as the alert arrives, from one definition shared with the app; the app registers them again after alerts are allowed and after each sign-in
