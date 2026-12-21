@@ -57,8 +57,8 @@ public enum BrowserSteps {
     }
 
     /// A web address the way a person would name the page: the last parts of its path, not the address.
-    /// "https://create.roblox.com/dashboard/creations/experiences/123/monetization/passes" is
-    /// "Monetization › Passes on create.roblox.com".
+    /// "https://dashboard.example.com/apps/123/monetization/passes" is
+    /// "Monetization › Passes on dashboard.example.com".
     public static func readable(_ url: String) -> String {
         guard let u = URL(string: url), let host = u.host() else { return "" }
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

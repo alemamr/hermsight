@@ -60,6 +60,10 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
         with _LOCK:
             t = _TURNS.pop(_key(session_id, turn_id), None) or (_TURNS.pop(str(session_id), None) if turn_id else None)
         live.end(session_id, "Stopped" if interrupted else "Didn't finish" if failed or not completed else "Done")
+        try:
+            browser.quiet()
+        except Exception:
+            pass
         if t is None or interrupted:  # a helper run, or the person pressed Stop
             return None
         secs = time.time() - t["started"]

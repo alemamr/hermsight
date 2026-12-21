@@ -245,8 +245,9 @@ private struct WhoHasIt: View {
             return "Goes back to Hermes in \(BrowserScreen.span(left)) unless you touch the page"
         }
         // What Hermes is doing there, in the words the chat already uses for it.
-        guard let c = b.status?.chat, let live = app.openStore(c)?.transcript.live, !live.waiting else { return nil }
-        return live.text
+        if let c = b.status?.chat, let live = app.openStore(c)?.transcript.live, !live.waiting { return live.text }
+        // Or what the page itself says Hermes is doing there.
+        return b.shot?.doing
     }
 }
 

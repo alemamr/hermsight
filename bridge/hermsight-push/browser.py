@@ -28,6 +28,11 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
+try:
+    from . import overlay
+except ImportError:  # on its own, as the tests load it
+    import overlay  # type: ignore
+
 # How long control stays with the person after the app last asked for anything. The app asks several times a
 # second while the view is open, so this is how soon a closed or locked phone gives the browser back.
 LEASE = 45.0
@@ -106,6 +111,12 @@ def take(params=None, home: Path | None = None, now: float | None = None) -> dic
         _lease = {"token": secrets.token_urlsafe(24), "until": now + LEASE, "touched": now}
         _waiting = None
         _stay(now, at_once=True)
+
+    def clear():  # the person has the page: nothing of Hermes's is left on it
+        for tab in _tabs(home or _home()):
+            overlay.hide(tab, _page, remove=True)
+    overlay.later(clear)
+    with _lock:
         return {"control": "you", "token": _lease["token"], "seconds": LEASE, "idle_seconds": IDLE}
 
 
@@ -157,7 +168,44 @@ def hold(tool_name: str = "", args=None, session_id: str = "", now: float | None
     with _lock:
         _last = {"session": str(session_id or ""), "at": now}
         _waiting = None  # it is back in the browser, so it is no longer waiting to hear
+    what = overlay.describe(tool_name, args)
+    overlay.later(lambda: _draw(args, what))
     return None
+
+
+def _target(args) -> dict | None:
+    """The tab a step works in: the one it names, or the one Hermes is on."""
+    tabs = _tabs(_home())
+    want = str((args or {}).get("target_id") or "") if isinstance(args, dict) else ""
+    return next((t for t in tabs if t["tab"] == want), None) if want else (tabs[0] if tabs else None)
+
+
+def _draw(args, what: dict) -> None:
+    tab = _target(args)
+    if tab is not None and who() != "you":
+        overlay.show(tab, _page, what)
+
+
+def stepped(tool_name: str = "", args=None, **_) -> None:
+    """After a step: a page that loaded is drawn on again, since a new page starts without the overlay."""
+    if tool_name not in TOOLS or who() == "you":
+        return None
+    what = overlay.describe(tool_name, args)
+    if what.get("navigates"):
+        def again():
+            time.sleep(0.6)
+            _draw(args, {"label": what["label"].replace("Opening", "Opened", 1)})
+        overlay.later(again)
+    return None
+
+
+def quiet(after_ms: int = 2000) -> None:
+    """The turn is over: the overlay fades out of every tab it is on."""
+    def work():
+        for tab in _tabs(_home()):
+            if tab["id"] in overlay.shown():
+                overlay.hide(tab, _page, after_ms)
+    overlay.later(work)
 
 
 def waiting(now: float | None = None) -> dict | None:
@@ -460,7 +508,7 @@ def frame(params=None, home: Path | None = None, now: float | None = None) -> di
             "scale": scale})
         return {"jpeg": shot["data"], "width": int(w * scale), "height": int(h * scale), "view_width": int(w),
                 "view_height": int(h)}
-    return {**_try(tab["id"], shoot), "tab": tab["id"], "title": _title(tab),
+    return {**_try(tab["id"], shoot), "tab": tab["id"], "title": _title(tab), "doing": overlay.said(tab["id"]),
             "site": site(str(tab.get("url") or "")), "control": who(now), "at": int((now or time.time()) * 1000),
             "idle_left": _idle_left(now)}
 
@@ -558,3 +606,4 @@ def register(ctx) -> None:
     for name, work in (("status", status), ("frame", frame), ("take", take), ("give", give), ("act", act)):
         ctx.register_rpc(f"browser.{name}", _rpc(work))
     ctx.register_hook("pre_tool_call", hold)
+    ctx.register_hook("post_tool_call", stepped)

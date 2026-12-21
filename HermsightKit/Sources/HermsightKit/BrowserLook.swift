@@ -61,6 +61,8 @@ public struct BrowserShot: Sendable, Equatable {
     /// The page's own size in its own points, which is what a scroll is measured in.
     public var viewWidth: Int, viewHeight: Int
     public var tab: String, title: String, site: String
+    /// What Hermes is doing in this tab right now, as the label drawn on the page says it.
+    public var doing: String?
     public var youHaveIt: Bool
     public var idleLeft: Int?
 
@@ -69,6 +71,7 @@ public struct BrowserShot: Sendable, Equatable {
             let w = v["width"].int, let h = v["height"].int, w > 0, h > 0, let tab = v["tab"].string
         else { return nil }
         jpeg = data
+        doing = v["doing"].string.flatMap { $0.isEmpty ? nil : $0 }
         width = w
         height = h
         viewWidth = max(v["view_width"].int ?? w, 1)

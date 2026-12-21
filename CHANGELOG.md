@@ -2,6 +2,9 @@
 
 ## Unreleased (1.0)
 
+- While Hermes works in its Chrome, the page shows it: a soft glow at the edge, a label at the bottom saying what it is doing ("Hermes · Opening Monetization › Passes"), and a dot that moves to each click with a ripple. It takes no clicks, changes nothing on the page, fades when the turn ends and goes the moment you take control. The phone's live view shows the same, with the step under "Hermes has control" (plugin 1.17.0)
+- Each browser step in a chat says what it did: "Opened Monetization › Passes on dashboard.example.com", "Read the page", "Clicked on the page". Never a method name or a line of code
+- The live line between steps uses the words and timings of Hermes's own window, and a long think counts as activity even when it sends the phone nothing
 - Hermes's own plan shows as a checklist in the chat as it works: each step checked off as it goes, what is happening right now with a timer, and one line saying how it went once the turn ends. A plan Hermes rewrites keeps the steps already done. "3 of 7 · Opening Monetization" with a bar shows in Chats, Today, the Lock Screen card and the Dynamic Island
 - The Lock Screen card stays current while the phone is locked: the computer sends each step to the card itself (plugin 1.16.0, through the relay). With nothing heard for a while it says when it last heard, never a pause sign, and only the computer, which knows, says there is no activity
 - Steps and approvals are in plain words everywhere: "Running a command" or what it does, never the command itself; "Waiting for the page", "Scroll down on the screen", "Type “…”"

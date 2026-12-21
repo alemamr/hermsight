@@ -87,8 +87,8 @@ struct PlainStepTests {
         #expect(CommandExplainer.summary("computer_use: scroll down x4") == "Scroll down on the screen")
         #expect(CommandExplainer.summary("computer_use: click element #12") == "Click on the screen")
         #expect(
-            CommandExplainer.summary("computer_use: type 'create.roblox.com/dashboard'")
-                == "Type “create.roblox.com/dashboard”")
+            CommandExplainer.summary("computer_use: type 'dashboard.example.com/dashboard'")
+                == "Type “dashboard.example.com/dashboard”")
         #expect(CommandExplainer.summary("computer_use: focus 'Google Chrome'") == "Switch to Google Chrome")
         #expect(CommandExplainer.summary("Allow computer_use to perform `scroll`?") == "Scroll on the screen")
         #expect(!CommandExplainer.summary("computer_use: key 'cmd+l'").contains("computer_use"))
@@ -129,14 +129,14 @@ struct BrowserStepTests {
         #expect(
             step(
                 "Page.navigate",
-                ["url": "https://create.roblox.com/dashboard/creations/experiences/8123456/monetization/passes"])
-                == "Opened Monetization › Passes on create.roblox.com")
+                ["url": "https://dashboard.example.com/apps/8123456/monetization/passes"])
+                == "Opened Monetization › Passes on dashboard.example.com")
         #expect(
             step(
                 "Page.navigate",
-                ["url": "https://create.roblox.com/dashboard/creations/experiences/8123456/monetization/passes"],
+                ["url": "https://dashboard.example.com/apps/8123456/monetization/passes"],
                 done: false)
-                == "Opening Monetization › Passes on create.roblox.com")
+                == "Opening Monetization › Passes on dashboard.example.com")
         #expect(step("Runtime.evaluate", ["expression": "document.body.innerText"]) == "Read the page")
         #expect(
             step("Runtime.evaluate", ["expression": "[...document.querySelectorAll('button')].map(b => b.innerText)"])
