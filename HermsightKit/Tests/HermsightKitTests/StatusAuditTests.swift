@@ -91,6 +91,22 @@ struct StatusAuditTests {
         #expect(run?.state == .done, "not a failed step")
         #expect(run?.headline == "Using Hermes’s browser instead")
         #expect(!t.items.contains { if case .notice(_, true) = $0.content { true } else { false } }, "no error shown")
+        // Since 22:33 the rule sends the first click on a website to the browser tool and lets a repeat through.
+        t.apply(ev("tool.start", ["tool_id": "11", "name": "computer_use", "args": ["action": "type"]]))
+        t.apply(
+            ev(
+                "tool.complete",
+                [
+                    "tool_id": "11", "name": "computer_use",
+                    "result": [
+                        "error":
+                            "Redirected: by default, click and type in websites with the browser tool (browser_click, browser_type). Repeat this call within 3 minutes to use the screen on purpose."
+                    ],
+                ]))
+        let typed = t.steps.last { $0.name == "computer_use" }
+        #expect(
+            typed?.state == .done && typed?.headline == "Using Hermes’s browser instead", "\(String(describing: typed))"
+        )
         // A step that really failed still says so.
         t.apply(ev("tool.start", ["tool_id": "10", "name": "terminal", "args": ["command": "ls /nope"]]))
         t.apply(

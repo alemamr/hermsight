@@ -104,3 +104,59 @@ struct PlainStepTests {
         }
     }
 }
+
+/// Hermes drives its Chrome with DevTools commands. Each says what it did to the page.
+struct BrowserStepTests {
+    private func step(_ method: String, _ params: JSONValue = [:], done: Bool = true) -> String {
+        var t = Transcript()
+        t.apply(GatewayEvent(type: "message.start", sessionID: "s", payload: [:]))
+        t.apply(
+            GatewayEvent(
+                type: "tool.start", sessionID: "s",
+                payload: [
+                    "tool_id": "b", "name": "browser_cdp", "args": ["method": .string(method), "params": params],
+                ]))
+        if done {
+            t.apply(
+                GatewayEvent(
+                    type: "tool.complete", sessionID: "s",
+                    payload: ["tool_id": "b", "name": "browser_cdp", "result": "{}"]))
+        }
+        return t.steps.last?.headline ?? ""
+    }
+
+    @Test func eachDevToolsStepSaysWhatItDid() {
+        #expect(
+            step(
+                "Page.navigate",
+                ["url": "https://create.roblox.com/dashboard/creations/experiences/8123456/monetization/passes"])
+                == "Opened Monetization › Passes on create.roblox.com")
+        #expect(
+            step(
+                "Page.navigate",
+                ["url": "https://create.roblox.com/dashboard/creations/experiences/8123456/monetization/passes"],
+                done: false)
+                == "Opening Monetization › Passes on create.roblox.com")
+        #expect(step("Runtime.evaluate", ["expression": "document.body.innerText"]) == "Read the page")
+        #expect(
+            step("Runtime.evaluate", ["expression": "[...document.querySelectorAll('button')].map(b => b.innerText)"])
+                == "Checked the page for buttons and links")
+        #expect(
+            step("Input.dispatchMouseEvent", ["type": "mousePressed", "x": 120, "y": 300]) == "Clicked on the page")
+        #expect(step("Input.insertText", ["text": "my secret"]) == "Typed on the page")
+        #expect(step("Target.activateTarget", ["targetId": "A1"]) == "Switched tab")
+    }
+
+    @Test func neverAMethodNameOrScript() {
+        for (m, p) in [
+            ("Runtime.evaluate", JSONValue.object(["expression": "document.querySelector('#x').innerText"])),
+            ("Page.navigate", ["url": "https://example.com/a/b"]), ("DOM.getDocument", [:]), ("Some.newThing", [:]),
+        ] {
+            let h = step(m, p)
+            #expect(
+                !h.contains(m) && !["Runtime", "Page.", "Input.", "DOM.", "Target."].contains(where: h.contains),
+                "\(m): \(h)")
+            #expect(!h.contains("document") && !h.contains("querySelector"), "\(m): \(h)")
+        }
+    }
+}

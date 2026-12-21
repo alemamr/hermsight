@@ -53,6 +53,11 @@ import XCTest
         on.tap()
         let allow = springboard.alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 5) { allow.tap() }
+        // Already answered once, iOS asks nothing and the sheet stays: go on past it.
+        for label in ["Keep them quiet", "Continue", "Not now", "Look around on my own"] {
+            let b = a.buttons[label]
+            if b.waitForExistence(timeout: 2) { b.tap() }
+        }
     }
 
     private func say(_ a: XCUIApplication, _ text: String) {
@@ -202,14 +207,23 @@ import XCTest
 
     // MARK: Hermes's plan
 
-    /// When the lab handed Hermes each todo write, read from the lab's own log.
+    /// When Hermes finished each write of its plan, from its own log: the moment the change exists to be shown.
     private func planWrites() -> [Date] {
-        let text = (try? String(contentsOfFile: home + "/steps.log", encoding: .utf8)) ?? ""
+        let text = (try? String(contentsOfFile: home + "/.hermes/logs/agent.log", encoding: .utf8)) ?? ""
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss,SSS"
+        f.timeZone = .current
         return text.split(separator: "\n").compactMap { line -> Date? in
-            let p = line.split(separator: " ")
-            guard p.count == 2, p[1] == "todo_list", let t = Double(p[0]) else { return nil }
-            return Date(timeIntervalSince1970: t)
+            guard line.contains("tool todo_list completed") else { return nil }
+            return f.date(from: String(line.prefix(23)))
         }
+    }
+
+    /// Waits as closely as the accessibility snapshot allows, and says when it was first seen.
+    private func firstSeen(_ e: XCUIElement, within seconds: Double) -> Date? {
+        let end = Date.now.addingTimeInterval(seconds)
+        while Date.now < end, !e.exists {}
+        return e.exists ? .now : nil
     }
 
     /// Hermes writes a five-step plan and works through it over about half a minute, adding a step halfway. Each
@@ -221,20 +235,17 @@ import XCTest
             a,
             "Set up monetization for my game. DO PLAN >Open the dashboard | Find Monetization | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | >Find Monetization | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | >Check the store page | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | +Check the store page | +Add a pass | >Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | +Check the store page | +Add a pass | +Set the price | +Publish ;; SAY Monetization is set up."
         )
-        let card =
-            a.otherElements["plan.card"].exists
-            ? a.otherElements["plan.card"] : a.descendants(matching: .any)["plan.card"]
-        XCTAssertTrue(card.waitForExistence(timeout: 30), "the plan shows in the chat")
         let expected = ["0 of 5", "1 of 5", "2 of 6", "4 of 6"]
         for (n, words) in expected.enumerated() {
             let bar = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words))
                 .firstMatch
-            XCTAssertTrue(bar.waitForExistence(timeout: 20), "the chat says \(words)")
-            let seen = Date.now
+            let seen = firstSeen(bar, within: 30)
+            XCTAssertNotNil(seen, "the chat says \(words)")
             let writes = planWrites().dropFirst(before)
-            XCTAssertGreaterThan(writes.count, n, "the lab handed out write \(n + 1)")
-            if writes.count > n {
+            XCTAssertGreaterThan(writes.count, n, "Hermes made write \(n + 1)")
+            if let seen, writes.count > n {
                 let lag = seen.timeIntervalSince(writes[writes.startIndex + n])
+                print("PLAN \(words): \(String(format: "%.2f", lag)) s")
                 XCTAssertLessThan(lag, 1.0, "\(words) on screen \(String(format: "%.2f", lag)) s after Hermes wrote it")
             }
             shot("plan-\(n + 1)-\(words.replacingOccurrences(of: " ", with: "-"))")
@@ -276,16 +287,15 @@ import XCTest
         let page = a.images["browser.page"]
         XCTAssertTrue(page.waitForExistence(timeout: 15))
         XCTAssertTrue(
-            shows(page, "Confirm it’s you", 15), "the live picture is that Chrome's page")
+            shows(page, "Sign in · Northwind Careers", 15), "the live picture is that Chrome's page")
         shot("cdp-2-watching")
         a.buttons["Take control"].tap()
         XCTAssertTrue(a.buttons["Give back control"].waitForExistence(timeout: 8), "control is the person's")
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
         let field = a.textFields["browser.type"]
         XCTAssertTrue(field.waitForExistence(timeout: 8), "a tap on the code field raises the keyboard")
-        field.typeText("482913")
-        a.buttons["Press Enter"].tap()
-        XCTAssertTrue(shows(page, "You’re signed in", 15), "the typing reached the page")
+        field.typeText("482913\n")
+        XCTAssertTrue(shows(page, "Signed in · Northwind Careers", 15), "the typing reached the page")
         shot("cdp-3-typed-into-that-chrome")
         // That Chrome itself says so, not only the picture of it.
         let titles =

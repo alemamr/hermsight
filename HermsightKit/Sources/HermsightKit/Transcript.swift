@@ -11,6 +11,8 @@ public struct ToolRun: Hashable, Sendable {
     public var risk: String?
     /// When this phone first heard of the step, so a running one can say how long it has taken.
     public var startedAt: Date?
+    /// What a DevTools step does to the page, said plainly, while it runs and once it is done.
+    public var says: [String]?
     /// A step Hermes was steered away from before it ran, by a rule on the computer or by the person holding the
     /// browser: what it does instead, said plainly. Not a failure, so never shown as one.
     public var turnedAway: String?
@@ -33,6 +35,7 @@ public struct ToolRun: Hashable, Sendable {
     /// "Read README.md", "Searching for “flights”": what it did, in words.
     public var headline: String {
         if let turnedAway { return turnedAway }
+        if let says, says.count == 2 { return state == .running ? says[0] : says[1] }
         let k = kind
         let live = state == .running
         if detail.isEmpty {
@@ -468,15 +471,15 @@ public struct Transcript: Sendable, Equatable {
             return t.isEmpty ? nil : ChatItem(id: id, content: .assistant(text: t, streaming: false), date: date)
         case "tool":
             let out = flatten(row["content"])
-            let failed = looksFailed(out)
-            return ChatItem(
-                id: row["tool_call_id"].string.map { "t" + $0 } ?? id,
-                content: .tool(
-                    ToolRun(
-                        name: row["name"].string ?? row["tool_name"].string ?? "tool", detail: detail(row),
-                        output: WorkSubject.plain(String(out.prefix(20_000))), state: failed ? .failed : .done,
-                        diff: row["inline_diff"].string.map(WorkSubject.diff), imagePath: row["image_path"].string)),
-                date: date)
+            let away = turnedAway(out)
+            let name = row["name"].string ?? row["tool_name"].string ?? "tool"
+            var run = ToolRun(
+                name: name, detail: detail(row), output: WorkSubject.plain(String(out.prefix(20_000))),
+                state: away == nil && looksFailed(out) ? .failed : .done,
+                diff: row["inline_diff"].string.map(WorkSubject.diff), imagePath: row["image_path"].string)
+            run.turnedAway = away
+            if let w = BrowserSteps.words(tool: name, args: row["args"]) { run.says = [w.now, w.done] }
+            return ChatItem(id: row["tool_call_id"].string.map { "t" + $0 } ?? id, content: .tool(run), date: date)
         default: return nil
         }
     }
@@ -543,7 +546,8 @@ public struct Transcript: Sendable, Equatable {
         let lower = said.lowercased()
         if lower.contains("the person is using the browser themselves") { return "Waiting while you use the browser" }
         guard
-            lower.hasPrefix("blocked:") || lower.hasPrefix("blocked by") || lower.contains("blocked by a hook")
+            lower.hasPrefix("blocked:") || lower.hasPrefix("redirected:") || lower.hasPrefix("blocked by")
+                || lower.contains("blocked by a hook")
                 || lower.hasPrefix("refused by")
         else { return nil }
         if lower.contains("browser tool") || lower.contains("browser_navigate") {
@@ -715,6 +719,7 @@ public struct Transcript: Sendable, Equatable {
                 run.name = name
                 run.detail = Self.detail(p)
                 run.state = .running
+                if let w = BrowserSteps.words(tool: name, args: p["args"]) { run.says = [w.now, w.done] }
                 if run.startedAt == nil {
                     run.startedAt = e.seq == nil ? .now : HermesDate.parse(p["started_at"]) ?? .now
                 }
