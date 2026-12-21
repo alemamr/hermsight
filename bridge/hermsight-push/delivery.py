@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.21.0"
+VERSION = "1.22.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -701,7 +701,7 @@ def start_live(route: dict, p: dict, now: float) -> None:
     if not u.hostname or (u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost")):
         raise ValueError("relay address must use https")
     body = {"to": str(r.get("address") or ""), "event": "start", "state": p["state"], "attributes": p["attributes"],
-            "alert": p["alert"], "ts": int(now), "stale": int(now + 600), "urgent": True}
+            "alert": p["alert"], "ts": int(now), "stale": int(p["state"].get("until") or now + 600), "urgent": True}
     try:
         _post(f"{u.scheme}://{u.netloc}/v1/live", json.dumps(body).encode(),
               {"Content-Type": "application/json", "User-Agent": "hermsight-push"})
@@ -913,7 +913,8 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 if waiting and now - pulled > 8:  # what phones that couldn't reach this computer left at the relay
                     pulled = now
                     answers.pull(devices(), root(), _post_json)
-                answers.apply(root(), action_note, applied=lambda s, r, c: live.decided(s, r, c))
+                answers.apply(root(), action_note, applied=lambda s, r, c: live.decided(s, r, c),
+                              late=live.late)
             except Exception as ex:
                 _LOG.info("hermsight-push: a reply from the phone was not applied yet (%s)", type(ex).__name__)
             try:

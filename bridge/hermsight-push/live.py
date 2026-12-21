@@ -208,6 +208,7 @@ def failed(session_id: str = "", retry_count=None, max_retries=None, retryable=N
 
 
 ENDS_AFTER_ANSWER = 4.0  # a card the computer started for an approval leaves this soon after the answer has run
+EXPIRED_SHOWS = 60.0  # one that ran out says so this long
 DECIDED_SHOWS = 30.0  # on a card the app started, "Allowed" shows this long at most, then the work again
 
 
@@ -258,33 +259,37 @@ def for_phone(s: dict, alert_key_b64, rev: int | None = None) -> dict:
 APPLE_EPOCH = 978307200  # a card's dates count from 2001, as Apple's own coding does
 
 
-def start_payload(session_id: str, prompt_id: str, generation: int, steps: int, now: float, words: str = "") -> dict:
+def start_payload(session_id: str, prompt_id: str, generation: int, steps: int, now: float, words: str = "",
+                  until: float | None = None) -> dict:
     """A card started from the computer for an approval: Deny and Allow once on the Lock Screen at once, even with
     the app closed. Its title and line say only that Hermes asks; the alert sent beside it says what."""
     return {
         "state": {"status": "Waiting for you", "step": int(steps), "finished": False, "waiting": True,
                   "ask": "Hermes wants to run something. The alert says what.", "prompt": str(prompt_id),
-                  "generation": int(generation or 0), "since": round(now, 3), **({"_words": words} if words else {})},
+                  "generation": int(generation or 0), "since": round(now, 3), **({"until": round(until)} if until else {}),
+                  **({"_words": words} if words else {})},
         "attributes": {"title": "Hermes needs your OK", "sessionID": str(session_id),
                        "startedAt": round(now - APPLE_EPOCH, 3)},
         "alert": {"title": "Approval needed", "body": "Hermes is waiting for your answer."},
     }
 
 
-def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False, words: str = "") -> None:
+def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False, words: str = "",
+            until: float | None = None) -> None:
+    """`until` is when Hermes stops waiting: the card then says so by itself, even with no signal."""
     words = str(words or "")[:200]
     if approval and prompt_id:
         with _LOCK:
             key = (str(session_id), str(prompt_id))
             if key not in _STARTED:
                 _STARTED.add(key)
-                _STARTS.append((str(session_id), str(prompt_id), int(generation or 0), time.time(), words))
+                _STARTS.append((str(session_id), str(prompt_id), int(generation or 0), time.time(), words, until))
                 del _STARTS[:-20]
     with _LOCK:
         c = _card(session_id)
         if c and c["open"]:
             c["waiting"] = {"prompt": str(prompt_id or ""), "generation": int(generation or 0), "approval": approval,
-                            "words": words}
+                            "words": words, "until": until}
             c["decided"] = None
 
 
@@ -299,6 +304,29 @@ def decided(session_id: str = "", prompt_id: str = "", choice: str = "", now: fl
             return
         c["decided"] = {"allow": str(choice) != "deny", "words": w.get("words") or "", "at": now or time.time(),
                         "ran": False}
+
+
+def expired(session_id: str = "", prompt_id: str = "", now: float | None = None) -> None:
+    """Hermes stopped waiting for this one: the card says it ran out, with nothing left to tap."""
+    with _LOCK:
+        c = _card(session_id)
+        if not c or not c["open"]:
+            return
+        w = c["waiting"] or c.get("last_ask") or {}
+        if w.get("prompt") != str(prompt_id):
+            return
+        c["last_ask"], c["waiting"], c["since"] = w, None, now or time.time()
+        c["decided"] = {"allow": False, "expired": True, "prompt": str(prompt_id), "words": w.get("words") or "",
+                        "at": c["since"], "ran": False}
+
+
+def late(session_id: str = "", prompt_id: str = "") -> None:
+    """A tap arrived after its request ran out. The phone has shown it as sent, so the card is told again."""
+    with _LOCK:
+        c = _card(session_id)
+        d = c.get("decided") if c else None
+        if d and d.get("expired") and d["prompt"] == str(prompt_id):
+            c["sent"] = None
 
 
 def settled(session_id: str = "", prompt_id: str = "") -> None:
@@ -355,12 +383,14 @@ def state(c: dict, now: float, previews: bool = False) -> dict:
         # The card can answer it. What it asks is in the locked alert sent with it; the card only says that it asks.
         s.update(ask="Hermes wants to run something. The alert says what.", prompt=w["prompt"],
                  generation=w["generation"])
+        if w.get("until"):
+            s["until"] = round(w["until"])
         if w.get("words"):
             s["_words"] = w["words"]  # sealed for each phone as it is sent
     d = c.get("decided")
     if d and not w and c["open"]:
-        s["answered"] = "allowed" if d["allow"] else "denied"
-        s["status"] = "Allowed" if d["allow"] else "Denied"
+        s["answered"] = "expired" if d.get("expired") else "allowed" if d["allow"] else "denied"
+        s["status"] = "Ran out" if d.get("expired") else "Allowed" if d["allow"] else "Denied"
         if d["words"]:
             s["_words"] = d["words"]
     if c["open"] and not w and not c["tools"] and not c["api"] and now - c["since"] > QUIET:
@@ -445,7 +475,7 @@ def start_cards(found: dict, devices: dict, start, now: float) -> int:
         due = [s for s in _STARTS if now - s[3] < 300]
         _STARTS.clear()
     sent = 0
-    for sid, prompt, generation, at, *rest in due:
+    for sid, prompt, generation, _, words, until in due:
         if found.get(sid):
             continue  # a card is up: the update already asks
         with _LOCK:
@@ -453,7 +483,7 @@ def start_cards(found: dict, devices: dict, start, now: float) -> int:
             steps = int(c["steps"]) if c else 0
             if c:
                 c["started"] = True
-        p = start_payload(sid, prompt, generation, steps, now, rest[0] if rest else "")
+        p = start_payload(sid, prompt, generation, steps, now, words, until)
         for d in devices.values():
             if isinstance(d.get("live_start"), dict):
                 try:
@@ -489,10 +519,12 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
                 c["base"] = max((int(d.get("steps") or 0) for _, d in ways if isinstance(d.get("steps"), int)),
                                 default=0)
             d = c.get("decided")
-            if d and not c["waiting"] and not c.get("started") and now - d["at"] > DECIDED_SHOWS:
+            if d and not c["waiting"] and not c.get("started") and now - d["at"] > (
+                    EXPIRED_SHOWS if d.get("expired") else DECIDED_SHOWS):
                 c["decided"] = None
             s = state(c, now, previews=all(d.get("previews") is True for _, d in ways))
-            if (c.get("started") and d and not c["waiting"] and now - d["at"] >= ENDS_AFTER_ANSWER
+            if (c.get("started") and d and not c["waiting"] and now - d["at"] >= (
+                        EXPIRED_SHOWS if d.get("expired") else ENDS_AFTER_ANSWER)
                     and (d["ran"] or not d["allow"] or now - d["at"] > 60)):
                 due.append((sid, "close", {**s, "finished": True}, ways))
             elif not c["open"]:
@@ -504,7 +536,8 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
     for sid, event, s, ways in due:
         closing = event == "close"  # the answer has run: the card leaves within seconds, the turn goes on
         event = "end" if closing else event
-        stale = None if event == "end" else now + STALE
+        # While an approval waits, only its own deadline takes the buttons away, not a gap between updates.
+        stale = None if event == "end" else s.get("until") or now + STALE
         dismiss = (now + ENDS_AFTER_ANSWER if closing else now + SHOW_AFTER_END) if event == "end" else None
         for p, d in ways:
             try:

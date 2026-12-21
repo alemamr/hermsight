@@ -217,6 +217,7 @@ const CARD = {
   planDone: 'number', planTotal: 'number', planNow: 'string', ask: 'string', prompt: 'string', generation: 'number',
   // What the card asks, sealed by the computer for the phone: the relay can't read it.
   askLocked: 'string', answered: 'string', rev: 'number',
+  until: 'number', // when Hermes stops waiting for the answer
 }
 
 async function live(req, env, send) {

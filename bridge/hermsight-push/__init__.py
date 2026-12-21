@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import browser, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import answers, browser, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -94,7 +94,9 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
         body = str(p.get("command") or question or p.get("description") or p.get("prompt")
                    or "Open the chat to answer.")
         approval = kind == "approval"
-        live.waiting(session_id, prompt_id, execution_generation, approval, body[:200] if approval else "")
+        now = time.time()
+        live.waiting(session_id, prompt_id, execution_generation, approval, body[:200] if approval else "",
+                     until=now + _wait(p) if approval else None)
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
         e = delivery.record({"kind": "approval" if approval else "question",
                              "title": title,
@@ -105,16 +107,59 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
                               "alert": e["id"]})
         if approval and prompt_id:
             with _LOCK:
-                _OPEN[str(prompt_id)] = (time.time(), e["id"], body[:400])
+                _OPEN[str(prompt_id)] = (now, e["id"], body[:400])
                 for k in list(_OPEN)[:-50]:
                     _OPEN.pop(k, None)
+            _hear_the_end(str(session_id or ""), str(prompt_id))
     except Exception as ex:
         _LOG.warning("hermsight-push: could not record a prompt (%s)", type(ex).__name__)
     return None
 
 
-def _wait() -> float:
-    """How long Hermes waits for an approval: approvals.timeout in its config, five minutes if not set."""
+def _hear_the_end(session_id: str, prompt_id: str) -> None:
+    """Asks Hermes's approval gate to say when this wait ends. Its settled hook comes only when the prompt next leaves
+    a list it keeps for its own windows, which for one that timed out can be the end of the turn, many minutes on.
+    A Hermes without this still has that hook."""
+    try:
+        gate = answers._gate()
+        key = answers.waiting_in(gate, prompt_id)
+        if key is not None:
+            gate.observe_gateway_settle(key, prompt_id, lambda reason: _ended(session_id, prompt_id, reason))
+    except Exception as ex:
+        _LOG.info("hermsight-push: a timeout will be noticed late (%s)", type(ex).__name__)
+
+
+def _ended(session_id: str, prompt_id: str, reason) -> None:
+    """The wait is over, told by the gate itself, on the thread that was waiting."""
+    try:
+        with _LOCK:
+            o = _OPEN.pop(prompt_id, None)
+        if str(reason) == "timeout" and o:
+            _ran_out(session_id, prompt_id, o)
+    except Exception as ex:
+        _LOG.warning("hermsight-push: could not record an approval that ran out (%s)", type(ex).__name__)
+
+
+def _ran_out(session_id: str, prompt_id: str, o: tuple[float, str, str]) -> None:
+    """The card and the alert both stop offering Allow, and say why."""
+    asked, alert, body = o
+    live.expired(session_id, prompt_id)
+    delivery.record({"kind": "expired", "title": "Approval ran out",
+                     "body": f"Hermes stopped waiting after {max(1, round((time.time() - asked) / 60))} min, so it "
+                             f"didn't run this: {body}"[:500],
+                     "session_id": session_id, "replaces": alert}, log=False)
+    delivery.action_note({"from": "hermes", "step": "ran out", "prompt": prompt_id, "session": session_id})
+
+
+def _wait(prompt: dict | None = None) -> float:
+    """How long Hermes waits for an approval: what it said with the request, else approvals.timeout in its config,
+    else five minutes."""
+    try:
+        said = float((prompt or {}).get("timeout_s") or 0)
+        if said > 0:
+            return said
+    except (TypeError, ValueError):
+        pass
     try:
         text = (delivery.home() / "config.yaml").read_text("utf-8")
         m = re.search(r"(?m)^approvals:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+timeout:[ \t]*(\d+)", text + "\n")
@@ -135,14 +180,8 @@ def _settled(session_id="", kind="", prompt_id="", execution_generation=0, reaso
             o = _OPEN.pop(str(prompt_id or ""), None)
         if kind != "approval" or not o:
             return None
-        asked, alert, body = o
-        waited = time.time() - asked
-        if waited < _wait() - 5:
-            return None
-        delivery.record({"kind": "expired", "title": "Approval ran out",
-                         "body": f"Hermes stopped waiting after {max(1, round(waited / 60))} min, so it didn't "
-                                 f"run this: {body}"[:500],
-                         "session_id": str(session_id or ""), "replaces": alert}, log=False)
+        if time.time() - o[0] >= _wait() - 5:
+            _ran_out(str(session_id or ""), str(prompt_id or ""), o)
     except Exception as ex:
         _LOG.warning("hermsight-push: could not record an approval that ran out (%s)", type(ex).__name__)
     return None

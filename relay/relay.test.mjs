@@ -396,7 +396,7 @@ test('a card carries the sealed words of what it asks, and what was decided', as
     calls = [],
     to = await makeAddress(e, { t: token, s: 0 })
   const sealed = 'A'.repeat(379)
-  const state = { status: 'Allowed', step: 1, finished: false, waiting: false, askLocked: sealed, answered: 'allowed' }
+  const state = { status: 'Allowed', step: 1, finished: false, waiting: false, askLocked: sealed, answered: 'allowed', until: 1800000000 }
   const r = await handle(post('/v1/live', { to, event: 'update', state }), e, okSend(calls))
   assert.equal(r.status, 200)
   const v = JSON.parse(calls[0][3])

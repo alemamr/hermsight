@@ -36,4 +36,18 @@ struct CardTapsTests {
         #expect(taps.held("p3", now: then.addingTimeInterval(CardTaps.holds + 1)) == nil)
         #expect(taps.held("other", now: then) == nil)
     }
+
+    /// Hermes stops waiting at a set time. From then on the card says so by itself, whether or not an update came.
+    @Test func afterTheDeadlineThereIsNothingLeftToTap() {
+        let end = Date(timeIntervalSince1970: 3_000_000)
+        func phase(_ answered: String?, _ prompt: String?, held: Bool?, _ after: TimeInterval) -> CardPhase {
+            .of(
+                answered: answered, prompt: prompt, answering: nil, held: held, until: end.timeIntervalSince1970,
+                now: end.addingTimeInterval(after))
+        }
+        #expect(phase(nil, "p4", held: nil, -1) == .buttons)
+        #expect(phase(nil, "p4", held: nil, 0) == .expired)
+        #expect(phase(nil, "p4", held: true, 1) == .sending(allow: true), "sent in time: the computer has the say")
+        #expect(phase("expired", nil, held: true, 1) == .expired)
+    }
 }

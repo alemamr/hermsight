@@ -2,6 +2,7 @@
 
 ## Unreleased (1.0)
 
+- An approval that runs out says so at once, on the card and in its alert, instead of when the turn ends. The card knows when Hermes stops waiting, so its buttons go on time even with no signal, and a tap that comes too late says it ran out and sends nothing (plugin 1.22.0)
 - A tap on the Lock Screen card is kept on the phone, so an update sent before the answer arrived can no longer bring the buttons back; each card update carries a rising revision, and the computer stops asking once the answer has reached it (plugin 1.21.0)
 - When the Lock Screen card asks for an approval, its alert only waits quietly in Notification Center, with no sound and no buttons, and goes once answered from the card. A full alert comes when no card can be shown
 - The Lock Screen card answers a tap at once ("Allowing…", the buttons gone) and ignores a second tap; if the answer can't be sent it says so and the buttons come back

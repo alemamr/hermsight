@@ -5,6 +5,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -90,6 +91,48 @@ class T(unittest.TestCase):
         self.assertEqual(len([e for e in self.spooled() if e["kind"] == "expired"]), 1)
         self.assertIn("after 2 min", [e for e in self.spooled() if e["kind"] == "expired"][0]["body"])
         (self.m.delivery.home() / "config.yaml").unlink()
+
+    def test_a_timeout_is_said_the_moment_the_wait_ends_not_at_the_end_of_the_turn(self):
+        """2026-12-21: Hermes stopped waiting at 03:01:56, and the settled hook came with the turn's end at 03:16:21.
+        For 14 minutes the phone offered Allow for a request nobody was waiting on."""
+        gate = types.ModuleType("approval.gate")
+        gate._gateway_queues, gate.observers = {"agent:main:local:dm:s1": ["p1"]}, []
+        gate.list_gateway_approvals = lambda key: [{"request_id": r} for r in gate._gateway_queues.get(key, [])]
+        gate.observe_gateway_settle = lambda key, rid, f: gate.observers.append((key, rid, f)) or True
+        package = types.ModuleType("approval")
+        package.gate = gate
+        live, root, sent = self.m.live, self.m.delivery.root(), []
+        with mock.patch.dict(sys.modules, {"approval": package, "approval.gate": gate}):
+            with mock.patch("time.time", return_value=1000):
+                self.c.hooks["pre_llm_call"](session_id="s1", turn_id="t1", user_message="go")
+            first = self.ask(1000)
+            (root / "live").mkdir(exist_ok=True)
+            (root / "live" / "a1.json").write_text(json.dumps({"session": "s1"}))
+
+            def tick(at):
+                live.tick(root, lambda d, event, state, now, stale, dismiss: sent.append((state, stale)), now=at)
+            tick(1001)
+            self.assertEqual((sent[-1][0]["prompt"], sent[-1][0]["until"], sent[-1][1]), ("p1", 1300, 1300),
+                             "the card knows when the wait ends, and is redrawn then even with no signal")
+            self.assertEqual([x[:2] for x in gate.observers], [("agent:main:local:dm:s1", "p1")])
+            gate._gateway_queues.clear()
+            with mock.patch("time.time", return_value=1300):
+                gate.observers[0][2]("timeout")  # Hermes's own wait ended; no settled hook has come
+            out = [e for e in self.spooled() if e["kind"] == "expired"]
+            self.assertEqual([e["replaces"] for e in out], [first["id"]])
+            tick(1302)
+            self.assertEqual(sent[-1][0]["answered"], "expired")
+            self.assertNotIn("prompt", sent[-1][0], "no buttons")
+            # A tap that was already on its way: the phone said "Allowed", so it is told again that it ran out.
+            n = len(sent)
+            (root / "answers").mkdir(exist_ok=True)
+            (root / "answers" / "p1-once.json").write_text(json.dumps(
+                {"prompt": "p1", "choice": "once", "session": "s1"}))
+            sys.modules["te.answers"].apply(root, lambda f: None, gate=gate, late=live.late)
+            tick(1303)
+            self.assertEqual((len(sent), sent[-1][0]["answered"]), (n + 1, "expired"))
+            self.settle(1300 + 865)  # the end of the turn
+            self.assertEqual(len([e for e in self.spooled() if e["kind"] == "expired"]), 1, "said once")
 
     def test_both_ways_out_to_the_phone_use_the_old_alerts_id(self):
         D = self.m.delivery

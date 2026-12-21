@@ -64,11 +64,16 @@ struct AnswerApprovalIntent: LiveActivityIntent {
         defer { _ = Self.sending.withLock { $0.remove(prompt) } }
         let taps = CardTaps(UserDefaults(suiteName: WidgetSnapshot.group))
         if taps.held(prompt) != nil { return .result() }  // answered by an earlier tap
-        // Kept first: whatever update reaches the card next, it shows this answer, never the buttons again.
-        taps.hold(prompt, allow: allow)
         let card = Activity<RunActivityAttributes>.activities.first {
             $0.attributes.sessionID == session && $0.content.state.prompt == prompt
         }
+        // Hermes has stopped waiting: there is nothing to answer, so the card says that and nothing is sent.
+        if let card, let until = card.content.state.until, Date.now.timeIntervalSince1970 >= until {
+            await card.update(ActivityContent(state: card.content.state.ranOut, staleDate: nil))
+            return .result()
+        }
+        // Kept first: whatever update reaches the card next, it shows this answer, never the buttons again.
+        taps.hold(prompt, allow: allow)
         // The card answers the tap at once, before anything is sent: "Allowing…", with the buttons gone.
         if let card {
             if card.content.state.answering != nil { return .result() }

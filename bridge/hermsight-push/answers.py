@@ -37,8 +37,9 @@ def _keys(lock, queues):
         return list(queues)
 
 
-def apply(root: Path, note, gate=None, now: float | None = None, applied=None) -> int:
-    """Applies every answer the phone left. `note(fields)` records what became of each. Returns how many took."""
+def apply(root: Path, note, gate=None, now: float | None = None, applied=None, late=None) -> int:
+    """Applies every answer the phone left. `note(fields)` records what became of each; `late(session, prompt)` hears
+    of one whose request had already ended. Returns how many took."""
     folder = root / "answers"
     if not folder.is_dir():
         return 0
@@ -62,6 +63,8 @@ def apply(root: Path, note, gate=None, now: float | None = None, applied=None) -
             key = waiting_in(g, rid)
             if key is None:
                 note({**base, "step": "answer from the phone came after the request had ended"})
+                if late:
+                    late(str(a.get("session") or ""), rid)
             else:
                 n = g.resolve_gateway_approval(key, choice, request_id=rid)
                 note({**base, "step": "answer from the phone applied" if n else "answer from the phone not taken"})

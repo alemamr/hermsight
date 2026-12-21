@@ -36,8 +36,10 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         var ask: String? = nil, prompt: String? = nil, generation: Int? = nil
         /// What it asks in the request's own words, sealed by the computer for this phone; the card opens it.
         var askLocked: String? = nil
-        /// "allowed" or "denied", once an answer has gone; "allow" or "deny" while the card's own tap is sending;
-        /// and whether that send failed, so the buttons come back.
+        /// When Hermes stops waiting for the answer, in seconds since 1970.
+        var until: Double? = nil
+        /// "allowed" or "denied", once an answer has gone, or "expired" when none came in time; "allow" or "deny"
+        /// while the card's own tap is sending; and whether that send failed, so the buttons come back.
         var answered: String? = nil, answering: String? = nil, sendFailed: Bool? = nil
         /// Rises with each update the computer sends.
         var rev: Double? = nil
@@ -49,6 +51,18 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         /// Hermes's own plan for the task, when it keeps one: how far along, and the step under way.
         var planDone: Int? = nil, planTotal: Int? = nil, planNow: String? = nil
 
+        /// The state once Hermes has stopped waiting: nothing left to tap, and the card says why.
+        var ranOut: Self {
+            var s = self
+            s.answered = "expired"
+            s.status = "Ran out"
+            s.waiting = false
+            s.prompt = nil
+            s.generation = nil
+            s.answering = nil
+            s.sendFailed = nil
+            return s
+        }
         var heard: Date? { since.map { Date(timeIntervalSince1970: $0) } }
         var progress: Double? {
             guard let n = planTotal, n > 0 else { return nil }

@@ -35,14 +35,19 @@ public struct CardTaps: Sendable {
 
 /// What the card's answer area shows.
 public enum CardPhase: Equatable, Sendable {
-    case nothing, buttons, sending(allow: Bool), answered(allow: Bool)
+    case nothing, buttons, sending(allow: Bool), answered(allow: Bool), expired
 
-    /// From the card's state and the taps kept here. A tap here wins over any update that still asks.
-    public static func of(answered: String?, prompt: String?, answering: String?, held: Bool?) -> CardPhase {
+    /// From the card's state and the taps kept here. A tap here wins over any update that still asks. `until` is
+    /// when Hermes stops waiting: past it an untapped request has run out, whether or not an update said so.
+    public static func of(
+        answered: String?, prompt: String?, answering: String?, held: Bool?, until: Double? = nil, now: Date = .now
+    ) -> CardPhase {
+        if answered == "expired" { return .expired }
         if let answered { return .answered(allow: answered == "allowed") }
         guard prompt != nil else { return .nothing }
         if let answering { return .sending(allow: answering == "allow") }
         if let held { return .sending(allow: held) }
+        if let until, now.timeIntervalSince1970 >= until { return .expired }
         return .buttons
     }
 }

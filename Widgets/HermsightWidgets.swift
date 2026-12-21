@@ -247,40 +247,39 @@ struct StatusBody: View {
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
-            let words = Self.words(c.state)
+            let s = Self.shown(c.state)
+            let words = Self.words(s)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
-                    Image(systemName: Self.icon(c.state, stale: c.isStale))
+                    Image(systemName: Self.icon(s, stale: c.isStale))
                         .font(.title2)
-                        .foregroundStyle(Self.tint(c.state, stale: c.isStale))
+                        .foregroundStyle(Self.tint(s, stale: c.isStale))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.title(c.state, c.attributes, words: words)).font(.headline)
-                            .lineLimit(c.state.answered == nil ? 1 : 2)
-                        Self.line(c.state, stale: c.isStale)
+                        Text(Self.title(s, c.attributes, words: words)).font(.headline)
+                            .lineLimit(s.answered == nil ? 1 : 2)
+                        Self.line(s, stale: c.isStale)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Spacer()
-                    if !c.state.finished, !c.isStale, c.state.quiet != true {
+                    if !s.finished, !c.isStale, s.quiet != true {
                         Text(c.attributes.startedAt, style: .timer)
                             .font(.subheadline.monospacedDigit())
                             .frame(width: 56, alignment: .trailing)
                     }
                 }
-                if let p = c.state.progress, !c.state.waiting {
+                if let p = s.progress, !s.waiting {
                     VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: p).tint(c.state.finished ? .green : .accentColor)
-                        Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        ProgressView(value: p).tint(s.finished ? .green : .accentColor)
+                        Text(Self.plan(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                let phase = CardPhase.of(
-                    answered: c.state.answered, prompt: c.state.prompt, answering: c.state.answering,
-                    held: CardTaps(UserDefaults(suiteName: WidgetSnapshot.group)).held(c.state.prompt))
-                if !c.isStale, phase != .nothing, c.state.answered == nil, let prompt = c.state.prompt,
-                    let generation = c.state.generation
+                let phase = Self.phase(s)
+                if !c.isStale, phase != .nothing, s.answered == nil, let prompt = s.prompt,
+                    let generation = s.generation
                 {
-                    if let ask = words ?? c.state.ask {
+                    if let ask = words ?? s.ask {
                         Text(ask).font(.subheadline).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
                     if case .sending(let allow) = phase {
@@ -288,7 +287,7 @@ struct RunLiveActivity: Widget {
                         Label(allow ? "Allowing…" : "Denying…", systemImage: "hourglass")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     } else {
-                        if c.state.sendFailed == true {
+                        if s.sendFailed == true {
                             Label("Couldn’t send. Open Hermsight", systemImage: "exclamationmark.triangle.fill")
                                 .font(.subheadline).foregroundStyle(.orange)
                         }
@@ -325,13 +324,14 @@ struct RunLiveActivity: Widget {
     }
 
     static func island(_ c: ActivityViewContext<RunActivityAttributes>) -> DynamicIsland {
-        DynamicIsland {
+        let s = Self.shown(c.state)
+        return DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
-                Image(systemName: Self.icon(c.state, stale: c.isStale)).font(.title2)
-                    .foregroundStyle(Self.tint(c.state, stale: c.isStale))
+                Image(systemName: Self.icon(s, stale: c.isStale)).font(.title2)
+                    .foregroundStyle(Self.tint(s, stale: c.isStale))
             }
             DynamicIslandExpandedRegion(.trailing) {
-                if !c.state.finished, !c.isStale, c.state.quiet != true {
+                if !s.finished, !c.isStale, s.quiet != true {
                     Text(c.attributes.startedAt, style: .timer)
                         .monospacedDigit()
                         .frame(width: 56)
@@ -339,27 +339,39 @@ struct RunLiveActivity: Widget {
             }
             DynamicIslandExpandedRegion(.bottom) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Self.title(c.state, c.attributes, words: Self.words(c.state)))
+                    Text(Self.title(s, c.attributes, words: Self.words(s)))
                         .font(.headline)
                         .lineLimit(1)
-                    Self.line(c.state, stale: c.isStale)
+                    Self.line(s, stale: c.isStale)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if let p = c.state.progress, !c.state.waiting {
+                    if let p = s.progress, !s.waiting {
                         ProgressView(value: p).tint(.accentColor)
-                        Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(Self.plan(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } compactLeading: {
-            Image(systemName: Self.icon(c.state, stale: c.isStale))
-                .foregroundStyle(Self.tint(c.state, stale: c.isStale))
+            Image(systemName: Self.icon(s, stale: c.isStale))
+                .foregroundStyle(Self.tint(s, stale: c.isStale))
         } compactTrailing: {
-            Self.ring(c.state)
+            Self.ring(s)
         } minimal: {
-            Self.ring(c.state)
+            Self.ring(s)
         }
         .widgetURL(DeepLink.session(c.attributes.sessionID))
+    }
+
+    static func phase(_ s: RunActivityAttributes.ContentState) -> CardPhase {
+        CardPhase.of(
+            answered: s.answered, prompt: s.prompt, answering: s.answering,
+            held: CardTaps(UserDefaults(suiteName: WidgetSnapshot.group)).held(s.prompt), until: s.until)
+    }
+
+    /// The state as it is now. The card is drawn again the moment Hermes stops waiting (its stale date), and from
+    /// then on says so, even if the computer's own update never arrives.
+    static func shown(_ s: RunActivityAttributes.ContentState) -> RunActivityAttributes.ContentState {
+        phase(s) == .expired ? s.ranOut : s
     }
 
     /// How far along, at a glance: the plan's share done around the count, or the step count alone.
@@ -392,14 +404,17 @@ struct RunLiveActivity: Widget {
     /// "Allowed: Delete the hermsight-test folder in Downloads" once answered; the chat's title before.
     static func title(_ s: RunActivityAttributes.ContentState, _ a: RunActivityAttributes, words: String?) -> String {
         guard let done = s.answered else { return a.title }
-        let said = done == "allowed" ? "Allowed" : "Denied"
+        let said = done == "allowed" ? "Allowed" : done == "expired" ? "Ran out" : "Denied"
         return words.map { "\(said): \($0)" } ?? said
     }
 
     /// What the card says. Out of date, it says when it last heard, with the step it last knew of.
     @ViewBuilder static func line(_ s: RunActivityAttributes.ContentState, stale: Bool) -> some View {
         if let done = s.answered {
-            Text(done == "allowed" ? "Hermes is continuing" : "Hermes won’t do it")
+            Text(
+                done == "allowed"
+                    ? "Hermes is continuing"
+                    : done == "expired" ? "No answer in time" : "Hermes won’t do it")
         } else if s.answering != nil {
             Text("Sending your answer")
         } else if s.waiting {
@@ -422,7 +437,10 @@ struct RunLiveActivity: Widget {
     }
 
     static func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
-        if let done = s.answered { return done == "allowed" ? "checkmark.circle.fill" : "xmark.circle.fill" }
+        if let done = s.answered {
+            return done == "allowed"
+                ? "checkmark.circle.fill" : done == "expired" ? "clock.badge.xmark.fill" : "xmark.circle.fill"
+        }
         if s.waiting { return "hand.raised.fill" }
         if s.finished {
             return s.status == "Stopped"

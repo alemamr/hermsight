@@ -34,6 +34,7 @@ PORT = int(os.environ.get("LAB_PORT") or 9240)
 MODEL, SERVER = (9981, 9982) if PORT == 9240 else (PORT + 1, PORT + 2)
 BASE = f"http://lab.localhost:{PORT}"
 KEY = os.urandom(32)
+TIMEOUT = 20  # seconds Hermes waits for an approval here
 got, refuse, fails = [], [0], []
 
 _find = socket.getaddrinfo
@@ -367,7 +368,7 @@ if __name__ == "__main__":
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
     HOME.mkdir(parents=True, exist_ok=True)
-    (HOME / "config.yaml").write_text(CONFIG, "utf-8")
+    (HOME / "config.yaml").write_text(CONFIG.replace("mode: manual", f"mode: manual, timeout: {TIMEOUT}"), "utf-8")
     shutil.copytree(HERE / "hermsight-push", HOME / "plugins/hermsight-push", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     pair = load_pair()
@@ -404,6 +405,21 @@ if __name__ == "__main__":
         chat.call("approval.respond", session_id=chat.sid, execution_generation=e["generation"],
                   prompt_id=e["prompt"], choice="deny")
         alert("done")
+
+    def ran_out():
+        """Said the moment Hermes stops waiting. Its settled hook, which can come much later, must not be what
+        says it: that one is noted after."""
+        chat.say("RUN rm -rf hermsight-live-nobody-answers")
+        e = alert("approval", text="nobody-answers")
+        out = alert("expired", seconds=TIMEOUT + 15)
+        assert "nobody-answers" in json.dumps(out), out
+        alert("done")
+
+        def steps():
+            lines = (HOME / "hermsight/actions.jsonl").read_text("utf-8").splitlines()
+            return [x["step"] for x in map(json.loads, lines) if x.get("prompt") == e["prompt"]]
+        wait("Hermes's own hook", lambda: "settled" in steps(), 30)
+        assert steps() == ["asked", "ran out", "settled"], steps()
 
     def question():
         other = Chat(pair)
@@ -489,7 +505,8 @@ if __name__ == "__main__":
     try:
         for name, fn in (("the phone can sign in", sign_in), ("test alert", test_alert), ("finished", finished),
                          ("quiet hours", night),
-                         ("approval, answered", approval), ("question", question), ("a board changed", board),
+                         ("approval, answered", approval),
+                         ("approval, nobody answered", ran_out), ("question", question), ("a board changed", board),
                          ("a scheduled task", scheduled), ("the relay was down", retried),
                          ("Hermes crashed before it was sent", survives), ("through ntfy", by_ntfy),
                          ("certificates", secure), ("straight to Apple", apple), ("hermes hermsight check", command)):
