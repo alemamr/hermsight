@@ -49,6 +49,7 @@ final class RunActivity {
             if let card = cards.removeValue(forKey: s.id) { Task { await Self.finish(card.id, state) } }
             return
         }
+        if cards[s.id] == nil, let started = cards.removeValue(forKey: sid) { cards[s.id] = started }
         if let card = cards[s.id] {
             guard state != card.last else { return }
             cards[s.id]?.last = state
@@ -111,8 +112,47 @@ final class RunActivity {
         }
     }
 
-    /// Activities from a previous launch can no longer be updated.
+    private var watching = false
+
+    /// A card the computer started for an approval, with the app closed: kept, given its update address so the
+    /// computer can keep it current and end it, and used for that chat instead of starting a second one.
+    func watchStarted() {
+        guard !watching else { return }
+        watching = true
+        // The ones already up, then each new one.
+        for a in Activity<RunActivityAttributes>.activities where a.activityState == .active {
+            if !cards.values.contains(where: { $0.id == a.id }) {
+                cards[a.attributes.sessionID] = Card(id: a.id, last: a.content.state)
+            }
+        }
+        Task {
+            for await a in Activity<RunActivityAttributes>.activityUpdates
+            where a.activityState == .active || a.activityState == .stale {
+                let sid = a.attributes.sessionID
+                if !cards.values.contains(where: { $0.id == a.id }) {
+                    cards[sid] = Card(id: a.id, last: a.content.state)
+                }
+                Task {
+                    for await data in a.pushTokenUpdates {
+                        let token = data.map { String(format: "%02x", $0) }.joined()
+                        await AppModel.shared.push.registerCard(
+                            activity: a.id, session: sid, token: token, steps: a.content.state.step)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Cards from a previous launch that are over or out of date end. One still asking, or still kept current by
+    /// the computer, stays: the computer may have started it for an approval while the app was closed.
     nonisolated static func cleanUp() {
-        Task { for a in Activity<RunActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) } }
+        Task {
+            for a in Activity<RunActivityAttributes>.activities
+            where a.content.state.finished || a.activityState == .stale
+                || (!a.content.state.waiting && (a.content.staleDate ?? .distantFuture) < .now)
+            {
+                await a.end(nil, dismissalPolicy: .immediate)
+            }
+        }
     }
 }

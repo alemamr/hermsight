@@ -35,6 +35,8 @@ SHOW_AFTER_END = 120.0  # a finished card stays on the Lock Screen this long
 # Kept outside the module, like turns are, so a plugin reload in the middle of a task loses nothing.
 _KEPT = sys.__dict__.setdefault("_hermsight_push_live", {"cards": {}, "lock": threading.RLock()})
 _CARDS: dict[str, dict] = _KEPT["cards"]
+_STARTS: list = _KEPT.setdefault("starts", [])  # approvals to put on a card that isn't up yet
+_STARTED: set = _KEPT.setdefault("started", set())
 _LOCK = _KEPT["lock"]
 
 KINDS = (  # the first rule that matches a tool name wins; the same table as the app's WorkKind
@@ -203,7 +205,30 @@ def failed(session_id: str = "", retry_count=None, max_retries=None, retryable=N
             c["status"] = f"Waiting for the model{why}, retrying"
 
 
+APPLE_EPOCH = 978307200  # a card's dates count from 2001, as Apple's own coding does
+
+
+def start_payload(session_id: str, prompt_id: str, generation: int, steps: int, now: float) -> dict:
+    """A card started from the computer for an approval: Deny and Allow once on the Lock Screen at once, even with
+    the app closed. Its title and line say only that Hermes asks; the alert sent beside it says what."""
+    return {
+        "state": {"status": "Waiting for you", "step": int(steps), "finished": False, "waiting": True,
+                  "ask": "Hermes wants to run something. The alert says what.", "prompt": str(prompt_id),
+                  "generation": int(generation or 0), "since": round(now, 3)},
+        "attributes": {"title": "Hermes needs your OK", "sessionID": str(session_id),
+                       "startedAt": round(now - APPLE_EPOCH, 3)},
+        "alert": {"title": "Approval needed", "body": "Hermes is waiting for your answer."},
+    }
+
+
 def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False) -> None:
+    if approval and prompt_id:
+        with _LOCK:
+            key = (str(session_id), str(prompt_id))
+            if key not in _STARTED:
+                _STARTED.add(key)
+                _STARTS.append((str(session_id), str(prompt_id), int(generation or 0), time.time()))
+                del _STARTS[:-20]
     with _LOCK:
         c = _card(session_id)
         if c and c["open"]:
@@ -339,11 +364,36 @@ def send_apns(d: dict, event: str, s: dict, now: float, stale, dismiss, cfg: dic
     raise OSError(f"Apple answered {code}")
 
 
-def tick(root: Path, deliver, now: float | None = None) -> None:
+def start_cards(found: dict, devices: dict, start, now: float) -> int:
+    """Approvals waiting in a chat with no card up: each phone that gave a start address gets one."""
+    with _LOCK:
+        due = [s for s in _STARTS if now - s[3] < 300]
+        _STARTS.clear()
+    sent = 0
+    for sid, prompt, generation, at in due:
+        if found.get(sid):
+            continue  # a card is up: the update already asks
+        with _LOCK:
+            c = _CARDS.get(sid)
+            steps = int(c["steps"]) if c else 0
+        p = start_payload(sid, prompt, generation, steps, now)
+        for d in devices.values():
+            if isinstance(d.get("live_start"), dict):
+                try:
+                    start(d["live_start"], p, now)
+                    sent += 1
+                except Exception as ex:
+                    _LOG.info("hermsight-push: a card could not be started (%s)", type(ex).__name__)
+    return sent
+
+
+def tick(root: Path, deliver, now: float | None = None, devices=None, start=None) -> None:
     """Sends what is due. `deliver(route, event, state, now, stale, dismiss)` sends one; it raises LookupError when
-    that card can't be reached any more."""
+    that card can't be reached any more. With `devices` and `start`, approvals waiting with no card up start one."""
     now = now or time.time()
     found = routes(root)
+    if devices is not None and start is not None and _STARTS:
+        start_cards(found, devices(), start, now)
     with _LOCK:
         due = []
         for sid, c in list(_CARDS.items()):

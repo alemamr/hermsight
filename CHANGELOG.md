@@ -2,6 +2,7 @@
 
 ## Unreleased (1.0)
 
+- When Hermes asks for approval and the chat has no Lock Screen card up, the computer starts one, with Deny and Allow once right on the Lock Screen, even with the app closed (plugin 1.19.0). A card Hermes started is kept when the app opens
 - On a weak signal: a chat opens from what was saved, says "Offline · showing saved messages", and catches up in place when the connection is back. "Can’t reach your computer" shows only after 10 seconds, and messages that waited say when they send
 - An Allow or Deny that can't reach the computer (on cellular, with Tailscale asleep) waits at the relay, sealed with the key only the phone and the computer have, and the computer collects it while the approval waits (plugin 1.18.0)
 - Allow and Deny on an alert or the Lock Screen card answer in one plain request, the way apps that answer a server from the Lock Screen do: no app start and no live connection, so it works with the app not running. The alert carries its buttons and which request it answers, so it can be answered even when the phone couldn't unlock what it says. The plugin applies the answer inside Hermes

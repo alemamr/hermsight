@@ -219,8 +219,26 @@ const CARD = {
 async function live(req, env, send) {
   const v = await body(req)
   const s = v && v.state
-  if (!v || typeof v.to !== 'string' || v.to.length > 600 || !['update', 'end'].includes(v.event))
+  if (!v || typeof v.to !== 'string' || v.to.length > 600 || !['update', 'end', 'start'].includes(v.event))
     return json(400, { error: 'bad request' })
+  // Starting a card from the computer (an approval waiting with no card up): what the card is about, as plain
+  // fields, and the line the Lock Screen lights up with. Nothing else gets through.
+  let start
+  if (v.event === 'start') {
+    const a = v.attributes,
+      al = v.alert
+    if (
+      !a || typeof a.title !== 'string' || a.title.length > 80 || typeof a.sessionID !== 'string' ||
+      !/^[A-Za-z0-9_.:-]{1,200}$/.test(a.sessionID) || !Number.isFinite(a.startedAt) ||
+      !al || typeof al.title !== 'string' || al.title.length > 80 || typeof al.body !== 'string' || al.body.length > 160
+    )
+      return json(400, { error: 'bad card' })
+    start = {
+      'attributes-type': 'RunActivityAttributes',
+      attributes: { title: a.title, sessionID: a.sessionID, startedAt: a.startedAt },
+      alert: { title: al.title, body: al.body },
+    }
+  }
   if (!s || typeof s !== 'object' || Array.isArray(s) || JSON.stringify(s).length > 1500)
     return json(400, { error: 'bad card' })
   for (const [k, x] of Object.entries(s)) {
@@ -233,7 +251,7 @@ async function live(req, env, send) {
   if (!(await room(env.PUSH_LIMIT, 'l' + (await hash(d.t))))) return json(429, { error: 'too many updates' })
   const now = Math.floor(Date.now() / 1000)
   const when = n => (Number.isFinite(n) && n > now - 60 && n < now + 86400 ? Math.floor(n) : undefined)
-  const aps = { timestamp: Number.isFinite(v.ts) ? Math.floor(v.ts) : now, event: v.event, 'content-state': s }
+  const aps = { timestamp: Number.isFinite(v.ts) ? Math.floor(v.ts) : now, event: v.event, 'content-state': s, ...start }
   if (when(v.stale)) aps['stale-date'] = when(v.stale)
   if (v.event === 'end' && when(v.dismiss)) aps['dismissal-date'] = when(v.dismiss)
   for (let attempt = 0; attempt < 2; attempt++) {

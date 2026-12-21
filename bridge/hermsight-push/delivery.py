@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -679,6 +679,18 @@ def deliver_live(d: dict, event: str, s: dict, now: float, stale, dismiss) -> No
     live.send_relay(d, event, s, now, stale, dismiss, _post)
 
 
+def start_live(route: dict, p: dict, now: float) -> None:
+    """Starts a Lock Screen card on a phone, through the relay, with the phone's push-to-start address."""
+    r = route.get("relay") or {}
+    u = urlsplit(str(r.get("url") or ""))
+    if not u.hostname or (u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost")):
+        raise ValueError("relay address must use https")
+    body = {"to": str(r.get("address") or ""), "event": "start", "state": p["state"], "attributes": p["attributes"],
+            "alert": p["alert"], "ts": int(now), "stale": int(now + 600), "urgent": True}
+    _post(f"{u.scheme}://{u.netloc}/v1/live", json.dumps(body).encode(),
+          {"Content-Type": "application/json", "User-Agent": "hermsight-push"})
+
+
 def channels(d: dict) -> list[str]:
     out = []
     if isinstance(d.get("apns"), dict) and d["apns"].get("token") and (root() / "apns.json").exists():
@@ -880,7 +892,7 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 _LOG.info("hermsight-push: could not read a phone's action notes (%s)", type(ex).__name__)
             try:  # the Lock Screen cards: never allowed to hold up an alert
                 from . import live
-                live.tick(root(), deliver_live, now)
+                live.tick(root(), deliver_live, now, devices, start_live)
             except Exception as ex:
                 _LOG.info("hermsight-push: a card update failed (%s)", type(ex).__name__)
             if now - tidied > 6 * 3600:

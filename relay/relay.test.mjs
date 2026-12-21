@@ -362,3 +362,31 @@ test('an answer waits sealed under its box, is handed over once, and nothing els
   assert.equal((await handle(post('/v1/answer', { box, item: 'not sealed!' }), e, okSend([]))).status, 400)
   assert.equal((await handle(post('/v1/answers', { box }), env(), okSend([]))).status, 503, 'without the store it says so')
 })
+
+test('a card can be started from the computer, with only the fields a card has', async () => {
+  const e = env(),
+    calls = [],
+    to = await makeAddress(e, { t: token, s: 0 })
+  const now = Math.floor(Date.now() / 1000)
+  const state = { status: 'Waiting for you', step: 0, finished: false, waiting: true, prompt: 'p1', generation: 1 }
+  const r = await handle(
+    post('/v1/live', {
+      to, event: 'start', state, urgent: true, stale: now + 600,
+      attributes: { title: 'Hermes', sessionID: 'local-7bfe', startedAt: 788000000 },
+      alert: { title: 'Approval needed', body: 'Hermes wants to run something.' },
+    }),
+    e,
+    okSend(calls),
+  )
+  assert.equal(r.status, 200)
+  const v = JSON.parse(calls[0][3])
+  assert.equal(v.aps.event, 'start')
+  assert.equal(v.aps['attributes-type'], 'RunActivityAttributes')
+  assert.deepEqual(v.aps.attributes, { title: 'Hermes', sessionID: 'local-7bfe', startedAt: 788000000 })
+  assert.equal(v.aps.alert.title, 'Approval needed')
+  assert.equal(calls[0][2]['apns-priority'], '10')
+  const bad = await handle(
+    post('/v1/live', { to, event: 'start', state, attributes: { title: 'x', sessionID: 'a b', startedAt: 1 }, alert: { title: 'a', body: 'b' } }),
+    e, okSend(calls))
+  assert.equal(bad.status, 400)
+})

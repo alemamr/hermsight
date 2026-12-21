@@ -187,6 +187,25 @@ class T(unittest.TestCase):
                          ("approval", "p9", 2, "s1"))
         self.assertNotIn("secret", json.dumps({k: v for k, v in sent.items() if k != "data"}))
 
+    def test_an_approval_with_no_card_up_starts_one_on_the_lock_screen(self):
+        self.c.hooks["pre_llm_call"](session_id="s9", turn_id="t9", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s9", kind="approval", prompt_id="p9", execution_generation=2,
+                                          params={"command": "rm -rf ~/secret"})
+        started = []
+        devs = {"phone": {"live_start": {"relay": {"url": "https://relay.example", "address": "start-addr"}}},
+                "old": {"relay": {"url": "https://relay.example", "address": "x"}}}
+        self.live.tick(self.root, self.deliver, now=1000, devices=lambda: devs,
+                       start=lambda route, p, now: started.append((route["relay"]["address"], p)))
+        self.assertEqual(len(started), 1, "only the phone that can be started")
+        addr, p = started[0]
+        self.assertEqual(addr, "start-addr")
+        self.assertEqual((p["state"]["prompt"], p["state"]["generation"], p["state"]["waiting"]), ("p9", 2, True))
+        self.assertEqual(p["attributes"]["sessionID"], "s9")
+        self.assertNotIn("secret", json.dumps(p))
+        self.live.tick(self.root, self.deliver, now=1001, devices=lambda: devs,
+                       start=lambda route, p, now: started.append(p))
+        self.assertEqual(len(started), 1, "once per approval")
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

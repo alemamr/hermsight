@@ -1,3 +1,4 @@
+import ActivityKit
 import Foundation
 import HermsightKit
 import Observation
@@ -21,6 +22,26 @@ import UserNotifications
     }
     private(set) var relay: RelayAddress? = Secrets.load(.relay)
         .flatMap { try? JSONDecoder().decode(RelayAddress.self, from: $0) }
+    /// Where the computer starts a Lock Screen card on this phone when an approval waits and no card is up: the
+    /// push-to-start address iOS gives, sealed by the relay like the alert address.
+    private var cardStart: RelayAddress?
+    private var watchingStarts = false
+
+    /// iOS hands out the address once and again when it changes; each is passed on to the computer.
+    func watchCardStarts() {
+        guard !watchingStarts else { return }
+        watchingStarts = true
+        Task { [weak self] in
+            for await data in Activity<RunActivityAttributes>.pushToStartTokenUpdates {
+                let token = data.map { String(format: "%02x", $0) }.joined()
+                guard let url = AlertRelay.url,
+                    let a = try? await RelayAddress.register(url, token: token, sandbox: Self.sandbox)
+                else { continue }
+                self?.cardStart = a
+                self?.save()
+            }
+        }
+    }
     enum TestState: Equatable { case idle, sending, arrived, sent, failed(String) }
     private(set) var test = TestState.idle
     var ntfyContents = UserDefaults.standard.bool(forKey: Prefs.ntfyContents) {
@@ -164,6 +185,8 @@ import UserNotifications
 
     /// Keeps this iPhone's registration on the computer current, e.g. after a reinstall.
     func connected() {
+        watchCardStarts()
+        RunActivity.shared.watchStarted()
         save()
         Task { await registerRelay() }
         askQuietly()
@@ -324,6 +347,9 @@ import UserNotifications
         if deviceToken != nil { d["alert_key"] = .string(Self.key().base64EncodedString()) }
         if let r = relay, deviceToken == r.token {
             d["relay"] = ["url": .string(r.relay.absoluteString), "address": .string(r.address)]
+        }
+        if let s = cardStart {
+            d["live_start"] = ["relay": ["url": .string(s.relay.absoluteString), "address": .string(s.address)]]
         }
         if let t = deviceToken {
             d["apns"] = [
