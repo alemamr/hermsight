@@ -416,7 +416,7 @@ public struct Transcript: Sendable, Equatable {
         }
         notePending(v["pending"])
         // Messages still on their way to the computer must survive a reload.
-        for it in local where !items.contains(where: { $0.id == it.id }) { append(it) }
+        for it in local where position(it.id) == nil { append(it) }
     }
 
     /// Notes Hermes writes to itself in the person's place, as they load or as they arrive. None of them is something
@@ -575,12 +575,24 @@ public struct Transcript: Sendable, Equatable {
         return out
     }
 
+    /// Where the item with this id is. From the newest back, since that is nearly always the one wanted, and reading
+    /// only the id: a closure would copy each whole item, and this runs for every step of a chat that can have
+    /// thousands.
+    private func position(_ id: String) -> Int? {
+        var i = items.count
+        while i > 0 {
+            i -= 1
+            if items[i].id == id { return i }
+        }
+        return nil
+    }
+
     /// The screen is keyed by id, so two items must never share one, whatever the server sends.
     private mutating func append(_ item: ChatItem) {
         var i = item
-        if items.contains(where: { $0.id == i.id }) {
+        if position(i.id) != nil {
             var n = 2
-            while items.contains(where: { $0.id == "\(item.id)~\(n)" }) { n += 1 }
+            while position("\(item.id)~\(n)") != nil { n += 1 }
             i.id = "\(item.id)~\(n)"
         }
         items.append(i)
@@ -589,12 +601,12 @@ public struct Transcript: Sendable, Equatable {
     // MARK: Local sends
 
     public mutating func addLocal(id: String, text: String, attachments: [String], date: Date) {
-        guard !items.contains(where: { $0.id == id }) else { return }
+        guard position(id) == nil else { return }
         append(ChatItem(id: id, content: .user(text: text, attachments: attachments, delivery: .sending), date: date))
     }
 
     public mutating func setDelivery(_ id: String, _ d: ChatItem.Delivery) {
-        guard let i = items.firstIndex(where: { $0.id == id }), case .user(let t, let a, _) = items[i].content else {
+        guard let i = position(id), case .user(let t, let a, _) = items[i].content else {
             return
         }
         items[i].content = .user(text: t, attachments: a, delivery: d)
@@ -730,7 +742,7 @@ public struct Transcript: Sendable, Equatable {
             }
         case "tool.progress":
             let id = p["tool_id"].string ?? ""
-            if items.contains(where: { $0.id == "t" + id }) {
+            if position("t" + id) != nil {
                 upsertTool(id) { run in
                     if let n = p["percent"].number { run.progress = min(1, max(0, n / 100)) }
                     if let m = p["message"].string { run.note = m }
@@ -739,7 +751,7 @@ public struct Transcript: Sendable, Equatable {
             if let m = p["message"].string, !m.isEmpty { activity = m }
         case "tool.output_risk":
             let id = p["tool_id"].string ?? ""
-            if let r = p["risk"].string, r != "none", r != "low", items.contains(where: { $0.id == "t" + id }) {
+            if let r = p["risk"].string, r != "none", r != "low", position("t" + id) != nil {
                 let found = (p["findings"].array ?? []).compactMap(\.string).prefix(3).joined(separator: ", ")
                 upsertTool(id) { $0.risk = found.isEmpty ? r : found }
             }
@@ -903,7 +915,7 @@ public struct Transcript: Sendable, Equatable {
         finished.append(id)
         guard finished.count > 80 else { return }
         let old = "t" + finished.removeFirst()
-        guard let i = items.firstIndex(where: { $0.id == old }), case .tool(var run) = items[i].content,
+        guard let i = position(old), case .tool(var run) = items[i].content,
             run.output.utf8.count > 2000
         else { return }
         run.output = String(run.output.prefix(2000)) + "…"
@@ -915,7 +927,7 @@ public struct Transcript: Sendable, Equatable {
         for r in rows {
             guard let id = r["input_id"].string else { continue }
             let queued = r["status"].string == "queued"
-            if items.contains(where: { $0.id == id }) {
+            if position(id) != nil {
                 setDelivery(id, queued ? .queued : .sent)
             } else if let t = r["text"].string, !t.isEmpty {
                 if let note = Self.selfNote(t, id: id, date: .now) {
@@ -943,7 +955,7 @@ public struct Transcript: Sendable, Equatable {
         hasThought = true
         isRunning = true
         if streamID == nil { activity = "Thinking" }
-        if let id = thoughtID, let i = items.lastIndex(where: { $0.id == id }),
+        if let id = thoughtID, let i = position(id),
             case .thought(let t, _) = items[i].content
         {
             items[i].content = .thought(String((t + text).suffix(40_000)), streaming: true)
@@ -956,7 +968,7 @@ public struct Transcript: Sendable, Equatable {
     }
 
     private mutating func endThought() {
-        if let id = thoughtID, let i = items.lastIndex(where: { $0.id == id }),
+        if let id = thoughtID, let i = position(id),
             case .thought(let t, _) = items[i].content
         {
             items[i].content = .thought(t.trimmingCharacters(in: .whitespacesAndNewlines), streaming: false)
@@ -1005,7 +1017,7 @@ public struct Transcript: Sendable, Equatable {
     }
 
     public mutating func finishCommand(_ id: String, output: String) {
-        guard let i = items.lastIndex(where: { $0.id == id }), case .command(let c, _) = items[i].content else {
+        guard let i = position(id), case .command(let c, _) = items[i].content else {
             return
         }
         items[i].content = .command(c, output: output)
@@ -1077,7 +1089,7 @@ public struct Transcript: Sendable, Equatable {
     public func between(now: Date) -> String {
         if streamID != nil { return "Writing the answer" }
         if let said { return said }
-        if let id = thoughtID, let i = items.lastIndex(where: { $0.id == id }),
+        if let id = thoughtID, let i = position(id),
             case .thought(let t, true) = items[i].content
         {
             let line = t.split(whereSeparator: \.isNewline).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -1156,14 +1168,14 @@ public struct Transcript: Sendable, Equatable {
             said = nil
             hiddenThinking = false
             streamID = id
-            if let i = items.lastIndex(where: { $0.id == id }), case .assistant(let t, _) = items[i].content {
+            if let i = position(id), case .assistant(let t, _) = items[i].content {
                 streamScalars = t.unicodeScalars.count
             } else {
                 streamScalars = 0
                 append(ChatItem(id: id, content: .assistant(text: "", streaming: true), date: .now))
             }
         }
-        guard let i = items.lastIndex(where: { $0.id == id }), case .assistant(var t, _) = items[i].content else {
+        guard let i = position(id), case .assistant(var t, _) = items[i].content else {
             return
         }
         var add = Substring(text)
@@ -1183,7 +1195,7 @@ public struct Transcript: Sendable, Equatable {
 
     private mutating func endStream() {
         endThought()
-        if let id = streamID, let i = items.lastIndex(where: { $0.id == id }),
+        if let id = streamID, let i = position(id),
             case .assistant(let t, _) = items[i].content
         {
             if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1199,7 +1211,7 @@ public struct Transcript: Sendable, Equatable {
     private mutating func complete(_ p: JSONValue, seq: Int?) {
         let final = (p["text"].string ?? Self.flatten(p["text"])).trimmingCharacters(in: .whitespacesAndNewlines)
         if !final.isEmpty {
-            if let id = streamID, let i = items.lastIndex(where: { $0.id == id }) {
+            if let id = streamID, let i = position(id) {
                 items[i].content = .assistant(text: final, streaming: false)
                 items[i].date = .now  // when it was finished, so the turn's length includes writing the answer
             } else if let last = answerToLastQuestion, last.trimmingCharacters(in: .whitespacesAndNewlines) == final {
@@ -1258,7 +1270,7 @@ public struct Transcript: Sendable, Equatable {
 
     private mutating func upsertTool(_ id: String, _ change: (inout ToolRun) -> Void) {
         let key = "t" + id
-        if let i = items.lastIndex(where: { $0.id == key }), case .tool(var r) = items[i].content {
+        if let i = position(key), case .tool(var r) = items[i].content {
             change(&r)
             items[i].content = .tool(r)
         } else {
