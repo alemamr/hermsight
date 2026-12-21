@@ -175,7 +175,8 @@ import Testing
             if case .tool(let r) = i.content { return r.headline }
             return nil
         }
-        #expect(lines == ["Ran echo turn 4 step 44", "Read plan.md"])
+        // What a command does, never the command; one it can't put in words is a command.
+        #expect(lines == ["Ran a command", "Read plan.md"])
     }
 
     @Test func aStoredChatShowsWhatWasSaidAndNotHermessNotesToItself() {

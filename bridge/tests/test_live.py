@@ -163,6 +163,17 @@ class T(unittest.TestCase):
         self.live.tick(self.root, self.deliver, now=1030)
         self.assertEqual(self.sent[-1][1]["status"], "Thinking", "asking again, it is thinking again")
 
+    def test_the_app_can_ask_whether_hermes_is_at_work(self):
+        self.c.hooks["pre_llm_call"](session_id="s1", turn_id="t1", user_message="go")
+        self.c.hooks["pre_api_request"](session_id="s1")
+        a = self.live.activity({"session_id": "s1"}, now=self.live._CARDS["s1"]["since"] + 240)
+        self.assertTrue(a["sessions"]["s1"]["busy"], "four minutes into one long think is still at work")
+        self.assertTrue(a["sessions"]["s1"]["model"])
+        self.c.hooks["post_api_request"](session_id="s1")
+        self.assertFalse(self.live.activity({"session_id": "s1"})["sessions"]["s1"]["busy"])
+        self.c.hooks["on_session_end"](session_id="s1", turn_id="t1", completed=True)
+        self.assertEqual(self.live.activity({})["sessions"], {})
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

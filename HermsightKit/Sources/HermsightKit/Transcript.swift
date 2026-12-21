@@ -223,6 +223,16 @@ public struct Transcript: Sendable, Equatable {
     public private(set) var prompts: [PendingPrompt] = []
     public private(set) var todos: [TodoItem] = []
     public private(set) var activity = ""
+    /// What Hermes itself last said it is doing between steps (a wait line, a printed status, a compaction), until
+    /// the next step or the answer begins. Shown as said.
+    public private(set) var said: String?
+    /// When what is happening now began: this step, this think, this wait. The live line times this, as Hermes's
+    /// own window does, not the whole turn.
+    public private(set) var phaseAt: Date?
+    /// Hermes reported thinking without showing the thought.
+    private var hiddenThinking = false
+    /// A step has started since running steps were last closed.
+    private var mayBeRunning = false
     public private(set) var model = ""
     public private(set) var title = ""
     public private(set) var contextPercent: Int?
@@ -614,6 +624,25 @@ public struct Transcript: Sendable, Equatable {
         lastActivity = heard
     }
 
+    private mutating func phase(_ now: Date, said words: String? = nil) {
+        phaseAt = now
+        said = words
+        hiddenThinking = false
+    }
+
+    /// The model is thinking or writing, so no step can still be running: Hermes runs steps between the model's
+    /// turns, not during them. One that never said it ended is closed here, so it can't go on being "Reading files".
+    private mutating func closeRunningSteps() {
+        guard mayBeRunning else { return }
+        mayBeRunning = false
+        for i in items.indices.reversed() {
+            if case .tool(var r) = items[i].content, r.state == .running {
+                r.state = .done
+                items[i].content = .tool(r)
+            }
+        }
+    }
+
     public mutating func apply(_ e: GatewayEvent, at now: Date) {
         if !Self.chatter.contains(e.type) { lastActivity = now }
         if let s = e.seq {
@@ -630,6 +659,7 @@ public struct Transcript: Sendable, Equatable {
         let p = e.payload
         switch e.type {
         case "message.start":
+            phase(now)
             isRunning = true
             activity = "Thinking"
             turnStartedAt = .now
@@ -653,12 +683,20 @@ public struct Transcript: Sendable, Equatable {
             // Also where Hermes says what it is waiting on: the model, a retry, a model loading. Said as Hermes says it.
             if isRunning, let s = p["text"].string, !s.isEmpty {
                 if let w = HermesStatus.wait(s) {
+                    if said != w { phaseAt = phaseAt ?? now }
                     activity = w
+                    said = w
                 } else if streamID == nil {
+                    if said != nil || !hiddenThinking { phase(now) }
                     activity = "Thinking"
+                    hiddenThinking = true
+                    closeRunningSteps()
                 }
             }
-        case "reasoning.delta": think(p, seq: e.seq)
+        case "reasoning.delta":
+            if thoughtID == nil { phase(now) }
+            closeRunningSteps()
+            think(p, seq: e.seq)
         case "reasoning.available":
             // The whole thought once more, for models that don't send it bit by bit.
             if isRunning, !hasThought { think(p, seq: e.seq) }
@@ -667,6 +705,8 @@ public struct Transcript: Sendable, Equatable {
             endStream()
             activity = Self.verb(p["name"].string ?? "")
         case "tool.start":
+            phase(now)
+            mayBeRunning = true
             endStream()
             hasThought = false
             let name = p["name"].string ?? "tool"
@@ -711,6 +751,7 @@ public struct Transcript: Sendable, Equatable {
                 agents.append(a)
             }
         case "tool.complete":
+            phase(now)
             let out =
                 p["result_text"].string ?? p["result"].string ?? p["summary"].string
                 ?? (p["result"].isNull ? "" : p["result"].display)
@@ -782,6 +823,7 @@ public struct Transcript: Sendable, Equatable {
             // A line Hermes printed while it works, often what it is waiting on.
             if isRunning, let s = p["text"].string, !s.isEmpty {
                 activity = HermesStatus.wait(s) ?? HermesStatus.strip(s)
+                if said != activity { phase(now, said: activity) }
             }
         case "notice":
             if let m = p["message"].string ?? p["text"].string, !m.isEmpty {
@@ -930,7 +972,12 @@ public struct Transcript: Sendable, Equatable {
             if !text.isEmpty {
                 append(ChatItem(id: "st\(seq ?? items.count)", content: .notice(text, isError: false), date: .now))
             }
-        default: if isRunning, !text.isEmpty { activity = HermesStatus.wait(text) ?? HermesStatus.strip(text) }
+        default:
+            if isRunning, !text.isEmpty {
+                activity = HermesStatus.wait(text) ?? HermesStatus.strip(text)
+                if said != activity { phaseAt = .now }
+                said = activity
+            }
         }
     }
 
@@ -1012,6 +1059,52 @@ public struct Transcript: Sendable, Equatable {
         return out.reversed()
     }
 
+    /// What the plugin on the computer says about this chat: whether a step or a call to the model is under way,
+    /// and how long since it last saw anything. Hermes at work is activity even when it sends the phone nothing.
+    public mutating func heardFromComputer(busy: Bool, quietFor: TimeInterval, at now: Date) {
+        guard isRunning else { return }
+        let seen = busy ? now : now.addingTimeInterval(-max(0, quietFor))
+        if lastActivity.map({ seen > $0 }) ?? true { lastActivity = seen }
+    }
+
+    /// What is happening between steps, said the way Hermes's own window says it: what Hermes said, the thought
+    /// it is having, or how long the model has been at it, by the same rules and in the same words.
+    public func between(now: Date) -> String {
+        if streamID != nil { return "Writing the answer" }
+        if let said { return said }
+        if let id = thoughtID, let i = items.lastIndex(where: { $0.id == id }),
+            case .thought(let t, true) = items[i].content
+        {
+            let line = t.split(whereSeparator: \.isNewline).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return line.isEmpty ? "Thinking" : "Thinking · " + String(line.suffix(60))
+        }
+        let elapsed = now.timeIntervalSince(phaseAt ?? now)
+        let name = Self.modelName(model)
+        if hiddenThinking { return elapsed >= 25 ? "Still thinking" : "Thinking" }
+        if elapsed >= 45 {
+            return name.isEmpty ? "Taking longer than usual" : "Waiting for \(name) · taking longer than usual"
+        }
+        let turn = items.reversed().prefix { if case .user = $0.content { false } else { true } }
+        let lastTool =
+            turn.first { if case .thought = $0.content { false } else { true } }.map {
+                if case .tool(let r) = $0.content { r.state != .running } else { false }
+            } ?? false
+        if turn.isEmpty || !turn.contains(where: { if case .thought = $0.content { false } else { true } }) {
+            if elapsed >= 10, !name.isEmpty { return "Waiting for \(name) · first token" }
+            return name.isEmpty ? "Waiting for response" : "Waiting for \(name)"
+        }
+        if lastTool, elapsed < 25 { return "Reviewing tool output" }
+        return name.isEmpty ? "Continuing…" : "Continuing with \(name)"
+    }
+
+    /// A model's id the way Hermes's window names it: "Qwen4-35B-A3B-Uncensored-oQ4e-mtp" is
+    /// "Qwen4 35B A3B Uncensored OQ4e Mtp".
+    public static func modelName(_ id: String) -> String {
+        let last = id.split(separator: "/").last.map(String.init) ?? id
+        return last.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+
     /// The words Hermes said before its plan in this turn, first sentence only: what it is about to do.
     public var planIntro: String? {
         for i in items.reversed() {
@@ -1036,13 +1129,12 @@ public struct Transcript: Sendable, Equatable {
             kind: current?.kind,
             text: !prompts.isEmpty
                 ? "Waiting for you"
-                : current?.headline
-                    ?? (streamID != nil ? "Writing the answer" : activity.isEmpty ? "Thinking" : activity),
+                : current?.headline ?? between(now: .now),
             steps: s.count, startedAt: turnStartedAt, helpers: agents.filter(\.isActive).count,
             planDone: todos.filter { $0.status == "completed" }.count, planTotal: todos.count,
             waiting: !prompts.isEmpty,
             planNow: (todos.first(where: \.isCurrent) ?? todos.first { !$0.isDone && !$0.isSkipped })?.text,
-            stepStartedAt: current?.startedAt
+            stepStartedAt: current?.startedAt ?? phaseAt
         )
     }
 
@@ -1054,6 +1146,10 @@ public struct Transcript: Sendable, Equatable {
         let id = "a" + (p["turn_id"].string ?? "live") + ".\(p["segment"].int ?? 0)"
         if id != streamID {
             endStream()
+            closeRunningSteps()
+            phaseAt = .now
+            said = nil
+            hiddenThinking = false
             streamID = id
             if let i = items.lastIndex(where: { $0.id == id }), case .assistant(let t, _) = items[i].content {
                 streamScalars = t.unicodeScalars.count
@@ -1235,12 +1331,14 @@ extension Transcript {
     public func cardStatus(now: Date) -> String {
         if isRunning {
             if !prompts.isEmpty { return "Waiting for you" }
+            if isStalled(now: now) { return workingText(now: now) }
             // The same few words the computer sends while the phone is locked: what kind of step, never its details.
             if let r = steps.last(where: { $0.state == .running }) {
                 return WorkKind.glance(tool: r.name, action: r.detail)
             }
-            if streamID != nil { return "Writing the answer" }
-            return activity.isEmpty ? "Thinking" : activity
+            // The thought itself stays off the Lock Screen.
+            let b = between(now: now)
+            return b.hasPrefix("Thinking · ") ? "Thinking" : b
         }
         let n = agents.filter(\.isActive).count
         if n > 0, isBusy(now: now) { return n == 1 ? "1 helper working" : "\(n) helpers working" }

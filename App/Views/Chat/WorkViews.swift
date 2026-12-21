@@ -271,7 +271,8 @@ struct LiveLine: View {
                     .lineLimit(1)
                     .contentTransition(.opacity)
                 Spacer(minLength: 8)
-                if let s = status.startedAt {
+                // How long this step has taken, as Hermes's own window counts it, not the whole turn.
+                if let s = status.stepStartedAt ?? status.startedAt {
                     Text(timerInterval: s...Date.distantFuture, countsDown: false)
                         .font(.caption).monospacedDigit().foregroundStyle(.tint).fixedSize()
                 }

@@ -57,7 +57,7 @@ private struct LiveCard: View {
                             .contentTransition(.opacity)
                     }
                     Spacer(minLength: 4)
-                    if let s = live?.startedAt, state.isWorking {
+                    if let s = live?.stepStartedAt ?? live?.startedAt, state.isWorking {
                         Text(timerInterval: s...Date.distantFuture, countsDown: false)
                             .font(.subheadline.weight(.medium))
                             .monospacedDigit()

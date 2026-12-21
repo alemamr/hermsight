@@ -228,6 +228,21 @@ def end(session_id: str, how: str) -> None:
             c["end"] = how
 
 
+def activity(params=None, now: float | None = None) -> dict:
+    """For the app, asked while a chat runs: whether Hermes is at work on it this moment, from the hooks that see
+    every step and every call to the model. A long think sends nothing the app can hear; this knows it is going."""
+    now = now or time.time()
+    want = str((params or {}).get("session_id") or "")
+    out = {}
+    with _LOCK:
+        for sid, c in _CARDS.items():
+            if not c["open"] or (want and sid != want):
+                continue
+            out[sid] = {"busy": bool(c["tools"] or c["api"]), "step": bool(c["tools"]), "model": bool(c["api"]),
+                        "quiet_s": round(max(0.0, now - c["since"]), 1), "status": c["status"]}
+    return {"sessions": out, "at": round(now, 3)}
+
+
 # ---- what the card is told ---------------------------------------------------------------------------------------
 
 def state(c: dict, now: float, previews: bool = False) -> dict:

@@ -378,10 +378,30 @@ struct Banner: Identifiable, Hashable {
                 try? await Task.sleep(for: .seconds(20))
                 guard let self, !Task.isCancelled, self.connection == .online else { return }
                 if self.isActive { await self.inbox.refresh() }
+                await self.askComputer()
                 // The Lock Screen card is redrawn too, so a turn that went silent stops saying it's working.
                 for c in self.stores.values where c.transcript.isRunning || !c.transcript.agents.isEmpty {
                     RunActivity.shared.update(c)
                 }
+            }
+        }
+    }
+
+    /// A chat said to be running that the app hasn't heard from lately: the plugin, which sees every step and every
+    /// call to the model, says whether Hermes is at it right now. A long think sends the phone nothing, and must not
+    /// read as "No activity".
+    func askComputer() async {
+        let quiet = stores.values.filter {
+            $0.transcript.isRunning && $0.sessionID != nil && $0.transcript.quietFor() > 30
+        }
+        guard !quiet.isEmpty, let socket else { return }
+        guard let r = try? await socket.call("plugin.hermsight-push.activity", [:], timeout: 8) else { return }
+        for c in quiet {
+            guard let sid = c.sessionID else { continue }
+            let s = r["sessions"][sid]
+            guard !s.isNull else { continue }
+            c.mutate {
+                $0.heardFromComputer(busy: s["busy"].bool ?? false, quietFor: s["quiet_s"].number ?? 0, at: .now)
             }
         }
     }

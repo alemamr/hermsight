@@ -103,6 +103,77 @@ struct StatusAuditTests {
         #expect(t.steps.first { $0.name == "terminal" }?.state == .failed)
     }
 
+    /// 22:16 on 2026-12-20, the owner's screenshots. Hermes thought for minutes after reading a file; its window
+    /// said "Thinking …Let me read it… 25s" while the phone said "No activity for 4 min" and "Reading files 18:40".
+    @Test func aLongThinkIsActivityAndReadsAsThinkingTimedFromWhenItBegan() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var t = Transcript()
+        t.apply(ev("session.info", ["model": "Qwen4-35B-A3B-Uncensored-oQ4e-mtp"]), at: t0)
+        t.apply(ev("message.start"), at: t0)
+        t.apply(
+            ev("tool.start", ["tool_id": "r1", "name": "read_file", "args": ["path": "notes/toolcall9f18257e.txt"]]),
+            at: t0.addingTimeInterval(5))
+        // Its end never reached the phone. Then Hermes thinks, out loud, for over three minutes.
+        let began = t0.addingTimeInterval(20)
+        for k in 0..<20 {
+            t.apply(
+                ev(
+                    "reasoning.delta",
+                    ["text": k == 19 ? "…toolcall9f18257e.txt. Let me read it…" : "Looking at the file. "]),
+                at: began.addingTimeInterval(Double(k) * 10))
+        }
+        let now = began.addingTimeInterval(200)
+        let state = WorkState.of(listed: true, confirmed: true, transcript: t, now: now)
+        #expect(state.isWorking, "thinking is activity: \(state)")
+        #expect(state.text?.contains("No activity") == false)
+        #expect(t.between(now: now).hasPrefix("Thinking"), "\(t.between(now: now))")
+        #expect(
+            t.between(now: now).contains("Let me read it"), "with a short look at the thought, as the desktop shows")
+        #expect(!t.steps.contains { $0.state == .running }, "the read that never said it ended is not still running")
+        #expect(t.live?.stepStartedAt == began, "timed from when the think began, not the turn")
+        #expect(t.cardStatus(now: now) == "Thinking", "the thought itself stays off the Lock Screen")
+    }
+
+    /// The same think, sent nowhere the phone can hear: only the plugin on the computer knows the model is at it.
+    @Test func aThinkThePhoneCantHearIsStillWorkWhenTheComputerSaysSo() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var t = Transcript()
+        t.apply(ev("message.start"), at: t0)
+        t.apply(ev("tool.start", ["tool_id": "r1", "name": "read_file", "args": ["path": "a.txt"]]), at: t0)
+        t.apply(
+            ev("tool.complete", ["tool_id": "r1", "name": "read_file", "result": "ok"]), at: t0.addingTimeInterval(2))
+        let later = t0.addingTimeInterval(240)
+        #expect(t.isStalled(now: later), "with nothing heard, four minutes is silence")
+        t.heardFromComputer(busy: true, quietFor: 0, at: later)
+        #expect(!t.isStalled(now: later), "the computer says the model is at work")
+        #expect(WorkState.of(listed: true, confirmed: true, transcript: t, now: later).isWorking)
+    }
+
+    /// Between steps, the words of Hermes's window, by its own timings.
+    @Test func betweenStepsTheDesktopsWordsByItsTimings() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var t = Transcript()
+        t.apply(ev("session.info", ["model": "Qwen4-35B-A3B-Uncensored-oQ4e-mtp"]), at: t0)
+        t.apply(ev("message.start"), at: t0)
+        #expect(t.between(now: t0.addingTimeInterval(3)) == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp")
+        #expect(
+            t.between(now: t0.addingTimeInterval(12)) == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp · first token")
+        t.apply(
+            ev("tool.start", ["tool_id": "c1", "name": "computer_use", "args": ["action": "capture"]]),
+            at: t0.addingTimeInterval(14))
+        let done = t0.addingTimeInterval(15)
+        t.apply(ev("tool.complete", ["tool_id": "c1", "name": "computer_use", "result": "ok"]), at: done)
+        #expect(t.between(now: done.addingTimeInterval(10)) == "Reviewing tool output")
+        #expect(t.between(now: done.addingTimeInterval(30)) == "Continuing with Qwen4 35B A3B Uncensored OQ4e Mtp")
+        #expect(
+            t.between(now: done.addingTimeInterval(50))
+                == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp · taking longer than usual")
+        #expect(t.live?.stepStartedAt == done, "the timer counts from the end of the last step")
+        t.apply(ev("thinking.delta", ["text": "◉_◉ pondering..."]), at: done.addingTimeInterval(60))
+        #expect(t.between(now: done.addingTimeInterval(70)) == "Thinking")
+        #expect(t.between(now: done.addingTimeInterval(90)) == "Still thinking")
+    }
+
     @Test func writingTheAnswerOnlyWhileTheAnswerStreams() {
         var t = Transcript()
         t.apply(ev("message.start"))

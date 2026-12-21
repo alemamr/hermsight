@@ -206,6 +206,10 @@ def register(ctx):
         _LOG.info("hermsight-push: approvals that run out won't be marked (%s)", type(ex).__name__)
     _cards(ctx)
     try:
+        ctx.register_rpc("activity", lambda params=None, **_: live.activity(params if isinstance(params, dict) else {}))
+    except Exception as ex:  # an older Hermes without plugin calls: the app keeps its own reckoning
+        _LOG.info("hermsight-push: activity call not added (%s)", type(ex).__name__)
+    try:
         phone.register(ctx)
     except Exception as ex:  # an older Hermes without plugin tools still gets alerts
         _LOG.info("hermsight-push: phone tools not added (%s)", type(ex).__name__)
