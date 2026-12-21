@@ -78,6 +78,31 @@ struct StatusAuditTests {
         #expect(t.items.allSatisfy { if case .notice(let s, _) = $0.content { !s.contains("{'error'") } else { true } })
     }
 
+    /// The owner's rule on the computer turns computer_use away from websites, pointing Hermes at its browser.
+    /// That is a change of tool, not a failure, and never looks like one.
+    @Test func aStepARuleTurnedAwayIsSaidPlainlyNeverAsAFailure() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("tool.start", ["tool_id": "9", "name": "computer_use", "args": ["action": "click"]]))
+        let block =
+            "Blocked: websites must use the browser tool (browser_navigate, browser_snapshot, browser_click, browser_type, browser_cdp ...), which drives Hermes's own real Google Chrome directly."
+        t.apply(ev("tool.complete", ["tool_id": "9", "name": "computer_use", "result": ["error": .string(block)]]))
+        let run = t.steps.first { $0.name == "computer_use" }
+        #expect(run?.state == .done, "not a failed step")
+        #expect(run?.headline == "Using Hermes’s browser instead")
+        #expect(!t.items.contains { if case .notice(_, true) = $0.content { true } else { false } }, "no error shown")
+        // A step that really failed still says so.
+        t.apply(ev("tool.start", ["tool_id": "10", "name": "terminal", "args": ["command": "ls /nope"]]))
+        t.apply(
+            ev(
+                "tool.complete",
+                [
+                    "tool_id": "10", "name": "terminal", "result": ["error": "No such file or directory"],
+                    "is_error": true,
+                ]))
+        #expect(t.steps.first { $0.name == "terminal" }?.state == .failed)
+    }
+
     @Test func writingTheAnswerOnlyWhileTheAnswerStreams() {
         var t = Transcript()
         t.apply(ev("message.start"))

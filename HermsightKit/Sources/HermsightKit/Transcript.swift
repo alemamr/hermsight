@@ -11,6 +11,9 @@ public struct ToolRun: Hashable, Sendable {
     public var risk: String?
     /// When this phone first heard of the step, so a running one can say how long it has taken.
     public var startedAt: Date?
+    /// A step Hermes was steered away from before it ran, by a rule on the computer or by the person holding the
+    /// browser: what it does instead, said plainly. Not a failure, so never shown as one.
+    public var turnedAway: String?
 
     public init(
         name: String, detail: String, output: String = "", state: State = .running, seconds: Double? = nil,
@@ -29,6 +32,7 @@ public struct ToolRun: Hashable, Sendable {
 
     /// "Read README.md", "Searching for “flights”": what it did, in words.
     public var headline: String {
+        if let turnedAway { return turnedAway }
         let k = kind
         let live = state == .running
         if detail.isEmpty {
@@ -520,6 +524,26 @@ public struct Transcript: Sendable, Equatable {
         return false
     }
 
+    /// A step a rule on the computer stopped before it ran, from the words of the refusal: what Hermes does
+    /// instead. Nil for a step that really failed.
+    static func turnedAway(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        var said = t
+        if t.hasPrefix("{"), let v = try? JSONValue.parse(t), let e = v["error"].string { said = e }
+        let lower = said.lowercased()
+        if lower.contains("the person is using the browser themselves") { return "Waiting while you use the browser" }
+        guard
+            lower.hasPrefix("blocked:") || lower.hasPrefix("blocked by") || lower.contains("blocked by a hook")
+                || lower.hasPrefix("refused by")
+        else { return nil }
+        if lower.contains("browser tool") || lower.contains("browser_navigate") {
+            return "Using Hermes’s browser instead"
+        }
+        let reason = said.drop { $0 != ":" }.dropFirst().trimmingCharacters(in: .whitespaces)
+        let first = WorkSubject.line(reason).split(separator: ".").first.map(String.init) ?? ""
+        return first.isEmpty ? "Skipped by a rule on your computer" : "Skipped: " + String(first.prefix(100))
+    }
+
     static func detail(_ v: JSONValue) -> String {
         WorkSubject.of(v["name"].string ?? v["tool_name"].string ?? "", v)
     }
@@ -690,8 +714,10 @@ public struct Transcript: Sendable, Equatable {
             let out =
                 p["result_text"].string ?? p["result"].string ?? p["summary"].string
                 ?? (p["result"].isNull ? "" : p["result"].display)
-            let failed = p["is_error"].bool ?? Self.looksFailed(out)
+            let away = Self.turnedAway(p["result"]["error"].string ?? out)
+            let failed = away == nil && (p["is_error"].bool ?? Self.looksFailed(out))
             upsertTool(p["tool_id"].string ?? "\(e.seq ?? 0)") { run in
+                run.turnedAway = away
                 run.name = p["name"].string ?? run.name
                 if run.detail.isEmpty { run.detail = Self.detail(p) }
                 run.output = WorkSubject.plain(String(out.prefix(20_000)))
