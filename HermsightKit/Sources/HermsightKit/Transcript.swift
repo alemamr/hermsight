@@ -9,6 +9,8 @@ public struct ToolRun: Hashable, Sendable {
     public var note = ""
     /// What Hermes found suspicious in the output, if anything.
     public var risk: String?
+    /// When this phone first heard of the step, so a running one can say how long it has taken.
+    public var startedAt: Date?
 
     public init(
         name: String, detail: String, output: String = "", state: State = .running, seconds: Double? = nil,
@@ -34,7 +36,13 @@ public struct ToolRun: Hashable, Sendable {
                 ? (live ? "Using " : "Used ") + name.replacingOccurrences(of: "_", with: " ") : live ? k.now : k.past
         }
         switch k {
-        case .terminal: return (live ? "Running " : "Ran ") + detail
+        case .terminal:
+            // What the command does, never the command: that is in the step's details.
+            let s = CommandExplainer.summary(detail)
+            return s.isEmpty ? (live ? k.now : k.past) : s
+        case .computer:
+            if let w = WorkKind.screen[detail] { return live ? w.0 : w.1 }
+            return live ? "Using the screen" : "Used the screen"
         case .search: return (live ? "Searching for " : "Searched for ") + "“\(detail)”"
         case .browser: return (live ? "Visiting " : "Visited ") + detail
         case .page, .read: return (live ? "Reading " : "Read ") + detail
@@ -157,6 +165,35 @@ public struct PendingPrompt: Identifiable, Hashable, Sendable {
 
 public struct TodoItem: Identifiable, Hashable, Sendable {
     public var id: String, text: String, status: String
+    public var isDone: Bool { status == "completed" }
+    public var isCurrent: Bool { status == "in_progress" }
+    /// Dropped or given up on: Hermes says "cancelled".
+    public var isSkipped: Bool { ["cancelled", "canceled", "skipped", "failed"].contains(status) }
+
+    /// A plan Hermes wrote again. With `merge`, what it sent changes the items it names and adds the rest; without,
+    /// it is the whole new plan. Either way a step already checked stays checked: a rewritten list that forgets
+    /// a step was done must not undo it on screen.
+    public static func update(_ old: [TodoItem], with v: JSONValue, merge: Bool) -> [TodoItem] {
+        let new = parse(v)
+        var out: [TodoItem]
+        if merge {
+            out = old
+            for n in new {
+                if let i = out.firstIndex(where: { $0.id == n.id }) { out[i] = n } else { out.append(n) }
+            }
+        } else {
+            out = new
+        }
+        let checked = Set(old.filter(\.isDone).map { key($0.text) })
+        for i in out.indices where !out[i].isDone && !out[i].isSkipped && checked.contains(key(out[i].text)) {
+            out[i].status = "completed"
+        }
+        return out
+    }
+
+    private static func key(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
     static func parse(_ v: JSONValue) -> [TodoItem] {
         (v.array ?? []).enumerated().compactMap { i, t in
             guard let text = t["content"].string ?? t["text"].string ?? t.string else { return nil }
@@ -589,7 +626,14 @@ public struct Transcript: Sendable, Equatable {
             round = p["iteration"].int ?? round
             hasThought = false
         case "thinking.delta":
-            if streamID == nil, isRunning, let s = p["text"].string, !s.isEmpty { activity = "Thinking" }
+            // Also where Hermes says what it is waiting on: the model, a retry, a model loading. Said as Hermes says it.
+            if isRunning, let s = p["text"].string, !s.isEmpty {
+                if let w = HermesStatus.wait(s) {
+                    activity = w
+                } else if streamID == nil {
+                    activity = "Thinking"
+                }
+            }
         case "reasoning.delta": think(p, seq: e.seq)
         case "reasoning.available":
             // The whole thought once more, for models that don't send it bit by bit.
@@ -607,6 +651,13 @@ public struct Transcript: Sendable, Equatable {
                 run.name = name
                 run.detail = Self.detail(p)
                 run.state = .running
+                if run.startedAt == nil {
+                    run.startedAt = e.seq == nil ? .now : HermesDate.parse(p["started_at"]) ?? .now
+                }
+            }
+            // The plan shows as soon as Hermes writes it, not when the write is confirmed.
+            if ["todo", "todo_list"].contains(name), let list = p["args"]["todos"].array {
+                todos = TodoItem.update(todos, with: .array(list), merge: p["args"]["merge"].bool ?? false)
             }
         case "tool.progress":
             let id = p["tool_id"].string ?? ""
@@ -651,13 +702,13 @@ public struct Transcript: Sendable, Equatable {
                 run.imagePath = p["image_path"].string
             }
             trimOldOutput(p["tool_id"].string ?? "\(e.seq ?? 0)")
-            if let t = p["todos"].array { todos = TodoItem.parse(.array(t)) }
+            if let t = p["todos"].array { todos = TodoItem.update(todos, with: .array(t), merge: false) }
             activity = "Thinking"
-        case "todo.updated": todos = TodoItem.parse(p["todos"])
+        case "todo.updated": todos = TodoItem.update(todos, with: p["todos"], merge: false)
         case "approval.request", "clarify.request":
             add(PendingPrompt(prompt: p))
             activity = e.type == "approval.request" ? "Waiting for your approval" : "Waiting for your answer"
-        case "approval.settled", "clarify.settled":
+        case "approval.settled", "clarify.settled", "approval.cancelled":
             if let id = p["prompt_id"].string { removePrompt(id) }
         case "approval.cancelled":
             let gone = Set((p["request_ids"].array ?? []).compactMap(\.string))
@@ -701,6 +752,52 @@ public struct Transcript: Sendable, Equatable {
                     p["label"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Opened", ["text": .string(u)], "safari",
                     e.seq)
             }
+        case "agent.print":
+            // A line Hermes printed while it works, often what it is waiting on.
+            if isRunning, let s = p["text"].string, !s.isEmpty {
+                activity = HermesStatus.wait(s) ?? HermesStatus.strip(s)
+            }
+        case "notice":
+            if let m = p["message"].string ?? p["text"].string, !m.isEmpty {
+                append(
+                    ChatItem(
+                        id: "nt\(e.seq ?? items.count)", content: .notice(HermesStatus.strip(m), isError: false),
+                        date: .now))
+            }
+        case "plugin.card":
+            if let m = p["text"].string, !m.isEmpty {
+                aside("Note from a plugin", ["text": .string(m)], "puzzlepiece.extension", e.seq)
+            }
+        case "session.resume_progress":
+            if p["status"].string == "running" || p["status"].string == "started" { activity = "Opening the chat" }
+        case "session.reclaimed":
+            needsReplay = true
+            append(
+                ChatItem(
+                    id: "rc\(e.seq ?? items.count)",
+                    content: .notice(
+                        "Hermes closed this chat on the computer while it was idle. It opens again as it was.",
+                        isError: false),
+                    date: .now))
+        case "free_tier.challenge", "billing.step_up.verification":
+            append(
+                ChatItem(
+                    id: "fc\(e.seq ?? items.count)",
+                    content: .notice(
+                        "Hermes needs you to finish a sign-in check on your computer before it can go on.",
+                        isError: true),
+                    date: .now))
+        case "connection.request":
+            append(
+                ChatItem(
+                    id: "cr\(e.seq ?? items.count)",
+                    content: .notice(
+                        HermesStatus.strip(
+                            p["message"].string ?? p["text"].string
+                                ?? "Hermes wants to connect an app. Finish it on your computer."), isError: false),
+                    date: .now))
+        case "moa.reference":
+            if let n = p["index"].int, let all = p["count"].int { activity = "Comparing models, \(n) of \(all)" }
         case "notification.show":
             if let t = p["text"].string, !t.isEmpty, ["warning", "error", "critical"].contains(p["level"].string ?? "")
             {
@@ -713,7 +810,9 @@ public struct Transcript: Sendable, Equatable {
             append(
                 ChatItem(
                     id: "e\(e.seq ?? items.count)",
-                    content: .notice(p["message"].string ?? "Something went wrong.", isError: true), date: .now))
+                    content: .notice(
+                        p["message"].string.map { HermesStatus.modelError($0) ?? $0 } ?? "Something went wrong.",
+                        isError: true), date: .now))
         default: break
         }
     }
@@ -805,7 +904,7 @@ public struct Transcript: Sendable, Equatable {
             if !text.isEmpty {
                 append(ChatItem(id: "st\(seq ?? items.count)", content: .notice(text, isError: false), date: .now))
             }
-        default: if isRunning, !text.isEmpty { activity = text }
+        default: if isRunning, !text.isEmpty { activity = HermesStatus.wait(text) ?? HermesStatus.strip(text) }
         }
     }
 
@@ -887,6 +986,22 @@ public struct Transcript: Sendable, Equatable {
         return out.reversed()
     }
 
+    /// The words Hermes said before its plan in this turn, first sentence only: what it is about to do.
+    public var planIntro: String? {
+        for i in items.reversed() {
+            switch i.content {
+            case .user: return nil
+            case .assistant(let text, _):
+                let line = WorkSubject.line(text)
+                guard !line.isEmpty else { continue }
+                let end = line.firstIndex { ".!?:".contains($0) }.map { line.index(after: $0) } ?? line.endIndex
+                return String(String(line[..<end]).prefix(160))
+            default: continue
+            }
+        }
+        return nil
+    }
+
     public var live: LiveStatus? {
         guard isRunning || !prompts.isEmpty else { return nil }
         let s = steps
@@ -894,9 +1009,14 @@ public struct Transcript: Sendable, Equatable {
         return LiveStatus(
             kind: current?.kind,
             text: !prompts.isEmpty
-                ? "Waiting for you" : current?.headline ?? (activity.isEmpty ? "Writing the answer" : activity),
+                ? "Waiting for you"
+                : current?.headline
+                    ?? (streamID != nil ? "Writing the answer" : activity.isEmpty ? "Thinking" : activity),
             steps: s.count, startedAt: turnStartedAt, helpers: agents.filter(\.isActive).count,
-            planDone: todos.filter { $0.status == "completed" }.count, planTotal: todos.count, waiting: !prompts.isEmpty
+            planDone: todos.filter { $0.status == "completed" }.count, planTotal: todos.count,
+            waiting: !prompts.isEmpty,
+            planNow: (todos.first(where: \.isCurrent) ?? todos.first { !$0.isDone && !$0.isSkipped })?.text,
+            stepStartedAt: current?.startedAt
         )
     }
 
@@ -1087,7 +1207,15 @@ extension Transcript {
     /// What the Lock Screen card says.
     public var cardStatus: String { cardStatus(now: .now) }
     public func cardStatus(now: Date) -> String {
-        if isRunning { return isStalled(now: now) ? workingText(now: now) : live?.text ?? "Writing" }
+        if isRunning {
+            if !prompts.isEmpty { return "Waiting for you" }
+            // The same few words the computer sends while the phone is locked: what kind of step, never its details.
+            if let r = steps.last(where: { $0.state == .running }) {
+                return WorkKind.glance(tool: r.name, action: r.detail)
+            }
+            if streamID != nil { return "Writing the answer" }
+            return activity.isEmpty ? "Thinking" : activity
+        }
         let n = agents.filter(\.isActive).count
         if n > 0, isBusy(now: now) { return n == 1 ? "1 helper working" : "\(n) helpers working" }
         if n > 0 { return "No activity for \(Int((quiet(now) / 60).rounded())) min" }

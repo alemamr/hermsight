@@ -181,7 +181,7 @@ def _cards(ctx):
     """Each step Hermes takes, for the Lock Screen card. An older Hermes without a hook just updates less."""
     for name, work in (("on_tool_start", live.step), ("post_tool_call", live.stepped),
                        ("pre_api_request", live.asking), ("post_api_request", live.answered),
-                       ("api_request_error", live.answered)):
+                       ("api_request_error", live.failed)):
         try:
             ctx.register_hook(name, _quietly(work))
         except Exception as ex:

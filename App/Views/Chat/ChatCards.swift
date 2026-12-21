@@ -52,39 +52,127 @@ struct AsideCard: View {
     }
 }
 
+/// Hermes's own plan for the task, kept current as it works: each step with where it stands, and under them what
+/// is happening right now. When the turn ends it folds into one line saying how it went.
 struct TodoCard: View {
     let todos: [TodoItem]
+    var intro: String? = nil
+    var live: LiveStatus? = nil
+    var running = true
+    var details: () -> Void = {}
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        let done = todos.filter { $0.status == "completed" }.count
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Plan", systemImage: "checklist").font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("\(done) of \(todos.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            ProgressView(value: Double(done), total: Double(max(todos.count, 1))).tint(.green).accessibilityHidden(true)
-            ForEach(todos) { t in
-                let finished = t.status == "completed"
-                let active = t.status == "in_progress"
-                Label {
-                    Text(t.text)
-                        .strikethrough(finished)
-                        .foregroundStyle(finished ? .secondary : .primary)
-                        .fontWeight(active ? .semibold : .regular)
-                } icon: {
-                    Image(systemName: finished ? "checkmark.circle.fill" : active ? "circle.dotted" : "circle")
-                        .foregroundStyle(
-                            finished ? AnyShapeStyle(.green) : active ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)
-                        )
-                        .symbolEffect(.rotate, options: .repeating, isActive: active)
+        let done = todos.filter(\.isDone).count
+        if !running && !open {
+            Button {
+                withAnimation(.snappy) { open = true }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: done == todos.count ? "checkmark.circle.fill" : "list.bullet.circle")
+                        .foregroundStyle(done == todos.count ? .green : .secondary)
+                    Text(done == todos.count ? "All \(todos.count) steps done" : "\(done) of \(todos.count) steps done")
+                        .font(.subheadline)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
-                .font(.subheadline)
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("plan.summary")
+        } else {
+            card(done)
+        }
+    }
+
+    private func card(_ done: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let intro, !intro.isEmpty {
+                Text(intro).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(todos) { t in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        mark(t).frame(width: 20)
+                        Text(t.text)
+                            .font(.subheadline.weight(t.isCurrent ? .semibold : .regular))
+                            .foregroundStyle(t.isDone || t.isSkipped ? .secondary : .primary)
+                            .strikethrough(t.isSkipped)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .opacity(t.isDone ? 0.7 : 1)
+                    .transition(
+                        .asymmetric(insertion: .push(from: .bottom).combined(with: .opacity), removal: .opacity)
+                    )
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(
+                        t.isDone ? "Done" : t.isCurrent ? "Under way" : t.isSkipped ? "Skipped" : "Not started")
+                }
+            }
+            .animation(still ? nil : .snappy, value: todos)
+            if running, let live {
+                Button(action: details) {
+                    HStack(spacing: 8) {
+                        Text(live.text).font(.subheadline).lineLimit(1).contentTransition(.opacity)
+                        Spacer(minLength: 8)
+                        if let s = live.stepStartedAt ?? live.startedAt {
+                            Text(timerInterval: s...Date.distantFuture, countsDown: false)
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                        }
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows everything Hermes is doing")
+            }
+            if !running {
+                Button("Fold away") { withAnimation(.snappy) { open = false } }.font(.footnote)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20))
+        .accessibilityIdentifier("plan.card")
+    }
+
+    @ViewBuilder private func mark(_ t: TodoItem) -> some View {
+        if t.isDone {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        } else if t.isSkipped {
+            Image(systemName: "minus.circle").foregroundStyle(.secondary)
+        } else if t.isCurrent && running {
+            ProgressView().controlSize(.small)
+        } else if t.isCurrent {
+            Image(systemName: "circle.circle").foregroundStyle(.orange)
+        } else {
+            Image(systemName: "circle.dashed").foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// While Hermes works through a plan, how far along, at the top of the chat.
+struct PlanBar: View {
+    let live: LiveStatus
+
+    var body: some View {
+        if let line = live.planLine {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(line).font(.footnote.weight(.medium)).lineLimit(1).contentTransition(.opacity)
+                ProgressView(value: Double(live.planDone), total: Double(max(live.planTotal, 1)))
+                    .tint(.accentColor)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(.bar)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("plan.bar")
+        }
     }
 }
 
@@ -166,5 +254,28 @@ struct HelpersCard: View {
         }
         .buttonStyle(Pressable())
         .accessibilityHint("Shows what each one is doing")
+    }
+}
+
+/// Hermes is clicking and typing on the Mac's own screen. There is no browser of its own to watch or take over, so
+/// none is offered; it says how to stop it instead.
+struct ScreenNote: View {
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Hermes is using your Mac’s screen").font(.subheadline.weight(.semibold))
+                Text(
+                    "It clicks and types in your apps itself, so there’s nothing to take over from here. Tap Stop to end it."
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: {
+            Image(systemName: "cursorarrow.rays").foregroundStyle(.purple)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("screen.note")
     }
 }

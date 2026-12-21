@@ -200,6 +200,104 @@ import XCTest
         pick(a, "Ask me", config: "manual")
     }
 
+    // MARK: Hermes's plan
+
+    /// When the lab handed Hermes each todo write, read from the lab's own log.
+    private func planWrites() -> [Date] {
+        let text = (try? String(contentsOfFile: home + "/steps.log", encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").compactMap { line -> Date? in
+            let p = line.split(separator: " ")
+            guard p.count == 2, p[1] == "todo_list", let t = Double(p[0]) else { return nil }
+            return Date(timeIntervalSince1970: t)
+        }
+    }
+
+    /// Hermes writes a five-step plan and works through it over about half a minute, adding a step halfway. Each
+    /// change is on screen within a second of Hermes making it, and nothing already checked comes unchecked.
+    func testTheChecklistFollowsHermesWithinASecond() throws {
+        let a = try launch()
+        let before = planWrites().count
+        say(
+            a,
+            "Set up monetization for my game. DO PLAN >Open the dashboard | Find Monetization | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | >Find Monetization | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | >Check the store page | Add a pass | Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | +Check the store page | +Add a pass | >Set the price | Publish ;; WAIT 6 ;; PLAN +Open the dashboard | +Find Monetization | +Check the store page | +Add a pass | +Set the price | +Publish ;; SAY Monetization is set up."
+        )
+        let card =
+            a.otherElements["plan.card"].exists
+            ? a.otherElements["plan.card"] : a.descendants(matching: .any)["plan.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 30), "the plan shows in the chat")
+        let expected = ["0 of 5", "1 of 5", "2 of 6", "4 of 6"]
+        for (n, words) in expected.enumerated() {
+            let bar = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words))
+                .firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 20), "the chat says \(words)")
+            let seen = Date.now
+            let writes = planWrites().dropFirst(before)
+            XCTAssertGreaterThan(writes.count, n, "the lab handed out write \(n + 1)")
+            if writes.count > n {
+                let lag = seen.timeIntervalSince(writes[writes.startIndex + n])
+                XCTAssertLessThan(lag, 1.0, "\(words) on screen \(String(format: "%.2f", lag)) s after Hermes wrote it")
+            }
+            shot("plan-\(n + 1)-\(words.replacingOccurrences(of: " ", with: "-"))")
+            if n == 2 {
+                // The step added halfway sits in the plan, and the two done before it are still checked.
+                XCTAssertTrue(a.staticTexts["Check the store page"].exists, "the added step")
+                XCTAssertTrue(
+                    a.descendants(matching: .any).matching(
+                        NSPredicate(format: "label CONTAINS 'Open the dashboard' AND value == 'Done'")
+                    ).firstMatch.exists,
+                    "checked before the plan changed, still checked")
+            }
+        }
+        let summary = a.descendants(matching: .any)["plan.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 30), "when the turn ends it folds into one line")
+        XCTAssertTrue(summary.label.contains("All 6 steps done"), summary.label)
+        shot("plan-6-folded")
+    }
+
+    // MARK: The browser Hermes is pointed at
+
+    private func shows(_ e: XCUIElement, _ value: String, _ seconds: Double) -> Bool {
+        let p = NSPredicate(format: "value == %@", value)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: seconds)
+            == .completed
+    }
+
+    /// Hermes set to drive a Chrome that was started by itself with a DevTools port, the way the owner's Mac runs
+    /// one (browser.cdp_url). Run with LAB_CDP=<that port> as well, and that Chrome running.
+    func testTakeControlOfTheChromeHermesIsPointedAt() throws {
+        let port = ProcessInfo.processInfo.environment["LAB_CDP"] ?? ""
+        try XCTSkipIf(port.isEmpty, "needs LAB_CDP and a Chrome with that DevTools port")
+        let a = try launch()
+        say(a, "Sign me in on the careers site. DO BROWSE sign-in ;; WAIT 60 ;; SAY Thanks, carrying on.")
+        let card = a.buttons["browser.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "the chat shows the browser while Hermes is in it")
+        shot("cdp-1-chat-shows-the-browser")
+        card.tap()
+        let page = a.images["browser.page"]
+        XCTAssertTrue(page.waitForExistence(timeout: 15))
+        XCTAssertTrue(
+            shows(page, "Confirm it’s you", 15), "the live picture is that Chrome's page")
+        shot("cdp-2-watching")
+        a.buttons["Take control"].tap()
+        XCTAssertTrue(a.buttons["Give back control"].waitForExistence(timeout: 8), "control is the person's")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        let field = a.textFields["browser.type"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "a tap on the code field raises the keyboard")
+        field.typeText("482913")
+        a.buttons["Press Enter"].tap()
+        XCTAssertTrue(shows(page, "You’re signed in", 15), "the typing reached the page")
+        shot("cdp-3-typed-into-that-chrome")
+        // That Chrome itself says so, not only the picture of it.
+        let titles =
+            (try? String(contentsOf: URL(string: "http://127.0.0.1:\(port)/json/list")!, encoding: .utf8)) ?? ""
+        XCTAssertTrue(titles.contains("Signed in · Northwind Careers"), "Chrome's own tab title changed")
+        a.buttons["Give back control"].firstMatch.tap()
+        let back = a.buttons["browser.handback"]
+        if back.waitForExistence(timeout: 5) { back.tap() }
+        XCTAssertTrue(a.buttons["Take control"].waitForExistence(timeout: 10), "handed back to Hermes")
+        shot("cdp-4-handed-back")
+    }
+
     // MARK: From the Lock Screen
 
     override func tearDown() async throws {

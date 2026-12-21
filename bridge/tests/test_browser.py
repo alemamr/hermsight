@@ -163,15 +163,26 @@ class WhoHasIt(unittest.TestCase):
         self.assertNotIn("Sam", json.dumps(seen), "what it typed or opened is not passed on, only that it was working")
         self.assertIsNone(B.doing(now=NOW + 3600), "an hour on, that is old news")
 
-    def test_only_hermes_own_browser_never_the_persons(self):
+    def test_the_browsers_hermes_drives_and_nothing_else(self):
         home = pathlib.Path(tempfile.mkdtemp())
-        (home / "config.yaml").write_text("browser:\n  use_real_profile: true\n", "utf-8")
-        with self.assertRaises(B.Wrong) as ex:
-            B.doors(home)
-        self.assertIn("your own Chrome", str(ex.exception))
-        self.assertIn("your own Chrome", B.status({}, home=home)["why"], "and the app is told why there is no view")
         (home / "config.yaml").write_text("browser:\n  use_real_profile: false\n", "utf-8")
-        self.assertEqual(B.doors(home), [], "its own browser, and it isn't running")
+        self.assertEqual(B.doors(home), [], "nothing running")
+        # Set to use the person's own browser, Hermes runs a copy of their profile in its own folder.
+        copy = home / "browser-profile" / "chrome"
+        copy.mkdir(parents=True)
+        (copy / "DevToolsActivePort").write_text("51234\n/devtools/browser/copy\n", "utf-8")
+        self.assertEqual(B.doors(home), [(51234, "/devtools/browser/copy")])
+        # Pointed at a Chrome on this computer, that one comes first, by the door it names itself.
+        (home / "config.yaml").write_text("browser:\n  cdp_url: http://127.0.0.1:9222\n", "utf-8")
+        real_ask = B._ask
+        B._ask = lambda port, what, timeout=4.0: (
+            {"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser/real"} if port == 9222 else {})
+        try:
+            self.assertEqual(B.doors(home)[0], (9222, "/devtools/browser/real"))
+            (home / "config.yaml").write_text("browser:\n  cdp_url: http://203.0.113.9:9222\n", "utf-8")
+            self.assertNotIn(9222, [p for p, _ in B.doors(home)], "a browser elsewhere is never reached")
+        finally:
+            B._ask = real_ask
         shutil.rmtree(home, ignore_errors=True)
 
     def test_it_looks_where_hermes_keeps_its_browsers_and_nowhere_else(self):

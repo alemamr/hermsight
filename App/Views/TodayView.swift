@@ -236,6 +236,11 @@ private struct RunningSection: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
+                                    if state.isWorking, let l = live, let line = l.planLine {
+                                        ProgressView(value: Double(l.planDone), total: Double(max(l.planTotal, 1))) {
+                                            Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
                                 }
                             }
                             .accessibilityElement(children: .combine)

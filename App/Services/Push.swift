@@ -237,6 +237,32 @@ import UserNotifications
         }
     }
 
+    /// Tells the computer where to send one Lock Screen card's updates, so the card stays true while the phone is
+    /// locked: the card's own push address, sealed by the relay like the phone's, or the raw one when this
+    /// computer sends with the person's own Apple key. The plugin removes the file when the card ends.
+    func registerCard(activity: String, session: String, token: String, steps: Int) async {
+        guard let api = app.api, PairLink.plainID(activity) else { return }
+        var d: [String: JSONValue] = [
+            "session": .string(session), "device": .string(fileID), "steps": .number(Double(steps)),
+            "previews": .bool(UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true),
+        ]
+        if let url = AlertRelay.url, let a = try? await RelayAddress.register(url, token: token, sandbox: Self.sandbox)
+        {
+            d["relay"] = ["url": .string(url.absoluteString), "address": .string(a.address)]
+        }
+        if macHasApple {
+            d["apns"] = [
+                "token": .string(token), "environment": .string(Self.sandbox ? "sandbox" : "production"),
+                "topic": .string((Bundle.main.bundleIdentifier ?? "") + ".push-type.liveactivity"),
+            ]
+        }
+        guard d["relay"] != nil || d["apns"] != nil else { return }
+        try? await api.makeDirectory("~/.hermes/hermsight/live")
+        try? await api.writeText(
+            "~/.hermes/hermsight/live/\(activity).json",
+            String(decoding: JSONValue.object(d).data(pretty: true), as: UTF8.self))
+    }
+
     private func registerRemote() {
         #if DEBUG
             // The Simulator can't get a real push token.

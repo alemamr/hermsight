@@ -34,8 +34,19 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         var status: String, step: Int, finished: Bool, waiting: Bool
         /// When what is waiting is an approval the card itself can answer: what it is in plain words, and which one.
         var ask: String? = nil, prompt: String? = nil, generation: Int? = nil
-        /// Hermes says it is running, but nothing has come from the computer for a while.
+        /// The computer says the turn is open but nothing is running or being thought about, and hasn't been for a
+        /// while. Only the computer can know that, so only its updates say it.
         var quiet: Bool? = nil
+        /// When the computer was last heard from about this chat, in seconds since 1970.
+        var since: Double? = nil
+        /// Hermes's own plan for the task, when it keeps one: how far along, and the step under way.
+        var planDone: Int? = nil, planTotal: Int? = nil, planNow: String? = nil
+
+        var heard: Date? { since.map { Date(timeIntervalSince1970: $0) } }
+        var progress: Double? {
+            guard let n = planTotal, n > 0 else { return nil }
+            return Double(planDone ?? 0) / Double(n)
+        }
     }
     var title: String, sessionID: String, startedAt: Date
 }

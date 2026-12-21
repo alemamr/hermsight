@@ -52,7 +52,7 @@ KINDS = (  # the first rule that matches a tool name wins; the same table as the
     ("Asking you", ("clarify",)),
     ("Updating automations", ("cronjob", "cron")),
     ("Sending a message", ("send_message", "message", "react_to_message")),
-    ("Updating the plan", ("todo",)),
+    ("Updating the plan", ("todo", "todo_list")),
     ("Preparing audio", ("text_to_speech", "tts", "transcribe")),
     ("Using a connected app", ("tool_call",)),
     ("Using your phone’s app", ("phone_overview", "phone_save", "phone_remove", "phone_notify")),
@@ -89,6 +89,31 @@ def _card(session_id) -> dict | None:
     return _CARDS.get(str(session_id or ""))
 
 
+def _key(text) -> str:
+    return "".join(ch for ch in str(text).lower() if ch.isalnum())
+
+
+def plan(old: list[dict], new: list, merge: bool) -> list[dict]:
+    """Hermes's plan after a write, the way the app works it out: a step already checked stays checked."""
+    items = [{"id": str(x.get("id", i)), "text": str(x.get("content") or x.get("text") or ""),
+              "status": str(x.get("status") or "pending")} for i, x in enumerate(new) if isinstance(x, dict)]
+    if merge:
+        out = [dict(x) for x in old]
+        for n in items:
+            i = next((j for j, o in enumerate(out) if o["id"] == n["id"]), None)
+            if i is None:
+                out.append(n)
+            else:
+                out[i] = n
+    else:
+        out = items
+    done = {_key(x["text"]) for x in old if x["status"] == "completed"}
+    for x in out:
+        if x["status"] not in ("completed", "cancelled", "canceled", "skipped", "failed") and _key(x["text"]) in done:
+            x["status"] = "completed"
+    return out
+
+
 def turn(session_id: str, now: float | None = None) -> None:
     """A turn of the person's own began. Helpers never get here: their steps are part of the step that started
     them."""
@@ -120,6 +145,8 @@ def step(tool_name: str = "", args=None, session_id: str = "", now: float | None
         c["tools"] += 1
         c["status"] = glance(tool_name, args)
         c["since"] = now or time.time()
+        if tool_name in ("todo", "todo_list") and isinstance(args, dict) and isinstance(args.get("todos"), list):
+            c["plan"] = plan(c.get("plan") or [], args["todos"], bool(args.get("merge")))
 
 
 def stepped(session_id: str = "", now: float | None = None, **_) -> None:
@@ -140,6 +167,8 @@ def asking(session_id: str = "", now: float | None = None, **_) -> None:
         if c and c["open"]:
             c["api"] += 1
             c["since"] = now or time.time()
+            if not c["tools"]:
+                c["status"] = "Thinking"
 
 
 def answered(session_id: str = "", now: float | None = None, **_) -> None:
@@ -148,6 +177,30 @@ def answered(session_id: str = "", now: float | None = None, **_) -> None:
         if c and c["open"]:
             c["api"] = max(0, c["api"] - 1)
             c["since"] = now or time.time()
+
+
+def failed(session_id: str = "", retry_count=None, max_retries=None, retryable=None, error=None, now=None, **_) -> None:
+    """A call to the model failed and Hermes will try again: the card says so, as Hermes's own window does, with the
+    try it is on. What the model's service said stays on the computer, except an out-of-memory refusal, which the
+    person can do something about."""
+    with _LOCK:
+        c = _card(session_id)
+        if not c or not c["open"]:
+            return
+        c["api"] = max(0, c["api"] - 1)
+        c["since"] = now or time.time()
+        msg = str((error or {}).get("message") if isinstance(error, dict) else error or "").lower()
+        why = ": out of memory on your computer" if "memory guard" in msg or "prefill would require" in msg else ""
+        try:
+            n, m = int(retry_count or 0), int(max_retries or 0)
+        except (TypeError, ValueError):
+            n = m = 0
+        if retryable is False:
+            c["status"] = "The model refused the request" + why
+        elif m:
+            c["status"] = f"Waiting for the model{why}, retrying (try {min(n + 1, m)} of {m})"
+        else:
+            c["status"] = f"Waiting for the model{why}, retrying"
 
 
 def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False) -> None:
@@ -177,10 +230,19 @@ def end(session_id: str, how: str) -> None:
 
 # ---- what the card is told ---------------------------------------------------------------------------------------
 
-def state(c: dict, now: float) -> dict:
-    """The card's content state, exactly as the app's RunActivityAttributes.ContentState reads it."""
+def state(c: dict, now: float, previews: bool = False) -> dict:
+    """The card's content state, exactly as the app's RunActivityAttributes.ContentState reads it. The step of the
+    plan is named only when every phone this card is on shows what alerts say."""
     s = {"status": c["end"] or c["status"], "step": int(c["steps"]) + int(c.get("base") or 0), "finished": not c["open"],
          "waiting": bool(c["waiting"]), "since": round(c["since"], 3)}
+    p = [x for x in c.get("plan") or [] if x["text"]]
+    if p:
+        s["planDone"] = sum(x["status"] == "completed" for x in p)
+        s["planTotal"] = len(p)
+        current = next((x for x in p if x["status"] == "in_progress"), None) or next(
+            (x for x in p if x["status"] not in ("completed", "cancelled", "canceled", "skipped", "failed")), None)
+        if previews and current:
+            s["planNow"] = current["text"][:80]
     w = c["waiting"]
     if w and w["approval"] and w["prompt"]:
         # The card can answer it. What it asks is in the locked alert sent with it; the card only says that it asks.
@@ -278,7 +340,7 @@ def tick(root: Path, deliver, now: float | None = None) -> None:
             if c.get("adopted") and "base" not in c:
                 c["base"] = max((int(d.get("steps") or 0) for _, d in ways if isinstance(d.get("steps"), int)),
                                 default=0)
-            s = state(c, now)
+            s = state(c, now, previews=all(d.get("previews") is True for _, d in ways))
             if not c["open"]:
                 due.append((sid, "end", s, ways))
             elif s != c["sent"] and (now - c["sent_at"] >= EVERY or s["waiting"] != (c["sent"] or {}).get("waiting")):

@@ -13,7 +13,13 @@ struct ChatView: View {
     var body: some View {
         @Bindable var router = app.router
         MessageList(store: store, atBottom: $atBottom, jump: jump)
-            .safeAreaInset(edge: .top, spacing: 0) { ConnectionBar() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    ConnectionBar()
+                    // The plan stays in view while Hermes works through it, wherever the chat is scrolled.
+                    if store.transcript.isRunning, let l = store.transcript.live, l.planTotal > 0 { PlanBar(live: l) }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
                     if Speaker.shared.isSpeaking, !Talk.shared.isOn(in: store) { ReadingBar() }

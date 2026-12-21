@@ -196,14 +196,69 @@ async function push(req, env, send) {
   }
 }
 
+// The Lock Screen card's fields, as the app reads them. Anything else is refused, so the relay carries only what
+// the card shows: a few plain words, counts, flags, times and ids.
+const CARD = {
+  status: 'string', step: 'number', finished: 'boolean', waiting: 'boolean', quiet: 'boolean', since: 'number',
+  planDone: 'number', planTotal: 'number', planNow: 'string', ask: 'string', prompt: 'string', generation: 'number',
+}
+
+async function live(req, env, send) {
+  const v = await body(req)
+  const s = v && v.state
+  if (!v || typeof v.to !== 'string' || v.to.length > 600 || !['update', 'end'].includes(v.event))
+    return json(400, { error: 'bad request' })
+  if (!s || typeof s !== 'object' || Array.isArray(s) || JSON.stringify(s).length > 1500)
+    return json(400, { error: 'bad card' })
+  for (const [k, x] of Object.entries(s)) {
+    if (CARD[k] !== typeof x || (typeof x === 'string' && x.length > 160)) return json(400, { error: 'bad card' })
+  }
+  for (const k of ['status', 'step', 'finished', 'waiting'])
+    if (!(k in s)) return json(400, { error: 'bad card' })
+  const d = await openAddress(env, v.to)
+  if (!d) return json(410, { error: 'unknown address' })
+  if (!(await room(env.PUSH_LIMIT, 'l' + (await hash(d.t))))) return json(429, { error: 'too many updates' })
+  const now = Math.floor(Date.now() / 1000)
+  const when = n => (Number.isFinite(n) && n > now - 60 && n < now + 86400 ? Math.floor(n) : undefined)
+  const aps = { timestamp: Number.isFinite(v.ts) ? Math.floor(v.ts) : now, event: v.event, 'content-state': s }
+  if (when(v.stale)) aps['stale-date'] = when(v.stale)
+  if (v.event === 'end' && when(v.dismiss)) aps['dismissal-date'] = when(v.dismiss)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await send(
+      d.s ? 'api.sandbox.push.apple.com' : 'api.push.apple.com',
+      d.t,
+      {
+        authorization: 'bearer ' + (await providerToken(env)),
+        'apns-topic': env.APNS_TOPIC + '.push-type.liveactivity',
+        'apns-push-type': 'liveactivity',
+        // Each step at the lower priority, which iOS doesn't ration; an answer needed or the end at once.
+        'apns-priority': v.urgent === true ? '10' : '5',
+        'apns-expiration': String(now + 600),
+      },
+      JSON.stringify({ aps }),
+    )
+    if (r.status === 200) return json(200, { ok: true })
+    const why = r.reason || ''
+    if (r.status === 403 && /ProviderToken/.test(why) && attempt === 0) {
+      forgetToken()
+      continue
+    }
+    if (r.status === 410 || ['BadDeviceToken', 'DeviceTokenNotForTopic', 'Unregistered', 'ExpiredToken'].includes(why))
+      return json(410, { error: 'this card is over' })
+    if (r.status === 429) return json(429, { error: 'too many updates' })
+    return json(503, { error: 'Apple answered ' + r.status + (why ? ' ' + String(why).slice(0, 60) : '') })
+  }
+}
+
 export async function handle(req, env, send) {
   try {
     const u = new URL(req.url)
     if (req.method === 'GET' && u.pathname === '/')
-      return json(200, { service: 'hermsight-relay', version: 1 })
+      return json(200, { service: 'hermsight-relay', version: 2 })
     if (req.method !== 'POST') return json(404, { error: 'not found' })
     if (u.pathname === '/v1/register') return await register(req, env)
     if (u.pathname === '/v1/push') return await push(req, env, send)
+    if (u.pathname === '/v1/live') return await live(req, env, send)
     return json(404, { error: 'not found' })
   } catch {
     // Nothing is written down, not even that it failed. The computer that sent this tries again.

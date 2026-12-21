@@ -44,6 +44,7 @@ public enum CommandExplainer {
 
     /// One line, for an alert: "List files in jobsearch, then run a short Python script".
     public static func summary(_ command: String) -> String {
+        if let s = screen(command) { return s }
         let steps = explain(command)
         guard let first = steps.first else { return "" }
         var said = [first.text]
@@ -63,6 +64,61 @@ public enum CommandExplainer {
         }
         let more = steps.count > 3 ? ", and \(steps.count - 3) more" : ""
         return said.joined(separator: ", then ") + more
+    }
+
+    /// What Hermes asks to do on the Mac's own screen, from the line its computer_use tool writes for the approval
+    /// ("computer_use: scroll down x4", "Allow computer_use to perform `type`?").
+    public static func screen(_ line: String) -> String? {
+        var s = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ask = "Allow computer_use to perform `"
+        if s.hasPrefix(ask) {
+            s = String(s.dropFirst(ask.count)).replacingOccurrences(of: "`", with: "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "? "))
+        } else if s.hasPrefix("computer_use:") {
+            s = String(s.dropFirst("computer_use:".count)).trimmingCharacters(in: .whitespaces)
+        } else if s.hasPrefix("computer_use ") {
+            s = String(s.dropFirst("computer_use ".count))
+        } else {
+            return nil
+        }
+        s = s.replacingOccurrences(of: " [FOREGROUND — briefly raises the window / changes focus]", with: "")
+        let words = s.split(separator: " ", maxSplits: 1).map(String.init)
+        let action = words.first ?? ""
+        let rest = words.count > 1 ? words[1] : ""
+        func quoted(_ x: String) -> String {
+            var t = x.trimmingCharacters(in: .whitespaces)
+            if t.hasSuffix("...") { t = String(t.dropLast(3)) + "…" }
+            for q in ["'", "\""] where t.hasPrefix(q) {
+                t.removeFirst()
+                if let e = t.lastIndex(of: Character(q)) { t.removeSubrange(e...) }
+            }
+            return t
+        }
+        switch action {
+        case "scroll":
+            let dir = rest.split(separator: " ").first.map(String.init) ?? ""
+            return ["up", "down", "left", "right"].contains(dir)
+                ? "Scroll \(dir) on the screen" : "Scroll on the screen"
+        case "click": return "Click on the screen"
+        case "double_click": return "Double-click on the screen"
+        case "right_click": return "Right-click on the screen"
+        case "middle_click": return "Click on the screen"
+        case "drag": return "Drag on the screen"
+        case "type":
+            let text = quoted(rest)
+            return text.isEmpty ? "Type on the screen" : "Type “\(text)”"
+        case "key":
+            let keys = quoted(rest)
+            return keys.isEmpty ? "Press keys" : "Press \(keys)"
+        case "set_value": return "Choose an option on the screen"
+        case "focus":
+            let app = quoted(rest.replacingOccurrences(of: " (raise)", with: ""))
+            return app.isEmpty ? "Switch apps" : "Switch to \(app)"
+        case "focus_app": return "Switch apps"
+        case "wait": return "Wait for the page"
+        case "capture": return "Look at the screen"
+        default: return "Use the screen"
+        }
     }
 
     public static func risk(_ command: String) -> Risk { explain(command).map(\.risk).max() ?? .reads }

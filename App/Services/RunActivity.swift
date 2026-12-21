@@ -28,7 +28,15 @@ final class RunActivity {
             }.count
         var state = RunActivityAttributes.ContentState(
             status: t.cardStatus, step: steps, finished: !t.isBusy, waiting: !t.prompts.isEmpty)
-        state.quiet = t.isStalled() ? true : nil
+        // Whether nothing is happening is the computer's to say: it knows what is running. The phone only says when
+        // it last heard, and the card says that once it is out of date.
+        state.since = t.lastActivity?.timeIntervalSince1970
+        if let l = t.live, l.planTotal > 0 {
+            let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
+            state.planDone = l.planDone
+            state.planTotal = l.planTotal
+            state.planNow = preview ? l.planNow.map { String($0.prefix(80)) } : nil
+        }
         // An approval can be answered on the card itself. Its words are shown only if previews are allowed.
         if let p = t.prompts.first, case .approval = p.kind, case .prompt(let generation) = p.route {
             let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
@@ -52,20 +60,32 @@ final class RunActivity {
         let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
         let attrs = RunActivityAttributes(title: preview ? s.title : "Hermes", sessionID: sid, startedAt: .now)
         let made = try? Activity.request(
-            attributes: attrs, content: .init(state: state, staleDate: .now.addingTimeInterval(15 * 60)))
-        if let made { cards[s.id] = Card(id: made.id, last: state) }
+            attributes: attrs, content: .init(state: state, staleDate: .now.addingTimeInterval(Self.freshFor)),
+            pushType: .token)
+        if let made {
+            cards[s.id] = Card(id: made.id, last: state)
+            // The computer keeps the card current while the phone is locked, through this address.
+            Task { [steps] in
+                for await data in made.pushTokenUpdates {
+                    let token = data.map { String(format: "%02x", $0) }.joined()
+                    await AppModel.shared.push.registerCard(
+                        activity: made.id, session: sid, token: token, steps: steps)
+                }
+            }
+        }
     }
 
-    /// Marked out of date two minutes after the computer last said anything, so even a card the app can't redraw
-    /// stops looking busy.
+    /// How long a card the app drew stays current. The computer's own updates renew it while Hermes works; with
+    /// none coming, the card then says when it last heard.
+    static let freshFor: TimeInterval = 180
+
     nonisolated private static func push(
         _ id: String, _ s: RunActivityAttributes.ContentState, quietBy last: Date?
     )
         async
     {
-        let stale = (last ?? .now).addingTimeInterval(Transcript.quietAfter)
         for a in Activity<RunActivityAttributes>.activities where a.id == id {
-            await a.update(.init(state: s, staleDate: max(stale, .now.addingTimeInterval(5))))
+            await a.update(.init(state: s, staleDate: .now.addingTimeInterval(freshFor)))
         }
     }
 

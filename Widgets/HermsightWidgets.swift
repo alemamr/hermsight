@@ -248,24 +248,27 @@ struct RunLiveActivity: Widget {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
-                    Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
+                    Image(systemName: Self.icon(c.state, stale: c.isStale))
                         .font(.title2)
-                        .foregroundStyle(c.state.waiting ? .orange : c.state.finished ? .green : .accentColor)
+                        .foregroundStyle(Self.tint(c.state, stale: c.isStale))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.attributes.title).font(.headline).lineLimit(1)
-                        Text(
-                            c.isStale
-                                ? "Open the app for the latest" : c.state.waiting ? "Needs your answer" : c.state.status
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        Self.line(c.state, stale: c.isStale)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                     Spacer()
                     if !c.state.finished, !c.isStale, c.state.quiet != true {
                         Text(c.attributes.startedAt, style: .timer)
                             .font(.subheadline.monospacedDigit())
                             .frame(width: 56, alignment: .trailing)
+                    }
+                }
+                if let p = c.state.progress, !c.state.waiting {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: p).tint(c.state.finished ? .green : .accentColor)
+                        Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 if !c.isStale, let prompt = c.state.prompt, let generation = c.state.generation {
@@ -295,10 +298,10 @@ struct RunLiveActivity: Widget {
         } dynamicIsland: { c in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true)).font(.title2)
+                    Image(systemName: Self.icon(c.state, stale: c.isStale)).font(.title2)
+                        .foregroundStyle(Self.tint(c.state, stale: c.isStale))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    // Out of date, it stops counting: a clock that keeps going looks like work going on.
                     if !c.state.finished, !c.isStale, c.state.quiet != true {
                         Text(c.attributes.startedAt, style: .timer)
                             .monospacedDigit()
@@ -306,34 +309,85 @@ struct RunLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(c.attributes.title)
                             .font(.headline)
                             .lineLimit(1)
-                        Text(
-                            c.isStale
-                                ? "Open the app for the latest" : c.state.waiting ? "Needs your answer" : c.state.status
-                        )
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        Self.line(c.state, stale: c.isStale)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if let p = c.state.progress, !c.state.waiting {
+                            ProgressView(value: p).tint(.accentColor)
+                            Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
+                Image(systemName: Self.icon(c.state, stale: c.isStale))
+                    .foregroundStyle(Self.tint(c.state, stale: c.isStale))
             } compactTrailing: {
-                if !c.isStale, c.state.quiet != true { Text("\(c.state.step)").monospacedDigit() }
+                Self.ring(c.state)
             } minimal: {
-                Image(systemName: icon(c.state, stale: c.isStale || c.state.quiet == true))
+                Self.ring(c.state)
             }
             .widgetURL(DeepLink.session(c.attributes.sessionID))
         }
     }
 
-    private func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
-        s.waiting
-            ? "hand.raised.fill"
-            : s.finished
-                ? (s.status == "Stopped" ? "stop.circle.fill" : "checkmark.circle.fill")
-                : stale ? "pause.circle" : "bolt.fill"
+    /// How far along, at a glance: the plan's share done around the count, or the step count alone.
+    @ViewBuilder static func ring(_ s: RunActivityAttributes.ContentState) -> some View {
+        if s.waiting {
+            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+        } else if s.finished {
+            Image(systemName: icon(s)).foregroundStyle(tint(s))
+        } else if let p = s.progress {
+            ZStack {
+                Circle().stroke(.secondary.opacity(0.35), lineWidth: 2.5)
+                Circle().trim(from: 0, to: max(0.04, p)).stroke(.tint, style: .init(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(s.planDone ?? 0)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
+            }
+            .frame(width: 20, height: 20)
+        } else {
+            Text("\(s.step)").monospacedDigit()
+        }
+    }
+
+    /// What the card says. Out of date, it says when it last heard, with the step it last knew of.
+    @ViewBuilder static func line(_ s: RunActivityAttributes.ContentState, stale: Bool) -> some View {
+        if s.waiting {
+            Text("Needs your answer")
+        } else if s.finished {
+            Text(s.status)
+        } else if s.quiet == true, let h = s.heard {
+            Text("No activity for \(h, style: .relative)")
+        } else if stale, let h = s.heard {
+            Text("Last update \(h, style: .relative) ago · step \(s.step)")
+        } else if stale {
+            Text("\(s.status) · step \(s.step)")
+        } else {
+            Text(s.status)
+        }
+    }
+
+    static func plan(_ s: RunActivityAttributes.ContentState) -> String {
+        "\(s.planDone ?? 0) of \(s.planTotal ?? 0)" + (s.planNow.map { " · " + $0 } ?? "")
+    }
+
+    static func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
+        if s.waiting { return "hand.raised.fill" }
+        if s.finished {
+            return s.status == "Stopped"
+                ? "stop.circle.fill"
+                : s.status == "Didn’t finish" || s.status == "Didn't finish"
+                    ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+        }
+        return stale || s.quiet == true ? "clock" : "bolt.fill"
+    }
+
+    static func tint(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> Color {
+        if s.waiting { return .orange }
+        if s.finished { return s.status == "Done" ? .green : .secondary }
+        return stale || s.quiet == true ? .secondary : .accentColor
     }
 }

@@ -82,6 +82,16 @@ def _word(text):
         return {"board": rest}
     if w == "TOOL":
         return {"tool": {"name": rest.split()[0] if rest else "", "arguments": {}}}
+    if w == "PLAN":
+        # "PLAN +Open the dashboard | >Find Monetization | Add a pass": Hermes writes its todo list. + is done,
+        # > under way, - dropped, nothing yet to do.
+        marks = {"+": "completed", ">": "in_progress", "-": "cancelled"}
+        todos = []
+        for i, item in enumerate(x.strip() for x in rest.split("|") if x.strip()):
+            status = marks.get(item[0], "pending")
+            todos.append({"id": str(i + 1), "content": item[1:].strip() if item[0] in marks else item,
+                          "status": status})
+        return {"tool": {"name": "todo_list", "arguments": {"todos": todos}}}
     if w == "CODE":
         return {"code": rest or "the site"}
     if w == "BROWSE":

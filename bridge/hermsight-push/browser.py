@@ -6,9 +6,9 @@ refused with a line telling it the person is driving. Control goes back when the
 short while after the app stops asking, as it does when the phone is locked or the app is put away.
 
 What this may reach, and how:
-- Only the browsers Hermes runs for itself. They are found where Hermes keeps them: the profile folder its own
-  config names, or the throwaway profiles it makes under its own cache folder, one per chat. If Hermes has been
-  set to use the person's own Chrome profile, there is no view of it and no control.
+- Only the browsers Hermes drives. They are found where Hermes's config and folders say: the browser its
+  browser.cdp_url points at on this computer, the copy of the person's profile it runs when set to use their own
+  browser, the profile folder its config names, or the throwaway profiles it makes under its own cache folder.
 - Only on this computer: the browser's DevTools door on 127.0.0.1. That door is never opened to anything else.
 - Only for the app: these are plugin calls on the gateway's own signed-in connection. Nothing here goes through
   the alert relay, and nothing is written to disk. A picture lives until the next one replaces it on the phone.
@@ -191,7 +191,11 @@ def _config(home: Path) -> str:
     except OSError:
         return ""
     block = re.search(r"^browser:\n((?:[ \t].*\n|\n)+)", text + "\n", re.M)
-    return block.group(1) if block else ""
+    if block:
+        return block.group(1)
+    # Written on one line, as YAML also allows: browser: {cdp_url: "…", user_data_dir: …}
+    flow = re.search(r"^browser:\s*\{(.*)\}\s*$", text, re.M)
+    return "".join(f"  {x.strip()}\n" for x in flow.group(1).split(",")) if flow else ""
 
 
 def profile(home: Path) -> Path | None:
@@ -204,20 +208,38 @@ def profile(home: Path) -> Path | None:
     return place if place.is_absolute() else home / place
 
 
-def doors(home: Path) -> list[tuple[int, str]]:
-    """The DevTools doors of the browsers Hermes keeps for itself, the newest first. Never the person's own Chrome.
-
-    With nothing named in its config, Hermes starts a fresh browser for each chat in a throwaway profile under its
-    own cache folder. With a profile named, every chat shares that one."""
-    if re.search(r"^\s+use_real_profile:\s*(true|yes|on)\s*$", _config(home), re.M | re.I):
-        raise Wrong("Hermes is set to use your own Chrome profile, so there is no view of it here. "
-                    "The view only ever shows the browser Hermes keeps for itself.")
-    places = [p for p in (profile(home), home / "agent-browser-profile") if p]
+def cdp(home: Path) -> tuple[int, str] | None:
+    """The browser Hermes's config points it at with browser.cdp_url, when that is on this computer: its port, and
+    the path of its DevTools door as the browser itself says it. Anything not on 127.0.0.1 or localhost is left
+    alone."""
+    m = re.search(r"^\s+cdp_url:\s*['\"]?([^'\"\n#]+)", _config(home), re.M)
+    u = urlparse(m.group(1).strip()) if m else None
+    if not u or u.hostname not in ("127.0.0.1", "localhost") or not u.port:
+        return None
+    if u.scheme in ("ws", "wss") and u.path.startswith("/devtools/browser/"):
+        return u.port, u.path
     try:
-        places += [p for p in (home / "cache" / "browser" / "chromium").iterdir() if p.is_dir()]
-    except OSError:
-        pass
+        told = _ask(u.port, "version", timeout=2.0)
+        path = urlparse(str(told.get("webSocketDebuggerUrl") or "")).path
+    except (OSError, ValueError, AttributeError):
+        return None
+    return (u.port, path) if path.startswith("/devtools/browser/") else None
+
+
+def doors(home: Path) -> list[tuple[int, str]]:
+    """The DevTools doors of the browsers Hermes drives, the newest first: the one its config points it at, the
+    copy of the person's profile it runs when set to use their own browser, its shared profile, or the throwaway
+    profiles it makes per chat. Never the person's own browser window: Hermes doesn't drive that one."""
     found = {}
+    pointed = cdp(home)
+    if pointed:
+        found[pointed] = time.time() + 1  # what Hermes is told to use comes first
+    places = [p for p in (profile(home), home / "agent-browser-profile") if p]
+    for folder in (home / "browser-profile", home / "cache" / "browser" / "chromium"):
+        try:
+            places += [p for p in folder.iterdir() if p.is_dir()]
+        except OSError:
+            pass
     for place in places:
         try:
             note = place / "DevToolsActivePort"

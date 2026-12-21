@@ -125,6 +125,44 @@ class T(unittest.TestCase):
         c["api"] = 0
         self.assertTrue(self.live.state(c, 10_000)["quiet"])
 
+    def test_the_plan_rides_along_and_a_rewrite_keeps_checked_steps(self):
+        (self.root / "live" / "card.json").write_text(json.dumps(
+            {"session": "s1", "previews": True, "relay": {"url": "https://relay.example", "address": "x"}}))
+        self.c.hooks["pre_llm_call"](session_id="s1", turn_id="t1", user_message="go")
+        todo = lambda *xs: {"todos": [{"id": str(i), "content": c, "status": s} for i, (c, s) in enumerate(xs)]}
+        self.c.hooks["on_tool_start"](tool_name="todo_list", args=todo(("Open the dashboard", "completed"),
+                                                                 ("Find Monetization", "in_progress")), session_id="s1")
+        self.c.hooks["on_tool_start"](tool_name="todo_list", args=todo(("Find Monetization", "in_progress"),
+                                                                 ("Open the dashboard", "pending"),
+                                                                 ("Add a pass", "pending")), session_id="s1")
+        self.live.tick(self.root, self.deliver, now=1000)
+        s = self.sent[-1][1]
+        self.assertEqual((s["planDone"], s["planTotal"], s["planNow"]), (1, 3, "Find Monetization"))
+
+    def test_the_plan_step_is_not_named_when_previews_are_off(self):
+        self.route()
+        self.c.hooks["pre_llm_call"](session_id="s1", turn_id="t1", user_message="go")
+        self.c.hooks["on_tool_start"](tool_name="todo_list", args={"todos": [{"content": "Pay the rent", "status": "in_progress"}]},
+                                      session_id="s1")
+        self.live.tick(self.root, self.deliver, now=1000)
+        self.assertNotIn("planNow", self.sent[-1][1])
+        self.assertEqual(self.sent[-1][1]["planTotal"], 1)
+
+    def test_a_failed_model_call_says_so_with_the_try_it_is_on(self):
+        self.route()
+        self.c.hooks["pre_llm_call"](session_id="s1", turn_id="t1", user_message="go")
+        self.c.hooks["pre_api_request"](session_id="s1")
+        self.c.hooks["api_request_error"](session_id="s1", retry_count=0, max_retries=3, retryable=True,
+                                          error={"type": "BadRequestError", "message": "oMLX prefill memory guard: "
+                                                 "Prefill would require ~36.38 GB (limit 35.40 GB). Close other apps"})
+        self.live.tick(self.root, self.deliver, now=1000)
+        s = self.sent[-1][1]
+        self.assertEqual(s["status"], "Waiting for the model: out of memory on your computer, retrying (try 1 of 3)")
+        self.assertNotIn("36.38", json.dumps(s))
+        self.c.hooks["pre_api_request"](session_id="s1")
+        self.live.tick(self.root, self.deliver, now=1030)
+        self.assertEqual(self.sent[-1][1]["status"], "Thinking", "asking again, it is thinking again")
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

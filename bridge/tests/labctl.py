@@ -214,7 +214,7 @@ def up(a):
         p = subprocess.Popen([sys.executable, "-B", str(HERE / "lab.py")], env=env, stdout=out, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(folder))
     mark.write_text(json.dumps({"pid": p.pid, "port": a.port, "scenario": a.scenario or ""}), "utf-8")
-    end = time.time() + 240
+    end = time.time() + 60 + int(os.environ.get("LAB_PATIENCE", "180"))
     ready = None
     while time.time() < end and p.poll() is None and ready is None:
         time.sleep(1)

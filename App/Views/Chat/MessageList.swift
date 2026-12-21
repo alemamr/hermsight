@@ -54,9 +54,13 @@ struct MessageList: View {
                 if store.transcript.isRunning, let l = store.transcript.live, l.kind == nil {
                     LiveLine(status: l) { app.router.chatPanel = .activity }
                 }
-                if store.transcript.isRunning, !store.transcript.todos.isEmpty {
-                    TodoCard(todos: store.transcript.todos)
+                if !store.transcript.todos.isEmpty {
+                    TodoCard(
+                        todos: store.transcript.todos, intro: store.transcript.planIntro, live: store.transcript.live,
+                        running: store.transcript.isRunning
+                    ) { app.router.chatPanel = .activity }
                 }
+                if store.transcript.isRunning, store.transcript.live?.kind == .computer { ScreenNote() }
                 BrowserCard(store: store)
                     .padding(10)
                     .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gives the deployed relay its two secrets. Run it yourself, after the first `npx wrangler deploy`:
+# Gives the deployed relay its two secrets. Run it yourself, after the first `sh relay/deploy.sh`:
 # the push key goes from your disk to Cloudflare and nothing else reads it.
 #   sh relay/secrets.sh [path/to/your-push-key.p8]
 set -e

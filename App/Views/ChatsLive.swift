@@ -68,7 +68,7 @@ private struct LiveCard: View {
                 if let steps = t?.steps, !steps.isEmpty { StepDots(steps: steps) }
                 if let l = live, l.planTotal > 0 {
                     ProgressView(value: Double(l.planDone), total: Double(l.planTotal)) {
-                        Text("\(l.planDone) of \(l.planTotal) done").font(.caption).foregroundStyle(.secondary)
+                        Text(l.planLine ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .tint(.green)
                 }

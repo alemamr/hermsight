@@ -2,6 +2,10 @@
 
 ## Unreleased (1.0)
 
+- Hermes's own plan shows as a checklist in the chat as it works: each step checked off as it goes, what is happening right now with a timer, and one line saying how it went once the turn ends. A plan Hermes rewrites keeps the steps already done. "3 of 7 · Opening Monetization" with a bar shows in Chats, Today, the Lock Screen card and the Dynamic Island
+- The Lock Screen card stays current while the phone is locked: the computer sends each step to the card itself (plugin 1.16.0, through the relay). With nothing heard for a while it says when it last heard, never a pause sign, and only the computer, which knows, says there is no activity
+- Steps and approvals are in plain words everywhere: "Running a command" or what it does, never the command itself; "Waiting for the page", "Scroll down on the screen", "Type “…”"
+- When Hermes works on the Mac's own screen, the chat says so and offers no take-over it can't do. The live view and Take control work with a Chrome Hermes is pointed at with browser.cdp_url
 - Allow and Deny on an alert or the Lock Screen card now work after the phone has been asleep. iOS closes a sleeping app's connection without a word, so an answer from an alert always starts on a new one
 - Each use of an alert's buttons is noted on the phone and handed to the computer, where the plugin keeps the last 500 lines in `~/.hermes/hermsight/actions.jsonl`. Only ids, steps and errors, never what was asked
 - The permission picked in chat controls stays picked while a chat is running. It is saved as a setting, which Hermes takes at any time

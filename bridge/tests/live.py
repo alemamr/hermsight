@@ -275,7 +275,7 @@ def gateway():
         if p.poll() is not None:
             raise AssertionError(f"the gateway ended with {p.returncode}")
         return pair.alive(f"http://127.0.0.1:{PORT}")
-    wait("the gateway", up, 180)
+    wait("the gateway", up, int(os.environ.get("LAB_PATIENCE", "180")))
     print(f"      Hermes has loaded the plugin {settled()} time(s)", flush=True)
     return p
 

@@ -23,7 +23,7 @@ public enum WorkKind: String, Sendable, Hashable, CaseIterable {
             case "clarify": .ask
             case "cronjob", "cron": .schedule
             case "send_message", "message", "react_to_message": .message
-            case "todo": .plan
+            case "todo", "todo_list": .plan
             case "text_to_speech", "tts", "transcribe": .voice
             case "tool_call": .connect
             case "phone_overview", "phone_save", "phone_remove", "phone_notify": .phone
@@ -90,7 +90,7 @@ public enum WorkKind: String, Sendable, Hashable, CaseIterable {
         case .skill: "Using a skill"
         case .image: "Making an image"
         case .look: "Looking at an image"
-        case .computer: "Using the computer"
+        case .computer: "Using the screen"
         case .ask: "Asking you"
         case .schedule: "Updating automations"
         case .message: "Sending a message"
@@ -100,6 +100,30 @@ public enum WorkKind: String, Sendable, Hashable, CaseIterable {
         case .phone: "Using your phone’s app"
         case .other: "Working"
         }
+    }
+
+    /// What Hermes does on the Mac's own screen, by computer_use action: (now, done). The same words as the
+    /// plugin's live.SCREEN, which the Lock Screen card gets while the phone is locked.
+    public static let screen: [String: (String, String)] = [
+        "capture": ("Looking at the screen", "Looked at the screen"),
+        "click": ("Clicking on the screen", "Clicked on the screen"),
+        "double_click": ("Clicking on the screen", "Clicked on the screen"),
+        "right_click": ("Clicking on the screen", "Clicked on the screen"),
+        "middle_click": ("Clicking on the screen", "Clicked on the screen"),
+        "drag": ("Dragging on the screen", "Dragged on the screen"), "scroll": ("Scrolling", "Scrolled"),
+        "type": ("Typing on the screen", "Typed on the screen"), "key": ("Pressing keys", "Pressed keys"),
+        "set_value": ("Choosing an option", "Chose an option"), "wait": ("Waiting for the page", "Waited for the page"),
+        "list_apps": ("Checking open apps", "Checked open apps"),
+        "list_windows": ("Checking open apps", "Checked open apps"),
+        "focus_app": ("Switching apps", "Switched apps"),
+    ]
+
+    /// A step in a few words anyone may read over the person's shoulder: what the Lock Screen card says. Nothing
+    /// from its arguments but the kind of thing done on the screen.
+    public static func glance(tool: String, action: String?) -> String {
+        let k = WorkKind(tool: tool)
+        if k == .computer { return screen[action ?? ""]?.0 ?? "Using the screen" }
+        return k.now
     }
 
     public var past: String {
@@ -116,7 +140,7 @@ public enum WorkKind: String, Sendable, Hashable, CaseIterable {
         case .skill: "Used a skill"
         case .image: "Made an image"
         case .look: "Looked at an image"
-        case .computer: "Used the computer"
+        case .computer: "Used the screen"
         case .ask: "Asked you"
         case .schedule: "Updated automations"
         case .message: "Sent a message"
@@ -301,4 +325,13 @@ public struct ContextUse: Sendable, Hashable {
 public struct LiveStatus: Sendable, Hashable {
     public var kind: WorkKind?, text: String, steps: Int, startedAt: Date?, helpers: Int
     public var planDone: Int, planTotal: Int, waiting: Bool
+    /// The step of the plan under way, or the next one.
+    public var planNow: String? = nil
+    /// When the step under way began, as this phone heard it.
+    public var stepStartedAt: Date? = nil
+    /// "3 of 7 · Opening Monetization", when Hermes keeps a plan.
+    public var planLine: String? {
+        guard planTotal > 0 else { return nil }
+        return "\(planDone) of \(planTotal)" + (planNow.map { " · " + $0 } ?? "")
+    }
 }

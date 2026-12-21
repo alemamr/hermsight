@@ -96,6 +96,13 @@ def plan(messages):
 def act(step, tools):
     """A step as the stand-in model gives it: a tool to call, or words to say. Also what to do when it can't."""
     kind, v = next(iter(step.items()))
+    # When each step was handed to Hermes, so a test can time how soon the phone shows it.
+    try:
+        name = v.get("name", kind) if isinstance(v, dict) else kind
+        with open(pathlib.Path(os.environ.get("LAB_ROOT", ".")) / "steps.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.time():.3f} {name}\n")
+    except OSError:
+        pass
     if kind == "run" and "terminal" in tools:
         return ("terminal", {"command": str(v)}), ""
     if kind == "board" and "terminal" in tools:
@@ -334,7 +341,12 @@ def start():
     size = os.environ.get("LAB_CONTEXT", "131072")
     extra = f"dashboard: {{sessions: {os.environ['LAB_SESSIONS']}}}\n" if os.environ.get("LAB_SESSIONS") else ""
     # Hermes's browser may open the lab's own pages, which are on this computer. It can reach nothing else.
-    extra += f"browser: {{headed: {'true' if DAY.headed else 'false'}, allow_private_urls: true{chrome()}}}\n"
+    # LAB_CDP=<port> points Hermes at a Chrome already running with --remote-debugging-port, as a person's own setup
+    # can: Hermes then launches no browser and drives that one.
+    if os.environ.get("LAB_CDP"):
+        extra += (f"browser: {{allow_private_urls: true, cdp_url: \"http://127.0.0.1:{int(os.environ['LAB_CDP'])}\"}}\n")
+    else:
+        extra += f"browser: {{headed: {'true' if DAY.headed else 'false'}, allow_private_urls: true{chrome()}}}\n"
     (live.HOME / "config.yaml").write_text(live.CONFIG.replace("131072", size) + extra, "utf-8")
     page(live.HOME)
     shutil.copytree(live.HERE / "hermsight-push", live.HOME / "plugins/hermsight-push", dirs_exist_ok=True,

@@ -280,3 +280,41 @@ test('strange requests cannot stop it or dodge the limits', async () => {
   assert.deepEqual(codes, [200, 200, 429], 'a made-up address is not believed')
   s.close()
 })
+
+test('passes a Lock Screen card update on as Apple expects, and nothing else', async () => {
+  const e = env(),
+    calls = [],
+    to = await makeAddress(e, { t: token, s: 0 })
+  const now = Math.floor(Date.now() / 1000)
+  const state = { status: 'Waiting for the page', step: 3, finished: false, waiting: false, since: now, planDone: 1, planTotal: 4 }
+  const r = await handle(post('/v1/live', { to, event: 'update', state, ts: now, stale: now + 180 }), e, okSend(calls))
+  assert.equal(r.status, 200)
+  const [host, t, h, p] = calls[0],
+    v = JSON.parse(p)
+  assert.equal(host, 'api.push.apple.com')
+  assert.equal(t, token)
+  assert.equal(h['apns-topic'], 'app.hermsight.ios.push-type.liveactivity')
+  assert.equal(h['apns-push-type'], 'liveactivity')
+  assert.equal(h['apns-priority'], '5')
+  assert.deepEqual(v.aps['content-state'], state)
+  assert.equal(v.aps.event, 'update')
+  assert.equal(v.aps['stale-date'], now + 180)
+  assert.equal(v.aps.timestamp, now)
+  const end = await handle(
+    post('/v1/live', { to, event: 'end', state: { ...state, finished: true, status: 'Done' }, urgent: true, dismiss: now + 120 }),
+    e,
+    okSend(calls),
+  )
+  assert.equal(end.status, 200)
+  assert.equal(calls[1][2]['apns-priority'], '10')
+  assert.equal(JSON.parse(calls[1][3]).aps['dismissal-date'], now + 120)
+  for (const bad of [
+    { ...state, command: 'rm -rf ~' },
+    { ...state, status: 'x'.repeat(200) },
+    { status: 'x', step: 1 },
+    { ...state, step: '3' },
+  ])
+    assert.equal((await handle(post('/v1/live', { to, event: 'update', state: bad }), e, okSend(calls))).status, 400)
+  assert.equal((await handle(post('/v1/live', { to, event: 'start', state }), e, okSend(calls))).status, 400)
+  assert.equal(calls.length, 2, 'nothing refused was sent')
+})

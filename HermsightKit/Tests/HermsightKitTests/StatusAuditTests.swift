@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+
+@testable import HermsightKit
+
+/// Hermes's own source, where it is on this computer. Skipped where it isn't, as on CI.
+private let source: URL? = {
+    let path =
+        ProcessInfo.processInfo.environment["HERMES_SOURCE"]
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".hermes/hermes-agent").path
+    return FileManager.default.fileExists(atPath: path + "/tui_gateway/contracts/events.py")
+        ? URL(fileURLWithPath: path) : nil
+}()
+
+private func ev(_ type: String, _ p: JSONValue = [:]) -> GatewayEvent {
+    GatewayEvent(type: type, sessionID: "s", payload: p, seq: nil, epoch: nil, generation: nil)
+}
+
+private func matches(_ pattern: String, in text: String) -> [String] {
+    let re = try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
+    return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+        Range($0.range(at: 1), in: text).map { String(text[$0]) }
+    }
+}
+
+struct StatusAuditTests {
+    /// Every event Hermes says it sends, from its own contract and the gateway code that sends them, is either
+    /// shown by the app or left out on purpose with a reason. A new one fails here until it is decided on.
+    @Test(.enabled(if: source != nil)) func everyEventHermesSendsIsDecidedOn() throws {
+        let root = source!
+        var found = Set<String>()
+        let contract = try String(
+            contentsOf: root.appendingPathComponent("tui_gateway/contracts/events.py"), encoding: .utf8)
+        found.formUnion(matches(#"^event\(\s*"([a-z_]+(?:\.[a-z_]+)*)""#, in: contract))
+        let gateway = root.appendingPathComponent("tui_gateway")
+        for f in try FileManager.default.contentsOfDirectory(atPath: gateway.path) where f.hasSuffix(".py") {
+            let text = try String(contentsOf: gateway.appendingPathComponent(f), encoding: .utf8)
+            found.formUnion(matches(#"_emit\(\s*"([a-z_]+(?:\.[a-z_]+)*)""#, in: text))
+        }
+        let client = try String(contentsOf: root.appendingPathComponent("hermes_cli/gateway_agent.py"), encoding: .utf8)
+        if let r = client.range(of: "_HANDLERS = {") {
+            found.formUnion(
+                matches(#"^\s+"([a-z_]+(?:\.[a-z_]+)+)":"#, in: String(client[r.lowerBound...].prefix(4000))))
+        }
+        #expect(found.count > 50, "read Hermes's list (\(found.count))")
+        let undecided = found.filter { !GatewayEvents.isKnown($0) }.sorted()
+        #expect(undecided.isEmpty, "not decided on: \(undecided.joined(separator: ", "))")
+    }
+
+    /// What happened at 21:58 on 2026-12-20: oMLX's memory guard refused the prompt with a 400, Hermes waited and
+    /// tried again, and its desktop app said so while the phone said "Writing the answer".
+    @Test func theMemoryGuardRetryReadsAsHermesSaysIt() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        t.apply(ev("tool.start", ["tool_id": "1", "name": "computer_use", "args": ["action": "wait"]]))
+        t.apply(ev("tool.complete", ["tool_id": "1", "name": "computer_use", "result": "waited 2.00s"]))
+        t.apply(ev("thinking.delta", ["text": "◉_◉ pondering..."]))
+        #expect(t.live?.text == "Thinking", "the spinner's noise is only thinking")
+        t.apply(ev("thinking.delta", ["text": "⏳ waiting on provider — retrying in 2s (attempt 1/3)"]))
+        #expect(t.live?.text == "Waiting for the model, retrying in 2 s (try 1 of 3)")
+        #expect(t.cardStatus == "Waiting for the model, retrying in 2 s (try 1 of 3)", "the Lock Screen says the same")
+        t.apply(ev("thinking.delta", ["text": "⏳ waiting on provider — retrying in 5s (attempt 2/3)"]))
+        #expect(t.live?.text == "Waiting for the model, retrying in 5 s (try 2 of 3)")
+        t.apply(ev("status.update", ["kind": "status", "text": "⚠️ Max retries (3) exhausted — trying fallback..."]))
+        #expect(t.live?.text == "The model failed 3 times. Trying the backup model")
+        t.apply(
+            ev(
+                "error",
+                [
+                    "message":
+                        "Error code: 400 - {'error': {'message': 'oMLX prefill memory guard: Prefill would require ~36.38 GB (limit 35.40 GB). Close other apps to free RAM'}}"
+                ]))
+        let said = t.items.compactMap { i -> String? in
+            if case .notice(let s, _) = i.content { return s }
+            return nil
+        }
+        #expect(said.last?.hasPrefix("The model ran out of memory on your computer") == true, "\(said)")
+        #expect(t.items.allSatisfy { if case .notice(let s, _) = $0.content { !s.contains("{'error'") } else { true } })
+    }
+
+    @Test func writingTheAnswerOnlyWhileTheAnswerStreams() {
+        var t = Transcript()
+        t.apply(ev("message.start"))
+        #expect(t.live?.text != "Writing the answer")
+        t.apply(ev("message.delta", ["text": "Here"]))
+        #expect(t.live?.text == "Writing the answer")
+    }
+
+    @Test(arguments: [
+        (
+            "⏳ rate limited — resets in 2m, retrying in 30s (attempt 2/3)",
+            "The model’s service is limiting requests until it resets in 2m, retrying in 30 s (try 2 of 3)"
+        ),
+        (
+            "⏳ Provider temporarily unavailable — retrying automatically in 18s (cycle 1/5); press Esc to stop",
+            "The model’s service is unavailable, retrying in 18 s (round 1 of 5)"
+        ),
+        (
+            "⏳ loading Qwen3.6-35B-A3B into memory — 42% (responses start once the model is loaded)",
+            "Loading Qwen3.6-35B-A3B into memory, 42%"
+        ),
+        ("⚙ processing prompt — 31%", "Reading the conversation, 31%"),
+        (
+            "⏳ still waiting on gpt-5.5 — 290s waiting for the first provider event (auto-reconnect: TTFB watchdog in 10s)",
+            "Still waiting for gpt-5.5, 290 s without a reply"
+        ),
+        ("⏳ waiting on local-model — 30s with no output yet", "Waiting for local-model, 30 s with no reply yet"),
+    ])
+    func hermesWaitLinesInPlainWords(_ line: String, _ words: String) {
+        #expect(HermesStatus.wait(line) == words)
+    }
+
+    @Test func aLineItDoesntKnowIsHermessOwnWordsCleaned() {
+        let w = HermesStatus.wait("⏳ warming the cache at /home/someone/.hermes/cache/x for 3f9a8b7c6d5e4f3a2b1c")
+        #expect(
+            w?.contains("/home") == false && w?.contains("3f9a8b7c6d5e4f3a2b1c") == false
+                && w?.contains("warming") == true)
+    }
+}
