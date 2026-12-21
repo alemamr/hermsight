@@ -21,6 +21,7 @@ import time
 import types
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -278,9 +279,11 @@ def write(path, value):
 
 
 def phone(name, **channel):
+    """A phone's own record. Quiet hours are off unless a check asks for them: left out, the plugin's own 10 PM to
+    7 AM applies, and what finishes is held for the morning, so these checks would pass by day and fail by night."""
     write(HOME / "hermsight/devices" / f"{name}.json", {
         "name": name, "timezone": "America/New_York", "utc_offset": -300, "preview": True, "min_seconds": 0,
-        "alert_key": base64.b64encode(KEY).decode(), **channel})
+        "quiet": {"on": False}, "alert_key": base64.b64encode(KEY).decode(), **channel})
 
 
 def ask_for_test(device):
@@ -381,6 +384,20 @@ if __name__ == "__main__":
         e = alert("done", text="完了")
         assert e["session"], e
 
+    def night():
+        """In quiet hours, whatever the time is here: a result waits for the morning line, a question doesn't."""
+        relay = {"url": f"http://127.0.0.1:{SERVER}", "address": "lab"}
+        h = datetime.now(timezone.utc).hour
+        phone("iphone", relay=relay, timezone="UTC", utc_offset=0, quiet={"from": (h - 1) % 24, "to": (h + 3) % 24})
+        chat.say("said at night")
+        held = HOME / "hermsight/held.json"
+        wait("the result to be held", lambda: held.exists() and json.loads(held.read_text()).get("iphone"), 60)
+        Chat(pair).say("ASK")
+        alert("question", text="city")
+        assert not [e for _, e in got if e.get("kind") == "done"], "a result rang at night"
+        phone("iphone", relay=relay)  # morning
+        alert("digest", text="1 result")
+
     def approval():
         chat.say("RUN rm -rf hermsight-live-nothing")
         e = alert("approval")
@@ -420,9 +437,11 @@ if __name__ == "__main__":
         global g, chat
         refuse[0] = 10 ** 6
         chat.say("kept through a crash")
-        wait("a refused try", lambda: refuse[0] < 10 ** 6, 30)
-        stop(g)
-        refuse[0] = 0
+        try:
+            wait("a refused try", lambda: refuse[0] < 10 ** 6, 30)
+            stop(g)
+        finally:
+            refuse[0] = 0  # or every check after this one fails too
         g = gateway()
         alert("done", text="kept through a crash", seconds=90)
         chat = Chat(pair)
@@ -469,6 +488,7 @@ if __name__ == "__main__":
 
     try:
         for name, fn in (("the phone can sign in", sign_in), ("test alert", test_alert), ("finished", finished),
+                         ("quiet hours", night),
                          ("approval, answered", approval), ("question", question), ("a board changed", board),
                          ("a scheduled task", scheduled), ("the relay was down", retried),
                          ("Hermes crashed before it was sent", survives), ("through ntfy", by_ntfy),

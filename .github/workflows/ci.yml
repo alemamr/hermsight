@@ -34,6 +34,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: pip install cryptography  # Hermes brings its own; the tests that lock and unlock words need it here
       - run: for t in bridge/tests/test_*.py; do python bridge/tests/run.py "$t"; done
   relay:
     runs-on: ubuntu-latest
