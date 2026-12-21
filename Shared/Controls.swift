@@ -1,5 +1,7 @@
+import ActivityKit
 import AppIntents
 import Foundation
+import Synchronization
 
 /// What a control asked for, left where the app finds it as it opens.
 nonisolated enum PendingAction {
@@ -30,7 +32,7 @@ nonisolated struct AskHermesControlIntent: AppIntent {
 /// widget extension, which only draws the buttons, never does.
 nonisolated enum ApprovalHook {
     nonisolated(unsafe) static var answer:
-        (@Sendable (_ session: String, _ prompt: String, _ generation: Int, _ allow: Bool) async -> Void)?
+        (@Sendable (_ session: String, _ prompt: String, _ generation: Int, _ allow: Bool) async -> Bool)?
 }
 
 /// Allow or deny from the Lock Screen card. iOS asks for Face ID first, then runs this inside the app.
@@ -52,10 +54,41 @@ struct AnswerApprovalIntent: LiveActivityIntent {
         self.allow = allow
     }
 
+    /// Requests being answered from a card right now: a second tap on the same one does nothing.
+    private static let sending = Mutex<Set<String>>([])
+
     func perform() async throws -> some IntentResult {
+        guard Self.sending.withLock({ $0.insert(prompt).inserted }) else { return .result() }
+        defer { _ = Self.sending.withLock { $0.remove(prompt) } }
+        let card = Activity<RunActivityAttributes>.activities.first {
+            $0.attributes.sessionID == session && $0.content.state.prompt == prompt
+        }
+        // The card answers the tap at once, before anything is sent: "Allowing…", with the buttons gone.
+        if let card {
+            if card.content.state.answering != nil { return .result() }
+            var s = card.content.state
+            s.answering = allow ? "allow" : "deny"
+            s.sendFailed = nil
+            await card.update(ActivityContent(state: s, staleDate: card.content.staleDate))
+        }
         // Started cold, the app may still be setting itself up.
         for _ in 0..<30 where ApprovalHook.answer == nil { try? await Task.sleep(for: .milliseconds(100)) }
-        await ApprovalHook.answer?(session, prompt, generation, allow)
+        let sent = await ApprovalHook.answer?(session, prompt, generation, allow) ?? false
+        if let card {
+            var s = card.content.state
+            s.answering = nil
+            if sent {
+                // Until the computer's own update arrives, the card says what was decided, with no buttons.
+                s.answered = allow ? "allowed" : "denied"
+                s.status = allow ? "Allowed" : "Denied"
+                s.waiting = false
+                s.prompt = nil
+                s.generation = nil
+            } else {
+                s.sendFailed = true
+            }
+            await card.update(ActivityContent(state: s, staleDate: card.content.staleDate))
+        }
         return .result()
     }
 }

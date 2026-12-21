@@ -37,7 +37,7 @@ def _keys(lock, queues):
         return list(queues)
 
 
-def apply(root: Path, note, gate=None, now: float | None = None) -> int:
+def apply(root: Path, note, gate=None, now: float | None = None, applied=None) -> int:
     """Applies every answer the phone left. `note(fields)` records what became of each. Returns how many took."""
     folder = root / "answers"
     if not folder.is_dir():
@@ -65,6 +65,8 @@ def apply(root: Path, note, gate=None, now: float | None = None) -> int:
             else:
                 n = g.resolve_gateway_approval(key, choice, request_id=rid)
                 note({**base, "step": "answer from the phone applied" if n else "answer from the phone not taken"})
+                if n and applied:  # the Lock Screen card says what was decided
+                    applied(str(a.get("session") or ""), rid, choice)
                 done += 1 if n else 0
         except ImportError:
             return done  # not inside Hermes: the gateway's own copy of this applies it

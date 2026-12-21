@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Notifications.configure()
         ApprovalHook.answer = { session, prompt, generation, allow in
             ActionLog.note(["from": "lock screen card", "step": "button reached the app", "prompt": prompt])
-            await QuickAction.respond(
+            return await QuickAction.respond(
                 session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny",
                 from: "lock screen card")
         }

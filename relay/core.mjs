@@ -214,6 +214,8 @@ async function push(req, env, send) {
 const CARD = {
   status: 'string', step: 'number', finished: 'boolean', waiting: 'boolean', quiet: 'boolean', since: 'number',
   planDone: 'number', planTotal: 'number', planNow: 'string', ask: 'string', prompt: 'string', generation: 'number',
+  // What the card asks, sealed by the computer for the phone: the relay can't read it.
+  askLocked: 'string', answered: 'string',
 }
 
 async function live(req, env, send) {
@@ -242,7 +244,8 @@ async function live(req, env, send) {
   if (!s || typeof s !== 'object' || Array.isArray(s) || JSON.stringify(s).length > 1500)
     return json(400, { error: 'bad card' })
   for (const [k, x] of Object.entries(s)) {
-    if (CARD[k] !== typeof x || (typeof x === 'string' && x.length > 160)) return json(400, { error: 'bad card' })
+    if (CARD[k] !== typeof x || (typeof x === 'string' && x.length > (k === 'askLocked' ? 600 : 160)))
+      return json(400, { error: 'bad card' })
   }
   for (const k of ['status', 'step', 'finished', 'waiting'])
     if (!(k in s)) return json(400, { error: 'bad card' })

@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.19.0"
+VERSION = "1.20.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -878,12 +878,12 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 spooled = changed
                 due = now + process_spool()
             try:  # answers from alert buttons, first: a request is waiting on them
-                from . import answers
+                from . import answers, live
                 waiting = sys.__dict__.get("_hermsight_push_kept", {}).get("open")
                 if waiting and now - pulled > 8:  # what phones that couldn't reach this computer left at the relay
                     pulled = now
                     answers.pull(devices(), root(), _post_json)
-                answers.apply(root(), action_note)
+                answers.apply(root(), action_note, applied=lambda s, r, c: live.decided(s, r, c))
             except Exception as ex:
                 _LOG.info("hermsight-push: a reply from the phone was not applied yet (%s)", type(ex).__name__)
             try:

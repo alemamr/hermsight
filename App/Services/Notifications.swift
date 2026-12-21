@@ -88,7 +88,8 @@ enum QuickAction {
     /// The way apps that answer a server from the Lock Screen do it: one plain request, made straight from the saved
     /// sign-in, on a new connection. It writes the answer as a small file on the computer, and the plugin applies
     /// it inside Hermes. The app isn't started and its live connection isn't touched, so neither can hold it up.
-    static func respond(session: String, prompt: String, generation: Int, choice: String, from: String) async {
+    @discardableResult
+    static func respond(session: String, prompt: String, generation: Int, choice: String, from: String) async -> Bool {
         let began = Date.now
         func note(_ step: String) {
             ActionLog.note([
@@ -101,7 +102,7 @@ enum QuickAction {
         guard let d = Secrets.load(.server), let server = try? JSONDecoder().decode(ServerProfile.self, from: d) else {
             note("couldn’t read the sign-in")
             fail("Open Hermsight to answer. It couldn’t read its sign-in yet.")
-            return
+            return false
         }
         let api = HermesAPI(base: server.url, store: KeychainTokenStore(server.id, base: server.url), timeout: 8)
         let answer: JSONValue = [
@@ -122,16 +123,17 @@ enum QuickAction {
                 return false
             }
         }
-        if await direct() { return }
+        if await direct() { return true }
         // On the road the computer can be out of reach (no Tailscale, a weak signal). The relay can always be
         // reached, so the answer waits there, sealed, until the computer collects it.
         if await RelayAnswer.leave(answer) {
             note("left at the relay for the computer to collect")
-            return
+            return true
         }
         note("the relay couldn’t be reached either")
-        if await direct() { return }
+        if await direct() { return true }
         fail("Couldn’t reach your computer. Open the app to answer.")
+        return false
     }
 
     /// This phone's name on the computer, the same one its alert settings are saved under.

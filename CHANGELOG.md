@@ -2,6 +2,8 @@
 
 ## Unreleased (1.0)
 
+- The Lock Screen card answers a tap at once ("Allowing…", the buttons gone) and ignores a second tap; if the answer can't be sent it says so and the buttons come back
+- The card says what Hermes asks in the request's own words, sealed by the computer for that phone and opened by the card itself, and once answered it says "Allowed: …" or "Denied: …". A card the computer started leaves a few seconds after the step ran (plugin 1.20.0)
 - The buttons on an approval alert are registered by the alert extension too, whenever it finds them missing as the alert arrives, from one definition shared with the app; the app registers them again after alerts are allowed and after each sign-in
 - When Hermes asks for approval and the chat has no Lock Screen card up, the computer starts one, with Deny and Allow once right on the Lock Screen, even with the app closed (plugin 1.19.0). A card Hermes started is kept when the app opens
 - On a weak signal: a chat opens from what was saved, says "Offline · showing saved messages", and catches up in place when the connection is back. "Can’t reach your computer" shows only after 10 seconds, and messages that waited say when they send

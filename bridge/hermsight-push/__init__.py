@@ -94,7 +94,7 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
         body = str(p.get("command") or question or p.get("description") or p.get("prompt")
                    or "Open the chat to answer.")
         approval = kind == "approval"
-        live.waiting(session_id, prompt_id, execution_generation, approval)
+        live.waiting(session_id, prompt_id, execution_generation, approval, body[:200] if approval else "")
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
         e = delivery.record({"kind": "approval" if approval else "question",
                              "title": title,

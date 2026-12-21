@@ -206,6 +206,47 @@ class T(unittest.TestCase):
                        start=lambda route, p, now: started.append(p))
         self.assertEqual(len(started), 1, "once per approval")
 
+    def test_the_card_names_the_request_sealed_for_each_phone(self):
+        import base64, os
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        self.c.hooks["pre_llm_call"](session_id="s8", turn_id="t8", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s8", kind="approval", prompt_id="p8", execution_generation=1,
+                                          params={"command": "rm -rf ~/Downloads/hermsight-test"})
+        key = os.urandom(32)
+        started = []
+        devs = {"phone": {"alert_key": base64.b64encode(key).decode(),
+                          "live_start": {"relay": {"url": "https://relay.example", "address": "a"}}}}
+        self.live.tick(self.root, self.deliver, now=2000, devices=lambda: devs,
+                       start=lambda route, p, now: started.append(p))
+        s = started[0]["state"]
+        self.assertNotIn("_words", s)
+        self.assertNotIn("hermsight-test", json.dumps(started[0]), "never in clear")
+        raw = base64.urlsafe_b64decode(s["askLocked"] + "=" * (-len(s["askLocked"]) % 4))
+        opened = json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], b"card-words-1"))
+        self.assertEqual(opened["w"], "rm -rf ~/Downloads/hermsight-test")
+        self.assertEqual(len(raw), 12 + 256 + 16, "padded: the length says nothing")
+
+    def test_a_started_card_says_allowed_then_leaves_once_the_step_ran(self):
+        self.c.hooks["pre_llm_call"](session_id="s7", turn_id="t7", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s7", kind="approval", prompt_id="p7", execution_generation=1,
+                                          params={"command": "rm -rf ~/Downloads/hermsight-test"})
+        devs = {"phone": {"live_start": {"relay": {"url": "https://relay.example", "address": "a"}}}}
+        self.live.tick(self.root, self.deliver, now=3000, devices=lambda: devs, start=lambda *a: None)
+        self.route("s7")  # the phone adopted the card the computer started
+        self.live.decided("s7", "p7", "once", now=3001)
+        self.c.hooks["on_session_prompt_settled"](session_id="s7", kind="approval", prompt_id="p7")
+        self.sent.clear()
+        self.live.tick(self.root, self.deliver, now=3002)
+        event, s = self.sent[-1][:2]
+        self.assertEqual((event, s["answered"], s["status"]), ("update", "allowed", "Allowed"))
+        self.assertNotIn("prompt", s, "no buttons once answered")
+        self.c.hooks["on_tool_start"](tool_name="terminal", args={}, session_id="s7")
+        self.c.hooks["post_tool_call"](tool_name="terminal", session_id="s7")
+        self.live.tick(self.root, self.deliver, now=3007)
+        event, s, dismiss = self.sent[-1][0], self.sent[-1][1], self.sent[-1][3]
+        self.assertEqual((event, s["finished"], s["answered"]), ("end", True, "allowed"))
+        self.assertLessEqual(dismiss - 3007, 5, "gone within seconds")
+
     def test_payload_is_what_apple_expects(self):
         p = self.live.payload("update", {"status": "x", "step": 1, "finished": False, "waiting": False}, 100.5, 200)
         self.assertEqual(p["aps"]["event"], "update")

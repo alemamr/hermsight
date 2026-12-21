@@ -158,6 +158,8 @@ def stepped(session_id: str = "", now: float | None = None, **_) -> None:
             return
         c["tools"] = max(0, c["tools"] - 1)
         c["since"] = now or time.time()
+        if c.get("decided"):
+            c["decided"]["ran"] = True  # the step that was allowed has run
         if not c["tools"]:
             c["status"] = "Thinking"
 
@@ -205,40 +207,93 @@ def failed(session_id: str = "", retry_count=None, max_retries=None, retryable=N
             c["status"] = f"Waiting for the model{why}, retrying"
 
 
+ENDS_AFTER_ANSWER = 4.0  # a card the computer started for an approval leaves this soon after the answer has run
+DECIDED_SHOWS = 30.0  # on a card the app started, "Allowed" shows this long at most, then the work again
+
+
+def seal_words(alert_key_b64: str, words: str) -> str:
+    """What the card asks, locked with the phone's own alert key, for its widget to open as it draws the card.
+    Padded, so its length says nothing."""
+    import base64
+    import json
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    key = base64.b64decode(alert_key_b64)
+    if len(key) != 32:
+        raise ValueError("alert key is not valid")
+    raw = json.dumps({"w": str(words)[:200]}, ensure_ascii=False).encode()
+    while len(raw) > 256:
+        words = str(words)[: int(len(words) * 0.8)]
+        raw = json.dumps({"w": words}, ensure_ascii=False).encode()
+    raw += b" " * (256 - len(raw))
+    nonce = os.urandom(12)
+    return base64.urlsafe_b64encode(nonce + AESGCM(key).encrypt(nonce, raw, b"card-words-1")).rstrip(b"=").decode()
+
+
+def for_phone(s: dict, alert_key_b64) -> dict:
+    """The state as one phone gets it: the words sealed with its key, or left out when it has none."""
+    out = {k: v for k, v in s.items() if not k.startswith("_")}
+    words = s.get("_words")
+    if words and alert_key_b64:
+        try:
+            out["askLocked"] = seal_words(alert_key_b64, words)
+        except Exception as ex:
+            _LOG.info("hermsight-push: a card's words could not be locked (%s)", type(ex).__name__)
+    return out
+
+
 APPLE_EPOCH = 978307200  # a card's dates count from 2001, as Apple's own coding does
 
 
-def start_payload(session_id: str, prompt_id: str, generation: int, steps: int, now: float) -> dict:
+def start_payload(session_id: str, prompt_id: str, generation: int, steps: int, now: float, words: str = "") -> dict:
     """A card started from the computer for an approval: Deny and Allow once on the Lock Screen at once, even with
     the app closed. Its title and line say only that Hermes asks; the alert sent beside it says what."""
     return {
         "state": {"status": "Waiting for you", "step": int(steps), "finished": False, "waiting": True,
                   "ask": "Hermes wants to run something. The alert says what.", "prompt": str(prompt_id),
-                  "generation": int(generation or 0), "since": round(now, 3)},
+                  "generation": int(generation or 0), "since": round(now, 3), **({"_words": words} if words else {})},
         "attributes": {"title": "Hermes needs your OK", "sessionID": str(session_id),
                        "startedAt": round(now - APPLE_EPOCH, 3)},
         "alert": {"title": "Approval needed", "body": "Hermes is waiting for your answer."},
     }
 
 
-def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False) -> None:
+def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False, words: str = "") -> None:
+    words = str(words or "")[:200]
     if approval and prompt_id:
         with _LOCK:
             key = (str(session_id), str(prompt_id))
             if key not in _STARTED:
                 _STARTED.add(key)
-                _STARTS.append((str(session_id), str(prompt_id), int(generation or 0), time.time()))
+                _STARTS.append((str(session_id), str(prompt_id), int(generation or 0), time.time(), words))
                 del _STARTS[:-20]
     with _LOCK:
         c = _card(session_id)
         if c and c["open"]:
-            c["waiting"] = {"prompt": str(prompt_id or ""), "generation": int(generation or 0), "approval": approval}
+            c["waiting"] = {"prompt": str(prompt_id or ""), "generation": int(generation or 0), "approval": approval,
+                            "words": words}
+            c["decided"] = None
+
+
+def decided(session_id: str = "", prompt_id: str = "", choice: str = "", now: float | None = None) -> None:
+    """An answer from the phone was applied: the card says which, in the request's own words, sealed."""
+    with _LOCK:
+        c = _card(session_id)
+        if not c or not c["open"]:
+            return
+        w = c["waiting"] or c.get("last_ask") or {}
+        if prompt_id and w.get("prompt") and w["prompt"] != str(prompt_id):
+            return
+        c["decided"] = {"allow": str(choice) != "deny", "words": w.get("words") or "", "at": now or time.time(),
+                        "ran": False}
 
 
 def settled(session_id: str = "", prompt_id: str = "") -> None:
     with _LOCK:
         c = _card(session_id)
         if c and c["waiting"] and (not prompt_id or c["waiting"]["prompt"] == str(prompt_id)):
+            c["last_ask"] = c["waiting"]
             c["waiting"] = None
             c["since"] = time.time()
 
@@ -288,6 +343,14 @@ def state(c: dict, now: float, previews: bool = False) -> dict:
         # The card can answer it. What it asks is in the locked alert sent with it; the card only says that it asks.
         s.update(ask="Hermes wants to run something. The alert says what.", prompt=w["prompt"],
                  generation=w["generation"])
+        if w.get("words"):
+            s["_words"] = w["words"]  # sealed for each phone as it is sent
+    d = c.get("decided")
+    if d and not w and c["open"]:
+        s["answered"] = "allowed" if d["allow"] else "denied"
+        s["status"] = "Allowed" if d["allow"] else "Denied"
+        if d["words"]:
+            s["_words"] = d["words"]
     if c["open"] and not w and not c["tools"] and not c["api"] and now - c["since"] > QUIET:
         s["quiet"] = True
     return s
@@ -370,17 +433,19 @@ def start_cards(found: dict, devices: dict, start, now: float) -> int:
         due = [s for s in _STARTS if now - s[3] < 300]
         _STARTS.clear()
     sent = 0
-    for sid, prompt, generation, at in due:
+    for sid, prompt, generation, at, *rest in due:
         if found.get(sid):
             continue  # a card is up: the update already asks
         with _LOCK:
             c = _CARDS.get(sid)
             steps = int(c["steps"]) if c else 0
-        p = start_payload(sid, prompt, generation, steps, now)
+            if c:
+                c["started"] = True
+        p = start_payload(sid, prompt, generation, steps, now, rest[0] if rest else "")
         for d in devices.values():
             if isinstance(d.get("live_start"), dict):
                 try:
-                    start(d["live_start"], p, now)
+                    start(d["live_start"], {**p, "state": for_phone(p["state"], d.get("alert_key"))}, now)
                     sent += 1
                 except Exception as ex:
                     _LOG.info("hermsight-push: a card could not be started (%s)", type(ex).__name__)
@@ -392,8 +457,9 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
     that card can't be reached any more. With `devices` and `start`, approvals waiting with no card up start one."""
     now = now or time.time()
     found = routes(root)
-    if devices is not None and start is not None and _STARTS:
-        start_cards(found, devices(), start, now)
+    phones = devices() if devices is not None else {}
+    if start is not None and _STARTS:
+        start_cards(found, phones, start, now)
     with _LOCK:
         due = []
         for sid, c in list(_CARDS.items()):
@@ -405,19 +471,28 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
             if c.get("adopted") and "base" not in c:
                 c["base"] = max((int(d.get("steps") or 0) for _, d in ways if isinstance(d.get("steps"), int)),
                                 default=0)
+            d = c.get("decided")
+            if d and not c["waiting"] and not c.get("started") and now - d["at"] > DECIDED_SHOWS:
+                c["decided"] = None
             s = state(c, now, previews=all(d.get("previews") is True for _, d in ways))
-            if not c["open"]:
+            if (c.get("started") and d and not c["waiting"] and now - d["at"] >= ENDS_AFTER_ANSWER
+                    and (d["ran"] or not d["allow"] or now - d["at"] > 60)):
+                due.append((sid, "close", {**s, "finished": True}, ways))
+            elif not c["open"]:
                 due.append((sid, "end", s, ways))
             elif s != c["sent"] and (now - c["sent_at"] >= EVERY or s["waiting"] != (c["sent"] or {}).get("waiting")):
                 due.append((sid, "update", s, ways))
             elif now - c["sent_at"] >= KEEP:
                 due.append((sid, "update", s, ways))
     for sid, event, s, ways in due:
+        closing = event == "close"  # the answer has run: the card leaves within seconds, the turn goes on
+        event = "end" if closing else event
         stale = None if event == "end" else now + STALE
-        dismiss = now + SHOW_AFTER_END if event == "end" else None
+        dismiss = (now + ENDS_AFTER_ANSWER if closing else now + SHOW_AFTER_END) if event == "end" else None
         for p, d in ways:
             try:
-                deliver(d, event, s, now, stale, dismiss)
+                key = (phones.get(str(d.get("device") or "")) or {}).get("alert_key")
+                deliver(d, event, for_phone(s, key), now, stale, dismiss)
             except LookupError:
                 _gone(p)
             except Exception as ex:  # tried again at the next tick; never the words, which are the person's
@@ -430,7 +505,9 @@ def tick(root: Path, deliver, now: float | None = None, devices=None, start=None
             if c is None:
                 continue
             c["sent"], c["sent_at"] = s, now
-            if event == "end":
+            if closing:
+                c["decided"], c["started"], c["sent"] = None, False, None  # a new request starts a new card
+            elif event == "end":
                 _CARDS.pop(sid, None)
 
 

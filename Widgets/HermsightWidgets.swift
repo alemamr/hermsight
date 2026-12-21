@@ -1,5 +1,6 @@
 import ActivityKit
 import AppIntents
+import HermsightKit
 import SwiftUI
 import WidgetKit
 
@@ -246,13 +247,15 @@ struct StatusBody: View {
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
+            let words = Self.words(c.state)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
                     Image(systemName: Self.icon(c.state, stale: c.isStale))
                         .font(.title2)
                         .foregroundStyle(Self.tint(c.state, stale: c.isStale))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(c.attributes.title).font(.headline).lineLimit(1)
+                        Text(Self.title(c.state, c.attributes, words: words)).font(.headline)
+                            .lineLimit(c.state.answered == nil ? 1 : 2)
                         Self.line(c.state, stale: c.isStale)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -271,72 +274,96 @@ struct RunLiveActivity: Widget {
                         Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                if !c.isStale, let prompt = c.state.prompt, let generation = c.state.generation {
-                    if let ask = c.state.ask {
-                        Text(ask).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if !c.isStale, c.state.answered == nil, let prompt = c.state.prompt,
+                    let generation = c.state.generation
+                {
+                    if let ask = words ?? c.state.ask {
+                        Text(ask).font(.subheadline).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 10) {
-                        Button(
-                            intent: AnswerApprovalIntent(
-                                session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: false)
-                        ) {
-                            Text("Deny").frame(maxWidth: .infinity)
+                    if let a = c.state.answering {
+                        // The tap is answered at once, while the answer is on its way.
+                        Label(a == "allow" ? "Allowing…" : "Denying…", systemImage: "hourglass")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    } else {
+                        if c.state.sendFailed == true {
+                            Label("Couldn’t send. Open Hermsight", systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline).foregroundStyle(.orange)
                         }
-                        .tint(.red)
-                        Button(
-                            intent: AnswerApprovalIntent(
-                                session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: true)
-                        ) {
-                            Text("Allow once").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
+                        Self.buttons(c, prompt: prompt, generation: generation)
                     }
-                    .controlSize(.large)
                 }
             }
             .padding(16).widgetURL(DeepLink.session(c.attributes.sessionID))
         } dynamicIsland: { c in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: Self.icon(c.state, stale: c.isStale)).font(.title2)
-                        .foregroundStyle(Self.tint(c.state, stale: c.isStale))
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    if !c.state.finished, !c.isStale, c.state.quiet != true {
-                        Text(c.attributes.startedAt, style: .timer)
-                            .monospacedDigit()
-                            .frame(width: 56)
-                    }
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(c.attributes.title)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Self.line(c.state, stale: c.isStale)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        if let p = c.state.progress, !c.state.waiting {
-                            ProgressView(value: p).tint(.accentColor)
-                            Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } compactLeading: {
-                Image(systemName: Self.icon(c.state, stale: c.isStale))
-                    .foregroundStyle(Self.tint(c.state, stale: c.isStale))
-            } compactTrailing: {
-                Self.ring(c.state)
-            } minimal: {
-                Self.ring(c.state)
-            }
-            .widgetURL(DeepLink.session(c.attributes.sessionID))
+            Self.island(c)
         }
+    }
+
+    @ViewBuilder static func buttons(
+        _ c: ActivityViewContext<RunActivityAttributes>, prompt: String, generation: Int
+    ) -> some View {
+        HStack(spacing: 10) {
+            Button(
+                intent: AnswerApprovalIntent(
+                    session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: false)
+            ) {
+                Text("Deny").frame(maxWidth: .infinity)
+            }
+            .tint(.red)
+            Button(
+                intent: AnswerApprovalIntent(
+                    session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: true)
+            ) {
+                Text("Allow once").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .controlSize(.large)
+    }
+
+    static func island(_ c: ActivityViewContext<RunActivityAttributes>) -> DynamicIsland {
+        DynamicIsland {
+            DynamicIslandExpandedRegion(.leading) {
+                Image(systemName: Self.icon(c.state, stale: c.isStale)).font(.title2)
+                    .foregroundStyle(Self.tint(c.state, stale: c.isStale))
+            }
+            DynamicIslandExpandedRegion(.trailing) {
+                if !c.state.finished, !c.isStale, c.state.quiet != true {
+                    Text(c.attributes.startedAt, style: .timer)
+                        .monospacedDigit()
+                        .frame(width: 56)
+                }
+            }
+            DynamicIslandExpandedRegion(.bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Self.title(c.state, c.attributes, words: Self.words(c.state)))
+                        .font(.headline)
+                        .lineLimit(1)
+                    Self.line(c.state, stale: c.isStale)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let p = c.state.progress, !c.state.waiting {
+                        ProgressView(value: p).tint(.accentColor)
+                        Text(Self.plan(c.state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } compactLeading: {
+            Image(systemName: Self.icon(c.state, stale: c.isStale))
+                .foregroundStyle(Self.tint(c.state, stale: c.isStale))
+        } compactTrailing: {
+            Self.ring(c.state)
+        } minimal: {
+            Self.ring(c.state)
+        }
+        .widgetURL(DeepLink.session(c.attributes.sessionID))
     }
 
     /// How far along, at a glance: the plan's share done around the count, or the step count alone.
     @ViewBuilder static func ring(_ s: RunActivityAttributes.ContentState) -> some View {
-        if s.waiting {
+        if s.answered != nil {
+            Image(systemName: icon(s)).foregroundStyle(tint(s))
+        } else if s.waiting {
             Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
         } else if s.finished {
             Image(systemName: icon(s)).foregroundStyle(tint(s))
@@ -353,9 +380,26 @@ struct RunLiveActivity: Widget {
         }
     }
 
+    /// What the card asks, in the request's own words, opened with this phone's alert key. Nil when it can't be,
+    /// and the card says only that Hermes asks.
+    static func words(_ s: RunActivityAttributes.ContentState) -> String? {
+        CardWords.open(s.askLocked, key: Secrets.load(.alertKey))
+    }
+
+    /// "Allowed: Delete the hermsight-test folder in Downloads" once answered; the chat's title before.
+    static func title(_ s: RunActivityAttributes.ContentState, _ a: RunActivityAttributes, words: String?) -> String {
+        guard let done = s.answered else { return a.title }
+        let said = done == "allowed" ? "Allowed" : "Denied"
+        return words.map { "\(said): \($0)" } ?? said
+    }
+
     /// What the card says. Out of date, it says when it last heard, with the step it last knew of.
     @ViewBuilder static func line(_ s: RunActivityAttributes.ContentState, stale: Bool) -> some View {
-        if s.waiting {
+        if let done = s.answered {
+            Text(done == "allowed" ? "Hermes is continuing" : "Hermes won’t do it")
+        } else if s.answering != nil {
+            Text("Sending your answer")
+        } else if s.waiting {
             Text("Needs your answer")
         } else if s.finished {
             Text(s.status)
@@ -375,6 +419,7 @@ struct RunLiveActivity: Widget {
     }
 
     static func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
+        if let done = s.answered { return done == "allowed" ? "checkmark.circle.fill" : "xmark.circle.fill" }
         if s.waiting { return "hand.raised.fill" }
         if s.finished {
             return s.status == "Stopped"
@@ -386,6 +431,7 @@ struct RunLiveActivity: Widget {
     }
 
     static func tint(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> Color {
+        if let done = s.answered { return done == "allowed" ? .green : .secondary }
         if s.waiting { return .orange }
         if s.finished { return s.status == "Done" ? .green : .secondary }
         return stale || s.quiet == true ? .secondary : .accentColor

@@ -154,7 +154,7 @@ KIND = "com.apple.product-type."
 TARGETS = [
     ("a", "Hermsight", "application", "Hermsight.app", "wrapper.application", ["App", "Shared"], APP, True),
     ("w", "HermsightWidgets", "app-extension", "HermsightWidgets.appex", "wrapper.app-extension",
-     ["Widgets", "Shared"], extension("Widgets"), False),
+     ["Widgets", "Shared"], extension("Widgets"), True),
     ("s", "HermsightShare", "app-extension", "HermsightShare.appex", "wrapper.app-extension",
      ["Share", "Shared"], extension("Share"), True),
     ("n", "HermsightNotify", "app-extension", "HermsightNotify.appex", "wrapper.app-extension",

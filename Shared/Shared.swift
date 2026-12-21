@@ -34,6 +34,11 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         var status: String, step: Int, finished: Bool, waiting: Bool
         /// When what is waiting is an approval the card itself can answer: what it is in plain words, and which one.
         var ask: String? = nil, prompt: String? = nil, generation: Int? = nil
+        /// What it asks in the request's own words, sealed by the computer for this phone; the card opens it.
+        var askLocked: String? = nil
+        /// "allowed" or "denied", once an answer has gone; "allow" or "deny" while the card's own tap is sending;
+        /// and whether that send failed, so the buttons come back.
+        var answered: String? = nil, answering: String? = nil, sendFailed: Bool? = nil
         /// The computer says the turn is open but nothing is running or being thought about, and hasn't been for a
         /// while. Only the computer can know that, so only its updates say it.
         var quiet: Bool? = nil

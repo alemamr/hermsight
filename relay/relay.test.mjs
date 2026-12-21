@@ -390,3 +390,16 @@ test('a card can be started from the computer, with only the fields a card has',
     e, okSend(calls))
   assert.equal(bad.status, 400)
 })
+
+test('a card carries the sealed words of what it asks, and what was decided', async () => {
+  const e = env(),
+    calls = [],
+    to = await makeAddress(e, { t: token, s: 0 })
+  const sealed = 'A'.repeat(379)
+  const state = { status: 'Allowed', step: 1, finished: false, waiting: false, askLocked: sealed, answered: 'allowed' }
+  const r = await handle(post('/v1/live', { to, event: 'update', state }), e, okSend(calls))
+  assert.equal(r.status, 200)
+  const v = JSON.parse(calls[0][3])
+  assert.equal(v.aps['content-state'].askLocked, sealed)
+  assert.equal(v.aps['content-state'].answered, 'allowed')
+})
