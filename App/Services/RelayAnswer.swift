@@ -26,6 +26,7 @@ nonisolated enum RelayAnswer {
         guard let relay = AlertRelay.url, let key = Secrets.load(.alertKey), key.count == 32,
             let item = seal(answer, key: key)
         else { return false }
+        ConnectionLedger.shared.note(relay, "Leaving an answer at the alert relay")
         var r = URLRequest(url: relay.appending(path: "v1/answer"))
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
