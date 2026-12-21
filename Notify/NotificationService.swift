@@ -5,6 +5,7 @@ import UserNotifications
 final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
+    private let once = Once()
 
     override func didReceive(
         _ request: UNNotificationRequest, withContentHandler h: @escaping (UNNotificationContent) -> Void
@@ -17,16 +18,36 @@ final class NotificationService: UNNotificationServiceExtension {
         let key = Secrets.load(.alertKey)
         let opened = SealedAlert.unlock(c, key: key)
         // Only alerts that ask for an answer are noted, with ids, never their words.
-        if ["approval", "expired"].contains(c.categoryIdentifier) || !opened {
+        let asks = ["approval", "expired"].contains(c.categoryIdentifier)
+        // The buttons must be known to iOS when the alert is handed over, or a real iPhone shows it without them.
+        let (found, registered) = AlertCategories.ensure()
+        if asks || !opened {
             ActionNotes.note([
                 "from": "alert", "step": opened ? "arrived and unlocked" : "arrived but couldn’t be unlocked",
                 "category": c.categoryIdentifier.isEmpty ? "none, so no buttons" : c.categoryIdentifier,
+                "categories at delivery": found.isEmpty ? "none" : found.joined(separator: ", "),
+                "registered again": registered ? "yes" : "no",
                 "key": key == nil ? "missing" : "present", "prompt": c.userInfo["prompt"] as? String ?? "",
                 "event": c.userInfo["event"] as? String ?? "",
             ])
         }
-        h(c)
+        once.run { h(c) }
     }
 
-    override func serviceExtensionTimeWillExpire() { if let handler, let content { handler(content) } }
+    override func serviceExtensionTimeWillExpire() {
+        if let handler, let content { once.run { handler(content) } }
+    }
+}
+
+/// The alert is handed over once, whichever comes first: the extension finishing or its time running out.
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func run(_ work: () -> Void) {
+        lock.lock()
+        let first = !done
+        done = true
+        lock.unlock()
+        if first { work() }
+    }
 }

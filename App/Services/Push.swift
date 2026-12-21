@@ -185,6 +185,7 @@ import UserNotifications
 
     /// Keeps this iPhone's registration on the computer current, e.g. after a reinstall.
     func connected() {
+        AlertCategories.register()  // after each sign-in too
         watchCardStarts()
         RunActivity.shared.watchStarted()
         save()
@@ -212,6 +213,7 @@ import UserNotifications
 
     func ask() async {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        AlertCategories.register()  // again once alerts are allowed, as iOS may not have taken them before
         refreshPermission()
     }
 
@@ -221,6 +223,7 @@ import UserNotifications
             let c = UNUserNotificationCenter.current()
             guard await c.notificationSettings().authorizationStatus == .notDetermined else { return }
             _ = try? await c.requestAuthorization(options: [.alert, .sound, .badge, .provisional])
+            AlertCategories.register()
             refreshPermission()
         }
     }

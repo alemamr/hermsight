@@ -2,6 +2,7 @@
 
 ## Unreleased (1.0)
 
+- The buttons on an approval alert are registered by the alert extension too, whenever it finds them missing as the alert arrives, from one definition shared with the app; the app registers them again after alerts are allowed and after each sign-in
 - When Hermes asks for approval and the chat has no Lock Screen card up, the computer starts one, with Deny and Allow once right on the Lock Screen, even with the app closed (plugin 1.19.0). A card Hermes started is kept when the app opens
 - On a weak signal: a chat opens from what was saved, says "Offline · showing saved messages", and catches up in place when the connection is back. "Can’t reach your computer" shows only after 10 seconds, and messages that waited say when they send
 - An Allow or Deny that can't reach the computer (on cellular, with Tailscale asleep) waits at the relay, sealed with the key only the phone and the computer have, and the computer collects it while the approval waits (plugin 1.18.0)

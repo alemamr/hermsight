@@ -5,25 +5,7 @@ import UIKit
 import UserNotifications
 
 enum Notifications {
-    static func configure() {
-        let once = UNNotificationAction(
-            identifier: "approve", title: "Approve once", options: [.authenticationRequired])
-        let deny = UNNotificationAction(
-            identifier: "deny", title: "Deny", options: [.destructive, .authenticationRequired])
-        let reply = UNTextInputNotificationAction(
-            identifier: "reply", title: "Reply", options: [.authenticationRequired], textInputButtonTitle: "Send",
-            textInputPlaceholder: "Message Hermes")
-        // Changes a setting and nothing else, so it needs neither the app on screen nor Face ID.
-        let fewer = UNNotificationAction(identifier: "fewer", title: "Fewer alerts like this", options: [])
-        // Hermes asks again in the same chat. Opens the app, where the new request can be answered.
-        let again = UNNotificationAction(identifier: "again", title: "Ask again", options: [.foreground])
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "approval", actions: [once, deny], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "chat", actions: [reply], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "result", actions: [fewer], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "expired", actions: [again], intentIdentifiers: []),
-        ])
-    }
+    static func configure() { AlertCategories.register() }
 
     static func post(_ e: InboxEvent, prompt: String? = nil, generation: Int? = nil) {
         let c = UNMutableNotificationContent()
