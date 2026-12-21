@@ -230,9 +230,26 @@ extension ChatStore {
         approvals = mode
         do {
             let sid = try await ensureSession()
-            try await app.socket?.call(
-                "slash.exec", ["session_id": .string(sid), "command": .string("/approvals \(mode)")])
+            guard let socket = app.socket else { throw HermesError.closed }
+            // Saved as a setting, which Hermes takes at any time. Its /approvals command is refused while any chat
+            // is working, which is just when someone wants this changed.
+            do {
+                try await socket.call(
+                    "config.set", ["session_id": .string(sid), "key": "approvals.mode", "value": .string(mode)])
+            } catch HermesError.rpc {  // an older Hermes without the setting
+                let r = try await socket.call(
+                    "slash.exec", ["session_id": .string(sid), "command": .string("/approvals \(mode)")])
+                if let said = r["output"].string, !said.contains(": \(mode)") {
+                    throw HermesError.rpc(
+                        code: 0, reason: "refused",
+                        message: said.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
             await readSettings()
+            if approvals != mode {
+                approvals = before
+                app.toast("Hermes kept its earlier setting. Try again in a moment.")
+            }
         } catch {
             approvals = before
             app.toast(error.friendly)

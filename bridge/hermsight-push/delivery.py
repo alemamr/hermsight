@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -594,6 +594,64 @@ def send_relay(d: dict, e: dict) -> None:
         raise
 
 
+ACTIONS_KEPT = 500  # lines of hermsight/actions.jsonl
+
+
+def action_note(fields: dict) -> None:
+    """One line in hermsight/actions.jsonl: what happened to an approval, from Hermes's side or the phone's. Only
+    ids, steps and errors, never what was asked. It stays on this computer."""
+    _append_actions([json.dumps({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), **fields},
+                                ensure_ascii=False, sort_keys=True)])
+
+
+def _append_actions(lines: list[str]) -> None:
+    p = root() / "actions.jsonl"
+    try:
+        old = p.read_text("utf-8").splitlines() if p.exists() else []
+    except OSError:
+        old = []
+    keep = (old + [x for x in lines if x.strip()])[-ACTIONS_KEPT:]
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text("\n".join(keep) + "\n", "utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+def collect_actions() -> None:
+    """What phones wrote about their alert buttons, folded into actions.jsonl in order."""
+    d = root() / "actions"
+    pieces = sorted(d.glob("*.jsonl"), key=lambda x: x.stat().st_mtime) if d.is_dir() else []
+    for piece in pieces[:20]:
+        try:
+            got = []
+            for line in piece.read_text("utf-8", "replace").splitlines()[-400:]:
+                try:
+                    v = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(v, dict):
+                    got.append(json.dumps({k: str(x)[:300] for k, x in v.items()}, ensure_ascii=False, sort_keys=True))
+            _append_actions(got)
+        except OSError:
+            continue
+        piece.unlink(missing_ok=True)
+
+
+def deliver_live(d: dict, event: str, s: dict, now: float, stale, dismiss) -> None:
+    """One Lock Screen card update, by the person's own key when this computer has one, else by the relay."""
+    from . import live
+    cfg = _read(root() / "apns.json")
+    if isinstance(cfg, dict) and isinstance(d.get("apns"), dict) and d["apns"].get("token") and h2 is not None:
+        try:
+            return live.send_apns(d, event, s, now, stale, dismiss, cfg, _apns_token, h2, context)
+        except LookupError:
+            if not d.get("relay"):
+                raise
+    if not isinstance(d.get("relay"), dict):
+        raise LookupError("no way to reach this card")
+    live.send_relay(d, event, s, now, stale, dismiss, _post)
+
+
 def channels(d: dict) -> list[str]:
     out = []
     if isinstance(d.get("apns"), dict) and d["apns"].get("token") and (root() / "apns.json").exists():
@@ -780,9 +838,23 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                 _wake.clear()
                 spooled = changed
                 due = now + process_spool()
+            try:
+                collect_actions()
+            except Exception as ex:
+                _LOG.info("hermsight-push: could not read a phone's action notes (%s)", type(ex).__name__)
+            try:  # the Lock Screen cards: never allowed to hold up an alert
+                from . import live
+                live.tick(root(), deliver_live, now)
+            except Exception as ex:
+                _LOG.info("hermsight-push: a card update failed (%s)", type(ex).__name__)
             if now - tidied > 6 * 3600:
                 tidied = now
                 tidy()
+                try:
+                    from . import live
+                    live.tidy(root(), now)
+                except Exception:
+                    pass
         except Exception as ex:
             _LOG.warning("hermsight-push: worker error (%s)", type(ex).__name__)
         _wake.wait(2)

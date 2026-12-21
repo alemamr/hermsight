@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import HermsightKit
+import UIKit
 import UserNotifications
 
 enum Notifications {
@@ -101,33 +102,39 @@ enum QuickAction {
         return app.connection == .online
     }
 
-    static func respond(session: String, prompt: String, generation: Int, choice: String) async {
+    /// From an alert's button or the Lock Screen card. `from` says which, for the record of what happened.
+    static func respond(session: String, prompt: String, generation: Int, choice: String, from: String) async {
         let app = AppModel.shared
-        let end = Date(timeIntervalSinceNow: 22)
-        var last: Error = HermesError.closed
-        while Date.now < end {
-            guard await online(max(1, end.timeIntervalSinceNow)), let socket = app.socket else { break }
-            do {
-                // Hermes only accepts answers from a client that has joined the chat.
-                try await socket.call(
-                    "session.resume", ["session_id": .string(session), "omit_messages": true], timeout: 8)
-                try await socket.call(
-                    "approval.respond",
-                    [
-                        "session_id": .string(session), "execution_generation": .number(Double(generation)),
-                        "prompt_id": .string(prompt), "choice": .string(choice),
-                    ], timeout: 8)
-                app.pro.award(.decided, prompt)
-                return
-            } catch let e as HermesError where e.isRetryable {
-                last = e
-                try? await Task.sleep(for: .milliseconds(400))
-            } catch {
-                fail(error.friendly)
-                return
-            }
+        let id = UUID().uuidString.prefix(8)
+        @Sendable func note(_ step: String) async {
+            ActionLog.note([
+                "try": String(id), "from": from, "choice": choice, "prompt": prompt, "session": session,
+                "generation": String(generation), "step": step,
+                "app": UIApplication.shared.applicationState == .active ? "open" : "background",
+                "unlocked": UIApplication.shared.isProtectedDataAvailable ? "yes" : "no",
+            ])
         }
-        fail(app.connection == .online ? last.friendly : "Couldn’t reach your computer. Open the app to answer.")
+        // iOS lets a woken app finish what it started only if it says so.
+        let hold = UIApplication.shared.beginBackgroundTask(withName: "answer")
+        defer { if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) } }
+        await note("tapped")
+        guard let socket = app.socket else {
+            await note("no connection: not signed in, or the phone was still locked after a restart")
+            fail("Open Hermsight to answer. It couldn’t read its sign-in yet.")
+            return
+        }
+        do {
+            try await AlertAnswer.send(
+                socket, session: session, prompt: prompt, generation: generation, choice: choice,
+                fresh: UIApplication.shared.applicationState != .active, note: { await note($0) })
+            app.pro.award(.decided, prompt)
+        } catch let f as AlertAnswer.Failed {
+            fail(f.step == "connect" ? "Couldn’t reach your computer. Open the app to answer." : f.why)
+        } catch {
+            await note("failed: \(error.friendly)")
+            fail(error.friendly)
+        }
+        if let api = app.api { await ActionLog.send(api, device: app.push.fileID) }
     }
 
     static func waitForOutbox() async {

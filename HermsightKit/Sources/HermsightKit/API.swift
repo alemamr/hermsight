@@ -16,13 +16,17 @@ public actor MemoryTokenStore: TokenStore {
 public actor HermesAPI {
     public nonisolated let base: URL
     private let store: TokenStore
-    private let session: URLSession
+    private var session: URLSession
     private var refreshing: Task<HermesTokens, Error>?
     private var closed = false
 
     public init(base: URL, store: TokenStore) {
         self.base = base
         self.store = store
+        session = Self.makeSession()
+    }
+
+    private static func makeSession() -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
@@ -30,10 +34,17 @@ public actor HermesAPI {
         c.timeoutIntervalForRequest = 25
         c.waitsForConnectivity = false
         // A redirect could carry a sign-in to another address. Hermes never needs one.
-        session = URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
+        return URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
     }
 
     deinit { session.finishTasksAndInvalidate() }
+
+    /// The next request goes out on a new network connection. One kept from before the app slept can look fine and
+    /// lead nowhere.
+    public func freshConnections() {
+        session.finishTasksAndInvalidate()
+        session = Self.makeSession()
+    }
 
     /// Signing out: nothing still under way may finish, and a token renewed a moment too late is not kept.
     public func close() async {

@@ -361,6 +361,7 @@ struct Banner: Identifiable, Hashable {
         async let e: Void = pro.refresh()
         _ = await (a, b, c, d, e)
         await push.checkBridge()
+        if let api { await ActionLog.send(api, device: push.fileID) }
         pro.rethink()
         updateWidgets()
     }

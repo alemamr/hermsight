@@ -695,6 +695,9 @@ enum ChatRow: Identifiable, Hashable {
             }
             mutate { $0.removePrompt(p.id) }
             app.pro.award(.decided, p.id)
+            ActionLog.note([
+                "from": "chat", "prompt": p.id, "session": sid, "choice": choice, "step": "Hermes took the answer",
+            ])
         } catch {
             app.toast(error.friendly)
             await reload()

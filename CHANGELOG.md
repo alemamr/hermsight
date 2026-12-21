@@ -2,6 +2,9 @@
 
 ## Unreleased (1.0)
 
+- Allow and Deny on an alert or the Lock Screen card now work after the phone has been asleep. iOS closes a sleeping app's connection without a word, so an answer from an alert always starts on a new one
+- Each use of an alert's buttons is noted on the phone and handed to the computer, where the plugin keeps the last 500 lines in `~/.hermes/hermsight/actions.jsonl`. Only ids, steps and errors, never what was asked
+- The permission picked in chat controls stays picked while a chat is running. It is saved as a setting, which Hermes takes at any time
 - Chat that catches up after a dropped connection, with approvals you can answer from an alert or the Lock Screen card
 - Live view of each step, plan and helper; guide, ask aside or stop
 - Boards that Hermes keeps up to date, with alerts, history, goals and export

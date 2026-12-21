@@ -46,11 +46,27 @@ import XCTest
         return ok()
     }
 
+    /// The offer to make alerts ring can come a few seconds after sign-in, over whatever is on screen.
+    private func alertsOn(_ a: XCUIApplication) {
+        let on = a.buttons["Turn on alerts"]
+        guard on.waitForExistence(timeout: 2) else { return }
+        on.tap()
+        let allow = springboard.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+    }
+
     private func say(_ a: XCUIApplication, _ text: String) {
+        alertsOn(a)
         a.tabBars.buttons["Chats"].tap()
         a.buttons["New chat"].firstMatch.tap()
-        let box = a.textViews["Message Hermes"].exists ? a.textViews["Message Hermes"] : a.textFields["Message Hermes"]
-        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        // Whichever kind of text box the chat shows, once it is there.
+        let box = a.descendants(matching: .any).matching(identifier: "Message Hermes")
+            .matching(
+                NSPredicate(
+                    format: "elementType == %d OR elementType == %d", XCUIElement.ElementType.textView.rawValue,
+                    XCUIElement.ElementType.textField.rawValue)
+            ).firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 15), "the message box")
         box.tap()
         box.typeText(text)
         a.buttons["Send"].firstMatch.tap()
@@ -120,6 +136,68 @@ import XCTest
                 && a.buttons["Allow once"].exists,
             "the second of the same kind was not asked about")
         XCTAssertTrue(a.staticTexts["Both gone."].waitForExistence(timeout: 30))
+    }
+
+    // MARK: Permission
+
+    private func lab(config says: String) -> Bool {
+        let text = (try? String(contentsOfFile: home + "/.hermes/config.yaml", encoding: .utf8)) ?? ""
+        return text.range(of: "approvals:\\s*\\{?\\s*\\n?\\s*mode:\\s*'?\(says)'?", options: .regularExpression) != nil
+    }
+
+    private func permission(_ a: XCUIApplication, _ title: String) -> XCUIElement {
+        a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    /// Picks a permission in chat controls, then checks it stayed picked, on the phone and on the computer.
+    private func pick(_ a: XCUIApplication, _ title: String, config: String) {
+        let controls = a.buttons["Model, effort and permission"]
+        XCTAssertTrue(controls.waitForExistence(timeout: 10))
+        controls.tap()
+        let row = permission(a, title)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(waitFor(self.lab(config: config), 15), "the lab computer's config now says \(config)")
+        Thread.sleep(forTimeInterval: 4)  // anything that would put it back has had its chance
+        XCTAssertTrue(permission(a, title).isSelected, "\(title) is still the one picked")
+        a.buttons["Done"].tap()
+        XCTAssertTrue(controls.waitForExistence(timeout: 5))
+        XCTAssertTrue((controls.value as? String ?? "").contains(title), "the chat says \(title)")
+        controls.tap()
+        XCTAssertTrue(permission(a, title).waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(permission(a, title).isSelected, "opened again, \(title) is still picked")
+        XCTAssertTrue(lab(config: config), "and the computer still says \(config)")
+        a.buttons["Done"].tap()
+    }
+
+    func testAskMeStaysPickedInAChatThatHasRun() throws {
+        let a = try launch()
+        say(a, "Say hello. DO SAY Hello from the lab.")
+        XCTAssertTrue(a.staticTexts["Hello from the lab."].waitForExistence(timeout: 30))
+        pick(a, "Ask when it matters", config: "smart")
+        pick(a, "Ask me", config: "manual")
+        shot("permission-ask-me-stays")
+    }
+
+    /// Hermes refuses its /approvals command while a chat is working, which is when someone is most likely to want
+    /// it changed. This is the case the owner hit, in the middle of a long task.
+    func testAskMeStaysPickedWhileAChatIsRunning() throws {
+        let a = try launch()
+        say(a, "Take your time. DO RUN sleep 75 ;; SAY Finished waiting.")
+        XCTAssertTrue(a.buttons["Stop"].firstMatch.waitForExistence(timeout: 30), "the chat is running")
+        pick(a, "Ask when it matters", config: "smart")
+        pick(a, "Ask me", config: "manual")
+        XCTAssertTrue(a.buttons["Stop"].firstMatch.exists, "and it was running the whole time")
+        shot("permission-ask-me-stays-while-running")
+    }
+
+    func testAskMeStaysPickedInANewChat() throws {
+        let a = try launch()
+        a.tabBars.buttons["Chats"].tap()
+        a.buttons["New chat"].firstMatch.tap()
+        pick(a, "Ask when it matters", config: "smart")
+        pick(a, "Ask me", config: "manual")
     }
 
     // MARK: From the Lock Screen

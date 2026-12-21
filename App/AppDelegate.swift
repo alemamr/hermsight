@@ -11,7 +11,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         ApprovalHook.answer = { session, prompt, generation, allow in
             await AppModel.shared.launch()
             await QuickAction.respond(
-                session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny")
+                session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny",
+                from: "lock screen card")
             await AppModel.shared.resync(session: session)
         }
         BackgroundRefresh.register()
@@ -75,14 +76,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         await app.launch()
         switch r.actionIdentifier {
         case "approve", "deny":
-            guard let session, let prompt = id("prompt", "prompt_id") else { return }
+            guard let session, let prompt = id("prompt", "prompt_id") else {
+                ActionLog.note([
+                    "from": "alert", "step": "unreadable: the alert had no chat or request id",
+                    "keys": info.keys.map { "\($0)" }.sorted().joined(separator: ","),
+                ])
+                return
+            }
             let generation = info["generation"] as? Int ?? info["execution_generation"] as? Int ?? 0
             await QuickAction.respond(
                 session: session, prompt: prompt, generation: generation,
-                choice: r.actionIdentifier == "approve" ? "once" : "deny")
+                choice: r.actionIdentifier == "approve" ? "once" : "deny", from: "alert")
             await app.resync(session: session)
         case "reply":
             guard let session, let text = (r as? UNTextInputNotificationResponse)?.userText else { return }
+            // Woken for this, the connection it had may lead nowhere. See AlertAnswer.
+            if UIApplication.shared.applicationState != .active { await app.socket?.restart() }
             // A helper's note carries the helper's own chat, which ends with it. The answer goes to the chat that
             // started the helper, with what it answers, since that chat never saw the question.
             if info["kind"] as? String == "note" {

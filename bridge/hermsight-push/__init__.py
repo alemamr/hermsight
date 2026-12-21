@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import browser, delivery, jobs, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import browser, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -41,6 +41,7 @@ def _start(session_id="", turn_id="", user_message="", parent_session_id="", **_
         if len(_TURNS) > 200:
             for old in sorted(_TURNS, key=lambda x: _TURNS[x]["started"])[:100]:
                 _TURNS.pop(old, None)
+    live.turn(session_id)
     return None
 
 
@@ -58,6 +59,7 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
     try:
         with _LOCK:
             t = _TURNS.pop(_key(session_id, turn_id), None) or (_TURNS.pop(str(session_id), None) if turn_id else None)
+        live.end(session_id, "Stopped" if interrupted else "Didn't finish" if failed or not completed else "Done")
         if t is None or interrupted:  # a helper run, or the person pressed Stop
             return None
         secs = time.time() - t["started"]
@@ -88,11 +90,15 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
         body = str(p.get("command") or question or p.get("description") or p.get("prompt")
                    or "Open the chat to answer.")
         approval = kind == "approval"
+        live.waiting(session_id, prompt_id, execution_generation, approval)
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
         e = delivery.record({"kind": "approval" if approval else "question",
                              "title": title,
                              "body": body[:400], "session_id": str(session_id or ""),
                              "prompt_id": str(prompt_id or ""), "generation": int(execution_generation or 0)})
+        delivery.action_note({"from": "hermes", "step": "asked", "kind": kind, "prompt": str(prompt_id or ""),
+                              "session": str(session_id or ""), "generation": str(execution_generation or 0),
+                              "alert": e["id"]})
         if approval and prompt_id:
             with _LOCK:
                 _OPEN[str(prompt_id)] = (time.time(), e["id"], body[:400])
@@ -117,6 +123,10 @@ def _settled(session_id="", kind="", prompt_id="", execution_generation=0, reaso
     """An approval stopped waiting. Answered, the phone already knows. Run out, its alert still offers Allow on
     the Lock Screen, so it is replaced with one that says it ran out."""
     try:
+        live.settled(session_id, prompt_id)
+        delivery.action_note({"from": "hermes", "step": "settled", "kind": str(kind or ""), "prompt": str(prompt_id or ""),
+                              "session": str(session_id or ""), "reason": str(reason or ""),
+                              **{k: str(v)[:60] for k, v in kw.items() if k in ("choice", "source", "surface", "state")}})
         with _LOCK:
             o = _OPEN.pop(str(prompt_id or ""), None)
         if kind != "approval" or not o:
@@ -156,6 +166,34 @@ def _skill(ctx):
         _LOG.info("hermsight-push: board skill not added (%s)", type(ex).__name__)
 
 
+def _quietly(work):
+    """A hook that can never slow or stop a step."""
+    def run(*a, **kw):
+        try:
+            work(*a, **kw)
+        except Exception as ex:
+            _LOG.debug("hermsight-push: card hook failed (%s)", type(ex).__name__)
+        return None
+    return run
+
+
+def _cards(ctx):
+    """Each step Hermes takes, for the Lock Screen card. An older Hermes without a hook just updates less."""
+    for name, work in (("on_tool_start", live.step), ("post_tool_call", live.stepped),
+                       ("pre_api_request", live.asking), ("post_api_request", live.answered),
+                       ("api_request_error", live.answered)):
+        try:
+            ctx.register_hook(name, _quietly(work))
+        except Exception as ex:
+            if name == "on_tool_start":
+                try:
+                    ctx.register_hook("pre_tool_call", _quietly(live.step))
+                    continue
+                except Exception:
+                    pass
+            _LOG.info("hermsight-push: cards won't hear %s (%s)", name, type(ex).__name__)
+
+
 def register(ctx):
     _skill(ctx)
     ctx.register_hook("pre_llm_call", _start)
@@ -166,6 +204,7 @@ def register(ctx):
         ctx.register_hook("on_session_prompt_settled", _settled)
     except Exception as ex:  # an older Hermes doesn't say when a prompt closes; approvals still alert
         _LOG.info("hermsight-push: approvals that run out won't be marked (%s)", type(ex).__name__)
+    _cards(ctx)
     try:
         phone.register(ctx)
     except Exception as ex:  # an older Hermes without plugin tools still gets alerts

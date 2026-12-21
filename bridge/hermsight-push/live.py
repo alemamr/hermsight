@@ -1,0 +1,318 @@
+"""The Lock Screen card, kept true while the phone is locked.
+
+A locked iPhone doesn't run the app, so the app can't hear how a chat is going and its card would go quiet while
+Hermes works on. Hermes knows, so this sends the card each step as it happens: at most one update every 20 seconds,
+the newest winning, and a short "still going" every minute while a step or the model's thinking runs long.
+
+What goes is only what the card shows: a few plain words for the kind of step ("Running a command", "Waiting for
+the page"), how many steps so far, when Hermes was last heard from, and whether it is waiting for an answer. Never a
+command, a page, a file name or anything typed. It goes the same way an alert goes, through the relay or straight to
+Apple with the person's own key, and the relay keeps nothing.
+
+The app writes where to send it when it starts a card, one small file per card under hermsight/live, and this
+removes the file once the card has ended.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import sys
+import threading
+import time
+import urllib.error
+from pathlib import Path
+from urllib.parse import urlsplit
+
+_LOG = logging.getLogger("hermes_plugins.hermsight_push")
+
+EVERY = 20.0  # seconds between two updates of one card
+KEEP = 60.0  # with nothing new to say, still said this often while Hermes works, so the card never looks stale
+STALE = 180.0  # what the card is told: heard nothing for this long, it says when it last heard
+QUIET = 600.0  # nothing running and nothing heard for this long: Hermes says so
+SHOW_AFTER_END = 120.0  # a finished card stays on the Lock Screen this long
+
+# Kept outside the module, like turns are, so a plugin reload in the middle of a task loses nothing.
+_KEPT = sys.__dict__.setdefault("_hermsight_push_live", {"cards": {}, "lock": threading.RLock()})
+_CARDS: dict[str, dict] = _KEPT["cards"]
+_LOCK = _KEPT["lock"]
+
+KINDS = (  # the first rule that matches a tool name wins; the same table as the app's WorkKind
+    ("Running a command", ("terminal", "shell", "process", "shell_exec")),
+    ("Running code", ("execute_code", "python", "code_execution")),
+    ("Searching", ("web_search", "session_search", "x_search", "search_files")),
+    ("Reading a page", ("web_extract", "web_fetch", "web")),
+    ("Reading files", ("read_file", "list_files")),
+    ("Editing a file", ("write_file", "patch", "edit_file")),
+    ("Starting a helper", ("delegate_task", "mixture_of_agents")),
+    ("Checking memory", ("memory", "honcho", "learning")),
+    ("Using a skill", ("skill_view", "skill_manage", "skills_list", "tool_search", "tool_describe")),
+    ("Making an image", ("image_generate", "image_gen", "video_generate")),
+    ("Looking at an image", ("vision_analyze", "video_analyze")),
+    ("Asking you", ("clarify",)),
+    ("Updating automations", ("cronjob", "cron")),
+    ("Sending a message", ("send_message", "message", "react_to_message")),
+    ("Updating the plan", ("todo",)),
+    ("Preparing audio", ("text_to_speech", "tts", "transcribe")),
+    ("Using a connected app", ("tool_call",)),
+    ("Using your phone’s app", ("phone_overview", "phone_save", "phone_remove", "phone_notify")),
+)
+SCREEN = {  # what Hermes does on the Mac's own screen, by computer_use action
+    "capture": "Looking at the screen", "click": "Clicking on the screen", "double_click": "Clicking on the screen",
+    "right_click": "Clicking on the screen", "middle_click": "Clicking on the screen",
+    "drag": "Dragging on the screen", "scroll": "Scrolling", "type": "Typing on the screen", "key": "Pressing keys",
+    "set_value": "Choosing an option", "wait": "Waiting for the page", "list_apps": "Checking open apps",
+    "list_windows": "Checking open apps", "focus_app": "Switching apps",
+}
+
+
+def glance(tool: str, args=None) -> str:
+    """A step in a few words anyone may read over the person's shoulder. Nothing from its arguments but the kind
+    of thing done on the screen."""
+    tool = str(tool or "")
+    for words, names in KINDS:
+        if tool in names:
+            return words
+    if tool.startswith("browser"):
+        return "Using the browser"
+    if tool.startswith("computer"):
+        action = args.get("action") if isinstance(args, dict) else None
+        return SCREEN.get(str(action or ""), "Using the screen")
+    if tool.startswith("mcp"):
+        return "Using a connected app"
+    return "Working"
+
+
+# ---- what Hermes is doing, from its hooks ------------------------------------------------------------------------
+
+def _card(session_id) -> dict | None:
+    return _CARDS.get(str(session_id or ""))
+
+
+def turn(session_id: str, now: float | None = None) -> None:
+    """A turn of the person's own began. Helpers never get here: their steps are part of the step that started
+    them."""
+    sid = str(session_id or "")
+    if not sid:
+        return
+    now = now or time.time()
+    with _LOCK:
+        old = _CARDS.get(sid) or {}
+        _CARDS[sid] = {"steps": 0, "status": "Thinking", "since": now, "tools": 0, "api": 0, "open": True,
+                       "waiting": None, "end": None, "sent_at": old.get("sent_at", 0.0), "sent": None}
+        if len(_CARDS) > 100:
+            for k in sorted(_CARDS, key=lambda k: _CARDS[k]["since"])[:50]:
+                _CARDS.pop(k, None)
+
+
+def step(tool_name: str = "", args=None, session_id: str = "", now: float | None = None, **_) -> None:
+    with _LOCK:
+        c = _card(session_id)
+        if not c and session_id:
+            # A turn that began before this plugin was loaded, or a helper's. A helper's never has a card to go to;
+            # the person's own picks up the count the app last showed (see tick).
+            turn(session_id, now)
+            c = _card(session_id)
+            c["adopted"] = True
+        if not c or not c["open"]:
+            return
+        c["steps"] += 1
+        c["tools"] += 1
+        c["status"] = glance(tool_name, args)
+        c["since"] = now or time.time()
+
+
+def stepped(session_id: str = "", now: float | None = None, **_) -> None:
+    with _LOCK:
+        c = _card(session_id)
+        if not c or not c["open"]:
+            return
+        c["tools"] = max(0, c["tools"] - 1)
+        c["since"] = now or time.time()
+        if not c["tools"]:
+            c["status"] = "Thinking"
+
+
+def asking(session_id: str = "", now: float | None = None, **_) -> None:
+    """The model was asked for its next move."""
+    with _LOCK:
+        c = _card(session_id)
+        if c and c["open"]:
+            c["api"] += 1
+            c["since"] = now or time.time()
+
+
+def answered(session_id: str = "", now: float | None = None, **_) -> None:
+    with _LOCK:
+        c = _card(session_id)
+        if c and c["open"]:
+            c["api"] = max(0, c["api"] - 1)
+            c["since"] = now or time.time()
+
+
+def waiting(session_id: str, prompt_id: str = "", generation: int = 0, approval: bool = False) -> None:
+    with _LOCK:
+        c = _card(session_id)
+        if c and c["open"]:
+            c["waiting"] = {"prompt": str(prompt_id or ""), "generation": int(generation or 0), "approval": approval}
+
+
+def settled(session_id: str = "", prompt_id: str = "") -> None:
+    with _LOCK:
+        c = _card(session_id)
+        if c and c["waiting"] and (not prompt_id or c["waiting"]["prompt"] == str(prompt_id)):
+            c["waiting"] = None
+            c["since"] = time.time()
+
+
+def end(session_id: str, how: str) -> None:
+    """The turn is over: "Done", "Stopped" or "Didn't finish"."""
+    with _LOCK:
+        c = _card(session_id)
+        if c and c["open"]:
+            c["open"] = False
+            c["waiting"] = None
+            c["end"] = how
+
+
+# ---- what the card is told ---------------------------------------------------------------------------------------
+
+def state(c: dict, now: float) -> dict:
+    """The card's content state, exactly as the app's RunActivityAttributes.ContentState reads it."""
+    s = {"status": c["end"] or c["status"], "step": int(c["steps"]) + int(c.get("base") or 0), "finished": not c["open"],
+         "waiting": bool(c["waiting"]), "since": round(c["since"], 3)}
+    w = c["waiting"]
+    if w and w["approval"] and w["prompt"]:
+        # The card can answer it. What it asks is in the locked alert sent with it; the card only says that it asks.
+        s.update(ask="Hermes wants to run something. The alert says what.", prompt=w["prompt"],
+                 generation=w["generation"])
+    if c["open"] and not w and not c["tools"] and not c["api"] and now - c["since"] > QUIET:
+        s["quiet"] = True
+    return s
+
+
+def routes(root: Path) -> dict[str, list[tuple[Path, dict]]]:
+    """Where each card goes, by chat: what the app wrote when it started the card."""
+    out: dict[str, list[tuple[Path, dict]]] = {}
+    for p in (root / "live").glob("*.json"):
+        try:
+            d = json.loads(p.read_text("utf-8")[:4000])
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and isinstance(d.get("session"), str) and d["session"]:
+            out.setdefault(d["session"], []).append((p, d))
+    return out
+
+
+def _gone(p: Path) -> None:
+    try:
+        p.unlink()
+    except OSError:
+        pass
+
+
+def payload(event: str, s: dict, now: float, stale: float | None = None, dismiss: float | None = None) -> dict:
+    """What Apple gets for one card: the same whichever way it goes."""
+    aps = {"timestamp": int(now), "event": event, "content-state": s}
+    if stale:
+        aps["stale-date"] = int(stale)
+    if dismiss:
+        aps["dismissal-date"] = int(dismiss)
+    return {"aps": aps}
+
+
+def send_relay(d: dict, event: str, s: dict, now: float, stale, dismiss, post) -> None:
+    r = d.get("relay") or {}
+    u = urlsplit(str(r.get("url") or ""))
+    if not u.hostname or (u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost")):
+        raise ValueError("relay address must use https")
+    body = {"to": str(r.get("address") or ""), "event": event, "state": s, "ts": int(now)}
+    if stale:
+        body["stale"] = int(stale)
+    if dismiss:
+        body["dismiss"] = int(dismiss)
+    body["urgent"] = event == "end" or bool(s.get("waiting"))
+    try:
+        post(f"{u.scheme}://{u.netloc}/v1/live", json.dumps(body).encode(),
+             {"Content-Type": "application/json", "User-Agent": "hermsight-push"})
+    except urllib.error.HTTPError as ex:
+        if ex.code in (404, 410):
+            # 404: a relay older than cards. Either way this card can't be reached by this road.
+            raise LookupError(str(ex.code)) from ex
+        raise
+
+
+def send_apns(d: dict, event: str, s: dict, now: float, stale, dismiss, cfg: dict, token_for, h2, context) -> None:
+    a = d.get("apns") or {}
+    token, topic = str(a.get("token") or ""), str(a.get("topic") or "")
+    if not re.fullmatch(r"[0-9a-f]{32,400}", token) or not re.fullmatch(r"[A-Za-z0-9.-]{3,120}\.push-type\.liveactivity",
+                                                                          topic):
+        raise ValueError("card token is not valid")
+    host = "api.push.apple.com" if a.get("environment") == "production" else "api.sandbox.push.apple.com"
+    urgent = event == "end" or bool(s.get("waiting"))
+    headers = {"authorization": "bearer " + token_for(cfg), "apns-topic": topic, "apns-push-type": "liveactivity",
+               "apns-priority": "10" if urgent else "5", "apns-expiration": str(int(now + 600))}
+    body = json.dumps(payload(event, s, now, stale, dismiss), ensure_ascii=False).encode()
+    code, raw = h2.post(host, f"/3/device/{token}", headers, body, context())
+    if code == 200:
+        return
+    text = raw.decode("utf-8", "replace")
+    if code == 410 or "BadDeviceToken" in text or "Unregistered" in text:
+        raise LookupError(text[:80])
+    raise OSError(f"Apple answered {code}")
+
+
+def tick(root: Path, deliver, now: float | None = None) -> None:
+    """Sends what is due. `deliver(route, event, state, now, stale, dismiss)` sends one; it raises LookupError when
+    that card can't be reached any more."""
+    now = now or time.time()
+    found = routes(root)
+    with _LOCK:
+        due = []
+        for sid, c in list(_CARDS.items()):
+            ways = found.get(sid)
+            if not ways:
+                if not c["open"] and now - c["since"] > 3600:
+                    _CARDS.pop(sid, None)
+                continue
+            if c.get("adopted") and "base" not in c:
+                c["base"] = max((int(d.get("steps") or 0) for _, d in ways if isinstance(d.get("steps"), int)),
+                                default=0)
+            s = state(c, now)
+            if not c["open"]:
+                due.append((sid, "end", s, ways))
+            elif s != c["sent"] and (now - c["sent_at"] >= EVERY or s["waiting"] != (c["sent"] or {}).get("waiting")):
+                due.append((sid, "update", s, ways))
+            elif now - c["sent_at"] >= KEEP:
+                due.append((sid, "update", s, ways))
+    for sid, event, s, ways in due:
+        stale = None if event == "end" else now + STALE
+        dismiss = now + SHOW_AFTER_END if event == "end" else None
+        for p, d in ways:
+            try:
+                deliver(d, event, s, now, stale, dismiss)
+            except LookupError:
+                _gone(p)
+            except Exception as ex:  # tried again at the next tick; never the words, which are the person's
+                _LOG.info("hermsight-push: a card update will be retried (%s)", type(ex).__name__)
+                continue
+            if event == "end":
+                _gone(p)
+        with _LOCK:
+            c = _CARDS.get(sid)
+            if c is None:
+                continue
+            c["sent"], c["sent_at"] = s, now
+            if event == "end":
+                _CARDS.pop(sid, None)
+
+
+def tidy(root: Path, now: float | None = None) -> None:
+    """A card lasts at most twelve hours on an iPhone; a file for one older than that leads nowhere."""
+    now = now or time.time()
+    for p in (root / "live").glob("*.json"):
+        try:
+            if now - p.stat().st_mtime > 12 * 3600:
+                p.unlink()
+        except OSError:
+            pass

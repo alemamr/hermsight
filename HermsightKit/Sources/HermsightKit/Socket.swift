@@ -87,7 +87,7 @@ public struct Backoff: Sendable {
 /// One live connection to the gateway: JSON-RPC both ways, heartbeat, and automatic reconnection.
 public actor GatewaySocket {
     private let api: HermesAPI
-    private let session: URLSession
+    private var session: URLSession
     private var task: URLSessionWebSocketTask?
     private var loop: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
@@ -102,14 +102,18 @@ public actor GatewaySocket {
     private let out: AsyncStream<SocketMessage>.Continuation
     public nonisolated let messages: AsyncStream<SocketMessage>
 
-    public init(api: HermesAPI) {
-        self.api = api
+    private static func makeSession() -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.urlCache = nil
         c.httpShouldSetCookies = false
         c.timeoutIntervalForRequest = 25
-        session = URLSession(configuration: c)
+        return URLSession(configuration: c)
+    }
+
+    public init(api: HermesAPI) {
+        self.api = api
+        session = Self.makeSession()
         (messages, out) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
@@ -155,6 +159,39 @@ public actor GatewaySocket {
         }
     }
 
+    public var isOnline: Bool { online }
+
+    /// Drops the connection, whatever it seems to be, and makes a new one at once. On an iPhone woken from the
+    /// background a connection can look open and lead nowhere: iOS closed it while the app was asleep and told
+    /// nobody. Something that must get through now starts here instead of finding that out one timeout at a time.
+    public private(set) var restarts = 0
+    private var restartedAt: Date?
+
+    /// How many connections this has made, so a test can tell a connection kept from one replaced.
+    public var connections: Int { made }
+    private var made = 0
+
+    public func restart() async {
+        watched = true
+        // Two answers a few seconds apart would otherwise each pull down the connection the other just made.
+        if let at = restartedAt, Date.now.timeIntervalSince(at) < 5 {
+            retryNow()
+            return
+        }
+        restartedAt = .now
+        restarts += 1
+        if let t = task {
+            t.cancel(with: .goingAway, reason: nil)
+            drop(HermesError.closed)
+        }
+        // New sessions, so nothing goes out on a connection kept from before; URLSession's flush doesn't promise that.
+        await api.freshConnections()
+        session.invalidateAndCancel()
+        session = Self.makeSession()
+        poked = true
+        retryNow()
+    }
+
     public func setWatched(_ on: Bool) {
         watched = on
         if on { retryNow() }
@@ -179,6 +216,7 @@ public actor GatewaySocket {
                 generation += 1
                 ConnectionLedger.shared.note(api.base, "Live connection to your Hermes")
                 let ws = session.webSocketTask(with: url)
+                made += 1
                 ws.maximumMessageSize = 64 * 1024 * 1024
                 task = ws
                 ws.resume()
