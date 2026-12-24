@@ -14,7 +14,7 @@ concurrency:
   group: pages
 jobs:
   build:
-    runs-on: xcode-27 # tools/links.py resizes the pictures with sips
+    runs-on: macos-26 # for sips, which tools/links.py resizes the pictures with; xcode-27 machines are often all taken
     steps:
       - uses: actions/checkout@v7
       - run: tools/links.py --find-app

@@ -386,17 +386,22 @@ if __name__ == "__main__":
         assert e["session"], e
 
     def night():
-        """In quiet hours, whatever the time is here: a result waits for the morning line, a question doesn't."""
+        """In quiet hours, whatever the time is here: a chat someone is using still says it is done, and so does a
+        question. What nobody wrote (Hermes's own nudges start with "[") waits for the morning line."""
         relay = {"url": f"http://127.0.0.1:{SERVER}", "address": "lab"}
         h = datetime.now(timezone.utc).hour
         phone("iphone", relay=relay, timezone="UTC", utc_offset=0, quiet={"from": (h - 1) % 24, "to": (h + 3) % 24})
-        chat.say("said at night")
-        held = HOME / "hermsight/held.json"
-        wait("the result to be held", lambda: held.exists() and json.loads(held.read_text()).get("iphone"), 60)
-        Chat(pair).say("ASK")
-        alert("question", text="city")
-        assert not [e for _, e in got if e.get("kind") == "done"], "a result rang at night"
-        phone("iphone", relay=relay)  # morning
+        try:
+            chat.say("said at night")
+            alert("done", text="said at night")
+            Chat(pair).say("[Heartbeat] nobody wrote this")
+            held = HOME / "hermsight/held.json"
+            wait("the result to be held", lambda: held.exists() and json.loads(held.read_text()).get("iphone"), 60)
+            Chat(pair).say("ASK")
+            alert("question", text="city")
+            assert not [e for _, e in got if e.get("kind") == "done"], "a result nobody waits for rang at night"
+        finally:
+            phone("iphone", relay=relay)  # morning, or every check after a failure here fails too
         alert("digest", text="1 result")
 
     def approval():
