@@ -438,7 +438,6 @@ class AgainstARealBrowser(unittest.TestCase):
         tab = f"{T.endpoint(self.profile)[0]}:{target}"
         self.wait("the page has loaded", lambda: "Outer" in self.titles(), seconds=30)
         self.wait("the box inside it has loaded", lambda: self.box_is_drawn(T.endpoint(self.profile)[0]), seconds=30)
-        time.sleep(1)
         token = B.take({}, home=self.home)["token"]
         f = B.frame({"tab": tab, "width": 400}, home=self.home)
 

@@ -522,6 +522,50 @@ def _in_frame(tab: dict, x: float, y: float) -> dict | None:
     return None
 
 
+_LISTEN = """(() => { const stop = new AbortController(), o = { seen: false, stop: () => stop.abort() };
+  addEventListener('mousemove', () => { o.seen = true; }, { capture: true, signal: stop.signal }); return o; })()"""
+
+
+def _point(page: Page, tab: dict, x: float, y: float) -> None:
+    """Puts the pointer where a tap is about to go. For a moment after another site's box has loaded, Chrome still
+    gives what happens over it to the page around it, and a press then is lost. So the pointer is moved until the box
+    itself has noticed. Moving it again is harmless; pressing again might not be."""
+    def move():
+        page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    move()
+    boxes = []
+    try:
+        got = page.call("Runtime.evaluate", returnByValue=True, expression=(
+            f"(() => {{ const e = document.elementFromPoint({x:.1f}, {y:.1f});"
+            " return !!e && e.tagName === 'IFRAME' && !e.contentDocument; })()"))
+        if (got.get("result") or {}).get("value") is not True:
+            return
+        listed = _ask(tab["port"], "list")
+        for t in listed if isinstance(listed, list) else []:
+            if isinstance(t, dict) and t.get("type") == "iframe" and t.get("id"):
+                box = Page(tab["port"], str(t["id"]), timeout=2.0)
+                boxes.append([box, None])
+                boxes[-1][1] = (box.call("Runtime.evaluate", expression=_LISTEN).get("result") or {}).get("objectId")
+        until = time.monotonic() + 1.0
+        while boxes and time.monotonic() < until:
+            move()
+            for box, ear in boxes:
+                if ear and (box.call("Runtime.callFunctionOn", objectId=ear, returnByValue=True,
+                                     functionDeclaration="function () { return this.seen; }").get("result") or {}).get("value"):
+                    return
+            time.sleep(0.03)
+    except (OSError, ValueError, struct.error):
+        pass  # the box may have gone; the tap goes ahead as it would have
+    finally:
+        for box, ear in boxes:
+            try:
+                if ear:
+                    box.call("Runtime.callFunctionOn", objectId=ear, functionDeclaration="function () { this.stop(); }")
+            except (OSError, ValueError, struct.error):
+                pass
+            box.close()
+
+
 def _landed(page: Page, tab: dict, before: str | None, x: float, y: float) -> dict | None:
     """The field a tap landed in, or None. The tap has already happened, so nothing here may raise: a raise would have
     it done again. A page that moves on to another address takes the old one's handle with it, which also means None."""
@@ -648,7 +692,7 @@ def act(params=None, home: Path | None = None, now: float | None = None) -> dict
             px, py = x * float(view.get("clientWidth") or 0), y * float(view.get("clientHeight") or 0)
             if do == "tap":
                 before = _focused(page)
-                page.call("Input.dispatchMouseEvent", type="mouseMoved", x=px, y=py)
+                _point(page, tab, px, py)
                 for kind in ("mousePressed", "mouseReleased"):
                     page.call("Input.dispatchMouseEvent", type=kind, x=px, y=py, button="left", clickCount=1)
                 return {"ok": True, "focus": _landed(page, tab, before, px, py)}

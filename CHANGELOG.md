@@ -15,7 +15,7 @@
 - The Lock Screen card, the island and the widgets show the app's own mark in place of the bolt
 - A Lock Screen card the computer started could stay up asking after the approval was answered. iOS wakes the app in the background to hand over the card's address, and the app only listened once its screen was open. It now listens from the start, picks up a card that is already there, and tries again on a weak signal. A card whose approval was answered elsewhere leaves within seconds
 - The card says what Hermes asks even when it can't open its own locked copy: the app and the alert extension open it too. A script is named by what it is for. With message previews off, the card gets no details at all
-- A tap in another site's box inside a page, such as a payment form, is recognised on a busy computer too
+- The first tap in another site's box inside a page, such as a payment form, could be lost just after the box appeared. The pointer now waits until the box has noticed it, and the tap is still sent only once (plugin 1.23.1)
 - A chat with thousands of steps keeps up with less work: finding a step no longer copies every item in the chat
 - An approval that runs out says so at once, on the card and in its alert, instead of when the turn ends. The card knows when Hermes stops waiting, so its buttons go on time even with no signal, and a tap that comes too late says it ran out and sends nothing (plugin 1.22.0)
 - A tap on the Lock Screen card is kept on the phone, so an update sent before the answer arrived can no longer bring the buttons back; each card update carries a rising revision, and the computer stops asking once the answer has reached it (plugin 1.21.0)
