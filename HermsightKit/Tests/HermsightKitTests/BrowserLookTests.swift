@@ -171,30 +171,27 @@ import Testing
         #expect(BrowserHint.handedBack(note: "signed in").hasSuffix("What I did: signed in"))
     }
 
-    /// A tap on a field raises the keyboard, and a field for a code gets the number pad.
-    @Test func aTapOnAFieldRaisesTheRightKeyboard() {
-        func f(_ focus: JSONValue, asked: String = "") -> BrowserField {
-            BrowserField.after(tap: ["ok": true, "focus": focus], asked: asked)
-        }
-        #expect(f(nil) == .none, "the computer says the tap didn’t land in a field")
+    /// A tap on a field raises the keyboard that fits it, and a tap on anything else raises nothing.
+    @Test func aTapRaisesOnlyTheKeyboardItsFieldNeeds() {
+        func f(_ focus: JSONValue) -> BrowserField { BrowserField.after(tap: ["ok": true, "focus": focus]) }
+        #expect(f(nil) == .none, "a button")
         #expect(f(["type": "text", "name": "email"]) == .text)
         #expect(f(["type": "password"]) == .secret)
         #expect(f(["type": "text", "autocomplete": "one-time-code"]) == .code)
-        #expect(f(["type": "text", "inputmode": "numeric"]) == .code)
-        #expect(f(["type": "number"]) == .code)
-        #expect(f(["type": "text", "maxlength": 6]) == .code, "a short field")
         #expect(f(["type": "tel", "maxlength": 8, "placeholder": "Code"]) == .code)
-        #expect(f(["type": "text", "maxlength": 40, "placeholder": "Your name"]) == .text)
         #expect(f(["type": "text", "label": "Verification code"]) == .code)
-        #expect(f(["type": "text", "name": "zip", "maxlength": 5], asked: "") == .code, "short and nothing else known")
-        #expect(f(["type": "email", "maxlength": 6]) == .text, "an email field is never a code")
-        #expect(f(["type": "text", "name": "q"], asked: "Enter the 6-digit code") == .text, "the field says otherwise")
-        // A computer that doesn't say what was tapped: raise the keyboard, and go by what Hermes asked for.
-        #expect(BrowserField.after(tap: ["ok": true]) == .text)
-        #expect(BrowserField.after(tap: ["ok": true], asked: "Enter the 6-digit code Contoso texted you") == .code)
-        #expect(
-            BrowserField.after(tap: ["ok": true], asked: "Confirm it’s you. What is the verification code?") == .code)
-        #expect(BrowserField.after(tap: ["ok": true], asked: "Decode this for me") == .text)
+        #expect(f(["type": "text", "name": "verificationCode"]) == .code)
+        #expect(f(["type": "text", "id": "otp_input"]) == .code)
+        #expect(f(["type": "text", "inputmode": "numeric", "maxlength": 1]) == .code, "one box of six")
+        #expect(f(["type": "number", "label": "Price in Robux"]) == .number)
+        #expect(f(["type": "text", "inputmode": "numeric"]) == .number)
+        #expect(f(["type": "text", "name": "zipCode", "maxlength": 5]) == .text)
+        #expect(f(["type": "text", "label": "Promo code"]) == .text)
+        #expect(f(["type": "text", "maxlength": 6]) == .text, "short is not a code")
+        #expect(f(["type": "text", "maxlength": 40, "placeholder": "Your name"]) == .text)
+        #expect(f(["type": "email", "maxlength": 6]) == .text)
+        // A computer that doesn't say what was pressed. Every press raising the code pad was the bug of 2026-12-23.
+        #expect(BrowserField.after(tap: ["ok": true]) == .none)
         #expect(BrowserField.after(tap: ["error": "Hermes has the browser."]) == .none)
     }
 

@@ -259,38 +259,42 @@ public enum BrowserTyping {
     }
 }
 
-/// What a tap on the page landed in, so the phone can raise the keyboard that fits: letters, the number pad for a
-/// code, or hidden typing for a password.
+/// What a tap on the page landed in, so the phone can raise the keyboard that fits: letters, digits, the number pad
+/// with a paste button for a code, or hidden typing for a password.
 public enum BrowserField: Equatable, Sendable {
-    case none, text, code, secret
+    case none, text, number, code, secret
 
-    /// From the computer's answer to a tap. A newer plugin says what has focus after it (`"focus": null` when the tap
-    /// didn't land in a field). One that doesn't say is taken to have hit a field, and what Hermes asked for decides
-    /// whether it is a code.
-    public static func after(tap answer: JSONValue, asked: String = "") -> BrowserField {
-        guard answer["error"].isNull, let o = answer.object else { return .none }
-        guard let focus = o["focus"] else { return asksForCode(asked) ? .code : .text }
-        guard focus.object != nil else { return .none }
+    /// From the computer's answer to a tap, which says what field it landed in, if any. Most taps are on buttons and
+    /// links, so an answer that doesn't say (an older plugin) raises nothing: the keyboard has a button of its own.
+    public static func after(tap answer: JSONValue) -> BrowserField {
+        let focus = answer["focus"]
+        guard answer["error"].isNull, focus.object != nil else { return .none }
         let type = (focus["type"].string ?? "text").lowercased()
         if type == "password" { return .secret }
         if ["email", "url", "search"].contains(type) { return .text }
         let auto = (focus["autocomplete"].string ?? "").lowercased()
         let mode = (focus["inputmode"].string ?? "").lowercased()
+        let digits = ["numeric", "decimal"].contains(mode) || ["number", "tel"].contains(type)
         let words = ["name", "id", "label", "placeholder"].map { focus[$0].string ?? "" }.joined(separator: " ")
-        let short = focus["maxlength"].int.map { (1...8).contains($0) } ?? false
-        if auto == "one-time-code" || ["numeric", "decimal"].contains(mode) || type == "number" || short
-            || asksForCode(words) || words.lowercased().firstMatch(of: #/\b(otp|pin)\b/#) != nil
-        {
-            return .code
-        }
-        return .text
+        // A box for a single digit is one of the row a code is typed into.
+        if auto == "one-time-code" || asksForCode(words) || digits && focus["maxlength"].int == 1 { return .code }
+        return digits ? .number : .text
     }
 
-    /// Words that ask for a code someone was sent.
-    public static func asksForCode(_ text: String) -> Bool {
-        let t = text.lowercased()
-        return t.contains("-digit") || t.contains("verification") || t.contains("passcode") || t.contains("one-time")
-            || t.firstMatch(of: #/\bcode\b/#) != nil
+    /// Words that ask for a code someone was sent. A zip code or a promo code is typed like anything else.
+    static func asksForCode(_ text: String) -> Bool {
+        // "verificationCode" and "otp_code" are how pages name such a field.
+        let t = text.replacing(/([a-z])([A-Z])/) { "\($0.1) \($0.2)" }.replacing(/[_\-]+/, with: " ").lowercased()
+        if t.firstMatch(
+            of:
+                /\b(zip|postal|post|promo|promotion|discount|coupon|gift|referral|invite|country|area|dial|source|color|game|qr|product|item|order)\s?code\b/
+        )
+            != nil
+        {
+            return false
+        }
+        return t.contains("digit code") || t.contains("verification") || t.contains("passcode")
+            || t.contains("one time") || t.firstMatch(of: /\b(code|otp|pin|2fa|mfa|totp)\b/) != nil
     }
 
     /// The code in something pasted: the whole of it when it is one short code, or the one run of digits in a message

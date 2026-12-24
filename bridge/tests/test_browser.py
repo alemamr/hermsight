@@ -367,6 +367,87 @@ class AgainstARealBrowser(unittest.TestCase):
         with self.assertRaises(B.Wrong):
             B.act({"token": token, "do": "tap", "x": 0.25, "y": 0.15, "tab": self.tab}, home=self.home)
 
+    def test_a_tap_says_whether_it_landed_in_a_field_and_which_kind(self):
+        """Every press used to raise the code keypad on the phone, because nothing said what had been pressed."""
+        page = ("data:text/html,<title>Fields</title><style>*{position:absolute;margin:0;height:9vh;width:40vw;left:0}"
+                "body{height:100vh;width:100vw}</style><body>"
+                "<button style='top:0' onmousedown='event.preventDefault()'>Verification code menu</button>"
+                "<input style='top:10vh' autocomplete='one-time-code' maxlength=6 value='private'>"
+                "<input style='top:20vh' type=password><input style='top:30vh' type=checkbox>"
+                "<button style='top:40vh' onclick='setTimeout(()=>s.focus(),60)'>Search</button>"
+                "<input id=s style='top:50vh' type=search placeholder='Search'>"
+                "<div style='top:60vh' id=h></div><a style='top:70vh' href='about:blank'>Leave</a>"
+                "<script>h.attachShadow({mode:'open'}).innerHTML="
+                "'<input name=inner style=\"width:40vw;height:9vh;margin:0;border:0;padding:0\">'</script>")
+        target = self.mine.call("Target.createTarget", url=page)["targetId"]
+        tab = f"{T.endpoint(self.profile)[0]}:{target}"
+        self.wait("the page has loaded", lambda: "Fields" in self.titles(), seconds=30)
+        token = B.take({}, home=self.home)["token"]
+
+        def tap(row):
+            return B.act({"token": token, "do": "tap", "x": 0.2, "y": row / 10 + 0.045, "tab": tab}, home=self.home)["focus"]
+        self.assertIsNone(tap(0), "a button")
+        code = tap(1)
+        self.assertEqual((code["autocomplete"], code["maxlength"]), ("one-time-code", 6))
+        self.assertNotIn("private", json.dumps(code), "never what is written in the field")
+        self.assertIsNone(tap(0), "a button that leaves the focus where it was is still a button")
+        self.assertEqual(tap(2)["type"], "password")
+        self.assertIsNone(tap(3), "a checkbox")
+        self.assertEqual(tap(4)["type"], "search", "a button that opens a field")
+        self.assertEqual(tap(6)["name"], "inner", "a field inside a component")
+        self.assertIsNone(tap(9), "the empty page")
+        self.assertIsNone(tap(7), "a link that leaves the page")
+
+    @staticmethod
+    def box_is_drawn(port):
+        for t in B._ask(port, "list") or []:
+            if t.get("type") == "iframe" and str(t.get("url", "")).endswith("/box"):
+                box = B.Page(port, str(t["id"]), timeout=2.0)
+                try:
+                    got = box.call("Runtime.evaluate", returnByValue=True, awaitPromise=True, expression=(
+                        "document.readyState === 'complete' && !!document.querySelector('input') && new Promise(r => "
+                        "requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"))
+                    return (got.get("result") or {}).get("value") is True
+                finally:
+                    box.close()
+        return False
+
+    def test_a_field_in_another_sites_box_is_found(self):
+        import http.server
+        import threading
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                port = self.server.server_address[1]
+                body = ("<style>*{position:absolute;margin:0;left:0;width:200px;height:50px}</style><button style='top:0'>"
+                        "Go</button><input style='top:60px' name=account>" if self.path == "/box" else
+                        "<title>Outer</title><body style='margin:0'><iframe style='position:absolute;border:0;left:40px;"
+                        f"top:100px;width:300px;height:200px' src='http://localhost:{port}/box'></iframe>").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        target = self.mine.call("Target.createTarget", url=f"http://127.0.0.1:{site.server_address[1]}/")["targetId"]
+        tab = f"{T.endpoint(self.profile)[0]}:{target}"
+        self.wait("the page has loaded", lambda: "Outer" in self.titles(), seconds=30)
+        self.wait("the box inside it has loaded", lambda: self.box_is_drawn(T.endpoint(self.profile)[0]), seconds=30)
+        time.sleep(1)
+        token = B.take({}, home=self.home)["token"]
+        f = B.frame({"tab": tab, "width": 400}, home=self.home)
+
+        def tap(y):
+            return B.act({"token": token, "do": "tap", "x": 100 / f["view_width"], "y": y / f["view_height"], "tab": tab},
+                         home=self.home)["focus"]
+        self.assertEqual((tap(185) or {}).get("name"), "account")
+        self.assertIsNone(tap(120), "a button in the same box")
+
     def test_tabs_can_be_switched_and_closed_and_a_bad_request_is_refused(self):
         target = self.mine.call("Target.createTarget", url="data:text/html,<title>Second</title>two")["targetId"]
         other = f"{T.endpoint(self.profile)[0]}:{target}"

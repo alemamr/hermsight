@@ -15,4 +15,22 @@ struct CardWordsTests {
         #expect(CardWords.open(locked, key: Data(repeating: 7, count: 32)) == nil, "another phone's key opens nothing")
         #expect(CardWords.open(nil, key: key) == nil)
     }
+
+    @Test func aScriptIsNamedByWhatItIsFor() {
+        let cut =
+            "python3 - <<'EOF'\n# Add up the year's expenses by category\nimport csv\nrows = open('/home/sam/expenses.cs"
+        #expect(CardWords.line(cut) == "Add up the year's expenses by category")
+    }
+
+    @Test func wordsTheAppOpenedAreThereForTheCard() throws {
+        let d = try #require(UserDefaults(suiteName: "card-asks-\(UUID().uuidString)"))
+        let asks = CardAsks(d)
+        asks.keep("p1", "Delete the old folder")
+        #expect(asks.words("p1") == "Delete the old folder")
+        #expect(asks.words("p2") == nil)
+        #expect(asks.words("p1", now: .now.addingTimeInterval(CardAsks.keeps + 1)) == nil, "not kept for long")
+        for n in 0..<20 { asks.keep("n\(n)", "x", at: .now.addingTimeInterval(Double(n) + 1)) }
+        #expect(asks.words("p1") == nil, "only the newest few")
+        #expect(asks.words("n19") == "x")
+    }
 }

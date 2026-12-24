@@ -62,6 +62,17 @@ import UserNotifications
             save()
         }
     }
+    /// Whether the person asked to hear about this kind of thing.
+    func wants(_ k: InboxEvent.Kind) -> Bool {
+        switch k {
+        case .done, .stopped, .note: onDone
+        case .approval, .question, .expired: onApproval
+        case .failed: onFailure
+        case .board: onBoard
+        case .cron: onCron
+        case .test: true
+        }
+    }
     var onDone = UserDefaults.standard.object(forKey: "pushDone") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(onDone, forKey: "pushDone")
@@ -171,7 +182,7 @@ import UserNotifications
         topic = Self.newTopic()
     }
 
-    private static func key() -> Data {
+    static func key() -> Data {
         if let k = Secrets.load(.alertKey), k.count == 32 { return k }
         let k = SealedAlert.newKey()
         Secrets.save(.alertKey, k)
@@ -248,6 +259,30 @@ import UserNotifications
         #endif
     }()
 
+    /// Whether alerts can reach this iPhone with the app closed, and what is in the way when they can't.
+    enum Reach: Equatable { case getting, ready, noPlugin, failed(String) }
+    private(set) var reach = Reach.getting
+
+    /// Does whatever is left before alerts arrive with the app closed: Apple's address for this iPhone, the relay's
+    /// sealed copy of it, and the plugin on the computer. Each takes a moment after alerts are first allowed.
+    func getReady() async {
+        guard reach != .ready || !hasApplePush else { return }
+        reach = .getting
+        registerRemote()
+        for _ in 0..<20 where deviceToken == nil && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(500)) }
+        guard deviceToken != nil else {
+            reach = .failed(
+                "Apple hasn’t given this iPhone an address for alerts yet. Hermsight keeps trying by itself.")
+            return
+        }
+        await registerRelay()
+        await checkBridge()
+        reach =
+            bridgeVersion == nil
+            ? .noPlugin
+            : hasApplePush ? .ready : .failed("Couldn’t reach the alert service. Hermsight keeps trying by itself.")
+    }
+
     private func registerRelay() async {
         guard let url = AlertRelay.url, let t = deviceToken, app.server != nil,
             !(relay?.isFresh(relay: url, token: t) ?? false)
@@ -266,8 +301,30 @@ import UserNotifications
     /// Tells the computer where to send one Lock Screen card's updates, so the card stays true while the phone is
     /// locked: the card's own push address, sealed by the relay like the phone's, or the raw one when this
     /// computer sends with the person's own Apple key. The plugin removes the file when the card ends.
+    /// Gives the computer a card's address, so it can change and end the card while the app isn't running. iOS may
+    /// have started the app in the background only for this, with no screen and nothing set up: the saved sign-in is
+    /// enough, and a weak signal gets a few more tries.
     func registerCard(activity: String, session: String, token: String, steps: Int) async {
-        guard let api = app.api, PairLink.plainID(activity) else { return }
+        guard PairLink.plainID(activity), let api = app.api ?? Self.savedAPI() else { return }
+        let hold = UIApplication.shared.beginBackgroundTask(withName: "card")
+        defer { if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) } }
+        for wait in [0, 2, 6, 12] {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if await sendCard(api, activity: activity, session: session, token: token, steps: steps) { return }
+        }
+        ActionLog.note(["from": "lock screen card", "step": "its address couldn’t reach the computer"])
+    }
+
+    /// The computer, reached with the saved sign-in, when the app hasn't been set up in this process.
+    private static func savedAPI() -> HermesAPI? {
+        guard let d = Secrets.load(.server), let p = try? JSONDecoder().decode(ServerProfile.self, from: d) else {
+            return nil
+        }
+        return HermesAPI(base: p.url, store: KeychainTokenStore(p.id, base: p.url), timeout: 8)
+    }
+
+    private func sendCard(_ api: HermesAPI, activity: String, session: String, token: String, steps: Int) async -> Bool
+    {
         var d: [String: JSONValue] = [
             "session": .string(session), "device": .string(fileID), "steps": .number(Double(steps)),
             "previews": .bool(UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true),
@@ -282,11 +339,14 @@ import UserNotifications
                 "topic": .string((Bundle.main.bundleIdentifier ?? "") + ".push-type.liveactivity"),
             ]
         }
-        guard d["relay"] != nil || d["apns"] != nil else { return }
-        try? await api.makeDirectory("~/.hermes/hermsight/live")
-        try? await api.writeText(
-            "~/.hermes/hermsight/live/\(activity).json",
-            String(decoding: JSONValue.object(d).data(pretty: true), as: UTF8.self))
+        guard d["relay"] != nil || d["apns"] != nil else { return false }
+        do {
+            try await api.makeDirectory("~/.hermes/hermsight/live")
+            try await api.writeText(
+                "~/.hermes/hermsight/live/\(activity).json",
+                String(decoding: JSONValue.object(d).data(pretty: true), as: UTF8.self))
+            return true
+        } catch { return false }
     }
 
     private func registerRemote() {
@@ -303,7 +363,6 @@ import UserNotifications
     }
 
     /// Builds that can't use Apple's push, or a computer that isn't set up for it.
-    var needsNtfy: Bool { !hasApplePush }
     /// Native alerts work, through this person's own key or the relay.
     var hasApplePush: Bool { deviceToken != nil && (macHasApple || relay != nil) }
     func subscribe() {

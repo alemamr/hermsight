@@ -2,6 +2,20 @@
 
 ## Unreleased (1.0)
 
+- An approval says what it would do. A script Hermes wrote is read for the sites it contacts, the files it reads, writes and deletes, and the programs it starts, and the card adds why Hermes wants it and whether it changes anything. Code hidden inside a script is called out. The alert carries the same words and what you had asked for (plugin 1.23.0)
+- Coming back to the app no longer claims "No activity for 32 min" or "Still thinking 31:58". It says "Catching up…" until the computer has answered, then counts from the computer's own time
+- A short trip to another app keeps the connection, for about 25 seconds. After a longer one it is made anew instead of being tested first
+- Alerts come once. When the computer sends them, the phone no longer posts its own for the same thing, and what it finds on a background check comes as one alert instead of a burst
+- Setup turns on instant alerts by itself. ntfy is only in Settings › Notifications › Advanced
+- A task that failed says why in plain words and once, in the chat and in its alert: "The model ran out of memory on your computer" instead of the server's error text
+- Opening a chat in the middle of a task no longer shows what Hermes already said a second time, or starts the clock over
+- Hermes restarting at the wrong moment could be taken for a sign-out, and the app stopped connecting. A refused sign-in is now tried once more first
+- A thought is shown once while Hermes has it, a retry that went through stops counting down, and a model is named "Qwen4 35B" outside the list of models
+- After a tap on the live browser, the keyboard comes up only when the tap landed in a text box
+- The Lock Screen card, the island and the widgets show the app's own mark in place of the bolt
+- A Lock Screen card the computer started could stay up asking after the approval was answered. iOS wakes the app in the background to hand over the card's address, and the app only listened once its screen was open. It now listens from the start, picks up a card that is already there, and tries again on a weak signal. A card whose approval was answered elsewhere leaves within seconds
+- The card says what Hermes asks even when it can't open its own locked copy: the app and the alert extension open it too. A script is named by what it is for. With message previews off, the card gets no details at all
+- A tap in another site's box inside a page, such as a payment form, is recognised on a busy computer too
 - A chat with thousands of steps keeps up with less work: finding a step no longer copies every item in the chat
 - An approval that runs out says so at once, on the card and in its alert, instead of when the turn ends. The card knows when Hermes stops waiting, so its buttons go on time even with no signal, and a tap that comes too late says it ran out and sends nothing (plugin 1.22.0)
 - A tap on the Lock Screen card is kept on the phone, so an update sent before the answer arrived can no longer bring the buttons back; each card update carries a rising revision, and the computer stops asking once the answer has reached it (plugin 1.21.0)

@@ -17,6 +17,9 @@ final class NotificationService: UNNotificationServiceExtension {
         PlainName.setChosen(JobNamesStore.load())
         let key = Secrets.load(.alertKey)
         let opened = SealedAlert.unlock(c, key: key)
+        if opened, c.categoryIdentifier == "approval", let prompt = c.userInfo["prompt"] as? String {
+            CardAsks(UserDefaults(suiteName: WidgetSnapshot.group)).keep(prompt, c.body)
+        }
         // Only alerts that ask for an answer are noted, with ids, never their words.
         let asks = ["approval", "expired"].contains(c.categoryIdentifier)
         // The buttons must be known to iOS when the alert is handed over, or a real iPhone shows it without them.

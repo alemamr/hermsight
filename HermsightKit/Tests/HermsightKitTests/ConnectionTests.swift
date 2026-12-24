@@ -197,6 +197,31 @@ struct ConnectionTests {
         #expect(error == .signInRequired)
     }
 
+    /// Hermes refuses every renewal while it starts. When it finished starting between the refusal and the question
+    /// whether sign-ins work, the app took the refusal for a sign-out and stopped trying.
+    @Test func aRefusalJustBeforeHermesFinishedStartingIsNotASignOut() async throws {
+        let asked = Flag(false)
+        let server = try await StubServer { path in
+            if path.contains("refresh") {
+                defer { asked.on = true }
+                return asked.on
+                    ? (
+                        "200 OK", [],
+                        #"{"access_token":"new","refresh_token":"n","expires_at":"2099-01-01T00:00:00Z"}"#, 0
+                    )
+                    : ("401 Unauthorized", [], #"{"error":"session_expired"}"#, 0)
+            }
+            if path == "/api/auth/providers" { return ("200 OK", [], #"{"providers":[{"name":"basic"}]}"#, 0) }
+            return ("200 OK", [], #"{"ticket":"t"}"#, 0)
+        }
+        let store = MemoryTokenStore(tokens("old", expires: 1))
+        let api = HermesAPI(base: server.base, store: store)
+        _ = try await api.socketURL()
+        #expect(await store.load()?.accessToken == "new")
+        #expect(server.requests.filter { $0.contains("refresh") }.count == 2)
+        await api.close()
+    }
+
     @Test func theConnectionWaitsOutASignInOutageAndComesBackByItself() async throws {
         let down = Flag(true)
         let server = try await StubServer { path in
@@ -236,6 +261,7 @@ struct ConnectionTests {
         for _ in 0..<200 where await store.load()?.accessToken != "new" { try await Task.sleep(for: .milliseconds(50)) }
         #expect(await store.load()?.accessToken == "new")
         await socket.stop()
+        seen.cancel()  // or a failure above would leave this waiting for ever instead of being reported
         let states = await seen.value
         #expect(states.contains(.signInDown))
         #expect(!states.contains(.signInRequired))

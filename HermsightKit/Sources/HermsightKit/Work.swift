@@ -329,6 +329,8 @@ public struct LiveStatus: Sendable, Hashable {
     public var planNow: String? = nil
     /// When the step under way began, as this phone heard it.
     public var stepStartedAt: Date? = nil
+    /// What Hermes thinks is being shown already, in the row of the thought itself.
+    public var thoughtShown = false
     /// "3 of 7 · Opening Monetization", when Hermes keeps a plan.
     public var planLine: String? {
         guard planTotal > 0 else { return nil }

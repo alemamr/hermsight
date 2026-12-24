@@ -51,7 +51,7 @@ struct MessageList: View {
                 }
                 ForEach(store.rows) { r in RowView(row: r, store: store, live: isLive(r)) }
                 // A step that is running says so on its own line. Between steps, this line does.
-                if store.transcript.isRunning, let l = store.transcript.live, l.kind == nil {
+                if store.transcript.isRunning, let l = store.transcript.live, l.kind == nil, !l.thoughtShown {
                     // Redrawn every few seconds: what Hermes's window says between steps depends on how long it's been.
                     TimelineView(.periodic(from: .now, by: 5)) { _ in
                         LiveLine(status: store.transcript.live ?? l) { app.router.chatPanel = .activity }

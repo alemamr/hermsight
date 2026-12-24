@@ -163,6 +163,14 @@ public enum CommandExplainer {
                 out[out.count - 1] = Step(last.text + " and run what it downloads", .removes)
                 continue
             }
+            if let (script, lang) = script(in: raw, words: words) {
+                let found = ScriptReader.steps(script, language: lang)
+                let steps =
+                    found.isEmpty
+                    ? [Step("Run a short \(lang) script that only works something out and prints it")] : found
+                for s in steps where !out.contains(s) { out.append(s) }
+                continue
+            }
             if let there = remote(words, raw: raw) {
                 for s in there where !out.contains(s) { out.append(s) }
                 continue
@@ -174,6 +182,44 @@ public enum CommandExplainer {
             if !out.contains(step) { out.append(step) }
         }
         return out
+    }
+
+    // MARK: Scripts
+
+    /// A script written into the command itself, and its language: after `<<`, or after `-c` or `-e`. Hermes asks about
+    /// a script of its own the same way, as `execute_code <<'PY'`.
+    private static func script(in raw: String, words: [String]) -> (String, String)? {
+        let words = words.drop { ["sudo", "nohup", "time", "exec", "command", "env", "nice"].contains($0) }
+        let name = words.first.map { String($0.split(separator: "/").last ?? "") } ?? ""
+        let own = ["execute_code", "browser_exec"].contains(name)
+        guard own || ["python", "python3", "node", "deno", "bun"].contains(name) else { return nil }
+        let lang = own ? "Python" : language(name)
+        if let r = raw.range(of: "<<") {
+            let after = raw[r.upperBound...]
+            guard let start = after.firstIndex(of: "\n") else { return nil }
+            let end = after[..<start].trimmingCharacters(in: CharacterSet(charactersIn: " -'\""))
+            var lines = after[after.index(after: start)...].split(separator: "\n", omittingEmptySubsequences: false)
+            if lines.last.map({ $0.trimmingCharacters(in: .whitespaces) }) == end { lines.removeLast() }
+            return (lines.joined(separator: "\n"), lang)
+        }
+        guard let i = words.firstIndex(where: { ["-c", "-e", "--eval"].contains($0) }), i + 1 < words.endIndex else {
+            return nil
+        }
+        // From the command's own text: splitting it into words dropped the quotes inside the script.
+        guard let flag = raw.range(of: #"\s(?:-c|-e|--eval)\s+"#, options: .regularExpression) else { return nil }
+        var s = String(raw[flag.upperBound...])
+        if let q = s.first, q == "\"" || q == "'", let close = s.lastIndex(of: q), close > s.startIndex {
+            s = String(s[s.index(after: s.startIndex)..<close])
+        }
+        return (s.replacingOccurrences(of: "\\\"", with: "\""), lang)
+    }
+
+    /// What Hermes wrote at the top of the script about what it is for.
+    public static func purpose(_ command: String) -> String? {
+        for raw in segments(command.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            if let (s, _) = script(in: raw, words: split(raw)), let p = ScriptReader.purpose(s) { return p }
+        }
+        return nil
     }
 
     // MARK: One command
@@ -508,6 +554,9 @@ public enum CommandExplainer {
             ("stop/restart system service", "stopping or restarting system services"),
             ("pipe remote content", "running scripts from the internet"),
             ("execute remote", "running scripts from the internet"),
+            ("execute_code script", "running scripts it writes"),
+            ("browser_exec script", "running scripts it writes"),
+            ("script execution via", "running scripts written into a command"),
             ("shell execution via heredoc", "running scripts written into a command"),
             ("git force push", "overwriting history on a Git server"),
             ("git reset --hard", "throwing away unsaved changes in Git"),
@@ -540,6 +589,9 @@ public enum CommandExplainer {
 
     /// The line under the steps: why Hermes stopped to ask.
     public static func askedBecause(_ reason: String) -> String {
+        if reason.hasPrefix("execute_code") || reason.hasPrefix("browser_exec") {
+            return "Hermes asks before running a script it wrote, because a script can change files and start programs."
+        }
         let c = covers(reason)
         if !c.isEmpty { return "Hermes asks before \(c)." }
         return reason.isEmpty ? "" : "Hermes stopped to ask because: \(reason)"

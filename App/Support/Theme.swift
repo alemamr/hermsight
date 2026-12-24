@@ -80,48 +80,6 @@ extension Color {
     }
 }
 
-/// A phone with Hermes's wing, the same mark as the app icon. `tools/icon.swift` draws it from the same numbers.
-struct AppMark: View {
-    @ScaledMetric private var size: Double
-
-    init(points: Double = 64) { _size = ScaledMetric(wrappedValue: points, relativeTo: .largeTitle) }
-
-    var body: some View {
-        MarkShape().fill(.tint, style: FillStyle(eoFill: true))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}
-
-private nonisolated struct MarkShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.addRoundedRect(in: CGRect(x: 520, y: 176, width: 316, height: 672), cornerSize: CGSize(width: 82, height: 82))
-        p.addRoundedRect(in: CGRect(x: 628, y: 220, width: 100, height: 32), cornerSize: CGSize(width: 16, height: 16))
-        for (y, l, rise) in [(292.0, 410.0, 135.0), (442.0, 322.0, 48.0), (592.0, 228.0, 22.0)] {
-            let x = 488.0
-            let h = 120.0
-            p.move(to: CGPoint(x: x, y: y))
-            p.addLine(to: CGPoint(x: x - l * 0.3, y: y))
-            p.addCurve(
-                to: CGPoint(x: x - l, y: y - rise), control1: CGPoint(x: x - l * 0.62, y: y),
-                control2: CGPoint(x: x - l * 0.86, y: y - rise * 0.3))
-            p.addCurve(
-                to: CGPoint(x: x - l * 0.34, y: y + h), control1: CGPoint(x: x - l, y: y + h * 0.3 - rise * 0.15),
-                control2: CGPoint(x: x - l * 0.8, y: y + h))
-            p.addLine(to: CGPoint(x: x, y: y + h))
-            p.closeSubpath()
-        }
-        p = p.applying(
-            CGAffineTransform(translationX: 512, y: 512).rotated(by: .pi / 18).translatedBy(x: -512, y: -512))
-        let box = p.boundingRect
-        let k = min(r.width / box.width, r.height / box.height)
-        return p.applying(
-            CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: k, y: k).translatedBy(
-                x: -box.midX, y: -box.midY))
-    }
-}
-
 /// An icon that is easy to hit: the whole square answers, not only the drawing.
 struct IconTap: ButtonStyle {
     var width = 44.0, height = 44.0

@@ -462,6 +462,95 @@ def _try(tab: str, work):
                 raise Wrong("The browser didn’t answer. It may be busy, or the tab may have closed.") from ex
 
 
+# What a tap landed in. `this` is what had focus before it. A field counts when the tap gave it focus or fell inside it,
+# so a button pressed while some field keeps its focus is still only a button. Follows shadow roots and frames of the
+# same site. Says what kind of field it is and never what is written in it.
+_BEFORE = """(() => { let d = document, a = d.activeElement;
+  for (;;) { if (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    else if (a && a.tagName === 'IFRAME' && a.contentDocument) a = a.contentDocument.activeElement;
+    else return a || d; } })()"""
+_LANDED = """function (x, y) {
+  let a, ox = 0, oy = 0;
+  try { a = window.top.document.activeElement; } catch (e) { if (!document.hasFocus()) return null; a = document.activeElement; }
+  for (;;) { if (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    else if (a && a.tagName === 'IFRAME') {
+      const r = a.getBoundingClientRect(); ox += r.left + a.clientLeft; oy += r.top + a.clientTop;
+      if (!a.contentDocument) return { type: 'frame', x: x - ox, y: y - oy };
+      a = a.contentDocument.activeElement; }
+    else break; }
+  if (!a || !a.tagName || !a.contentDocument && a.tagName !== 'INPUT' && a.tagName !== 'TEXTAREA') {
+    let at = null; try { at = window.top.document.elementFromPoint(x, y); } catch (e) {}
+    if (at && at.tagName === 'IFRAME' && !at.contentDocument) return { type: 'wait' }; }
+  if (!a || !a.tagName) return null;
+  const plain = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'color', 'range', 'hidden'];
+  const input = a.tagName === 'INPUT' && !plain.includes(a.type);
+  if (!(input || a.tagName === 'TEXTAREA' || a.isContentEditable) || a.readOnly || a.disabled) return null;
+  const inside = [a, ...(a.labels || [])].some(e => { const r = e.getBoundingClientRect();
+    return x >= r.left + ox && x <= r.right + ox && y >= r.top + oy && y <= r.bottom + oy; });
+  if (!inside && (a === this || this === window)) return null;
+  const say = v => String(v || '').slice(0, 80), out = { type: input ? a.type : 'text' };
+  for (const k of ['name', 'id', 'autocomplete', 'inputmode', 'placeholder']) {
+    const v = a.getAttribute(k); if (v) out[k] = say(v); }
+  const label = a.getAttribute('aria-label') || (a.labels && a.labels[0] && a.labels[0].innerText);
+  if (label) out.label = say(label);
+  if (a.maxLength > 0) out.maxlength = a.maxLength;
+  return out; }"""
+
+
+def _focused(page: Page) -> str | None:
+    """What has focus before a tap, as Chrome's own handle to it."""
+    try:
+        return (page.call("Runtime.evaluate", expression=_BEFORE, objectGroup="hermsight").get("result") or {}).get("objectId")
+    except (OSError, ValueError, struct.error):
+        return None
+
+
+def _in_frame(tab: dict, x: float, y: float) -> dict | None:
+    """A sign-in or payment box is often another site's page inside this one, which only Chrome can look into."""
+    listed = _ask(tab["port"], "list")
+    for t in listed if isinstance(listed, list) else []:
+        if not isinstance(t, dict) or t.get("type") != "iframe" or not t.get("id"):
+            continue
+        frame = Page(tab["port"], str(t["id"]), timeout=2.0)
+        try:
+            got = frame.call("Runtime.evaluate", expression=f"({_LANDED}).call(window, {x:.1f}, {y:.1f})", returnByValue=True)
+            field = (got.get("result") or {}).get("value")
+            if isinstance(field, dict) and field.get("type") != "frame":
+                return field
+        finally:
+            frame.close()
+    return None
+
+
+def _landed(page: Page, tab: dict, before: str | None, x: float, y: float) -> dict | None:
+    """The field a tap landed in, or None. The tap has already happened, so nothing here may raise: a raise would have
+    it done again. A page that moves on to another address takes the old one's handle with it, which also means None."""
+    if not before:
+        return None
+    try:
+        framed = False
+        # A page may move the focus itself a moment later, as a search button does. Another site's box runs in a
+        # process of its own and, on a busy computer, takes longer to say it has the focus.
+        for wait in (0, 0.15, 0.25, 0.4):
+            if wait > 0.15 and not framed:
+                break
+            time.sleep(wait)
+            got = page.call("Runtime.callFunctionOn", functionDeclaration=_LANDED, objectId=before, returnByValue=True,
+                            arguments=[{"value": x}, {"value": y}])
+            field = (got.get("result") or {}).get("value")
+            if isinstance(field, dict) and field.get("type") == "frame":
+                framed = True
+                field = _in_frame(tab, float(field["x"]), float(field["y"]))
+            elif isinstance(field, dict) and field.get("type") == "wait":
+                framed, field = True, None
+            if isinstance(field, dict):
+                return field
+        page.call("Runtime.releaseObjectGroup", objectGroup="hermsight")
+    except Exception:  # whatever went wrong, the tap itself was fine
+        pass
+    return None
+
+
 # ---- what the app asks for -----------------------------------------------------------------------------------------
 
 def status(params=None, home: Path | None = None, now: float | None = None) -> dict:
@@ -558,9 +647,11 @@ def act(params=None, home: Path | None = None, now: float | None = None) -> dict
             view = page.call("Page.getLayoutMetrics").get("cssVisualViewport") or {}
             px, py = x * float(view.get("clientWidth") or 0), y * float(view.get("clientHeight") or 0)
             if do == "tap":
+                before = _focused(page)
                 page.call("Input.dispatchMouseEvent", type="mouseMoved", x=px, y=py)
                 for kind in ("mousePressed", "mouseReleased"):
                     page.call("Input.dispatchMouseEvent", type=kind, x=px, y=py, button="left", clickCount=1)
+                return {"ok": True, "focus": _landed(page, tab, before, px, py)}
             else:
                 dy = q.get("dy")
                 dy = float(dy) if isinstance(dy, (int, float)) and not isinstance(dy, bool) else 0.0

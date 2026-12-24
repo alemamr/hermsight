@@ -155,6 +155,7 @@ enum ChatRow: Identifiable, Hashable {
                     isReadOnly = false
                     refusals = 0
                     heard = .now
+                    await settleDoubt()
                     await syncHelpers()
                     return
                 }
@@ -174,8 +175,11 @@ enum ChatRow: Identifiable, Hashable {
                         "session_id": .string(sid),
                         "last_sequence": .number(Double(max(0, end - 400))), "replay_epoch": snap["replay_epoch"],
                     ])
-                if let r, r["snapshot_required"].bool != true { replayCurrentTurn(r["events"].array ?? []) }
+                if let r, r["snapshot_required"].bool != true {
+                    mutate { $0.replayTurn((r["events"].array ?? []).compactMap(GatewayEvent.init)) }
+                }
             }
+            await settleDoubt()
             await syncHelpers()
         } catch let e as HermesError {
             // A chat that worked a moment ago is more likely busy than closed to us.
@@ -351,18 +355,6 @@ enum ChatRow: Identifiable, Hashable {
         latestWork = Timing.latestWork(items)
     }
 
-    /// Re-applies only the deltas of the running turn on top of the snapshot.
-    private func replayCurrentTurn(_ raw: [JSONValue]) {
-        let events = raw.compactMap(GatewayEvent.init)
-        guard let start = events.lastIndex(where: { $0.type == "message.start" }) else { return }
-        mutate { t in
-            for var e in events[start...] where ["message.delta", "tool.start", "tool.complete"].contains(e.type) {
-                e.seq = nil
-                t.replay(e)
-            }
-        }
-    }
-
     private func apply(snapshot: JSONValue) async {
         attached = true
         loadedOnce = true
@@ -382,7 +374,21 @@ enum ChatRow: Identifiable, Hashable {
         Task { await DiskCache.shared.save(small, name) }
     }
 
-    func connectionLost() { attached = false }
+    func connectionLost() {
+        attached = false
+        lookedAway()
+    }
+
+    func lookedAway() { if transcript.isRunning { mutate { $0.lookedAway() } } }
+
+    /// Everything missed has been read. The computer is asked at once what is happening now and since when, so the
+    /// first thing this screen says after a return is true.
+    private func settleDoubt() async {
+        guard transcript.isRunning else { return }
+        await app.askComputer(about: [self])
+        mutate { $0.caughtUp(at: .now) }
+        RunActivity.shared.update(self)
+    }
 
     /// Signed out. Work still under way must not write anything back to this phone.
     func close() {

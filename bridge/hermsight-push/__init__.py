@@ -72,6 +72,9 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
         if cron and (delivery.home() / "cron" / "output").is_dir():
             return None  # what a scheduled run said is read from where Hermes keeps it, silence and all
         body = delivery.plain(t.get("answer", ""))
+        why = live.trouble(session_id)
+        if bad and why:
+            body = why
         if bad and not body:
             reason = str(turn_exit_reason or "").split("(", 1)[0].strip()
             body = _REASONS.get(reason, "Open the chat to see how far it got.")
@@ -81,6 +84,41 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
     except Exception as ex:  # never the text: it is the person's
         _LOG.warning("hermsight-push: could not record the end of a turn (%s)", type(ex).__name__)
     return None
+
+
+_SCRIPT = re.compile(r"(?s)^(.*?<<\s*['\"]?(\w+)['\"]?[^\n]*\n)(.*)$")
+_TELLS = re.compile(r"https?://|\bopen\(|write|read_|remove|unlink|rmtree|rmdir|mkdir|shutil|rename|subprocess|os\.system|popen|"
+                    r"requests|httpx|urlopen|fetch\(|smtplib|sqlite3|terminal\(|web_|patch\(|glob|listdir|walk\(|to_csv|to_json|"
+                    r"\beval\(|\bexec\(|^\s*#|^\s*[\"']{3}|^\s*\w+\s*=\s*(?:\w+\()*[rf]?['\"]", re.I)
+
+
+def _gist(command: str, most: int) -> str:
+    """A command short enough for an alert. One with a script inside keeps the lines that say what the script touches;
+    cut at the front like any other text, it would be its imports. The phone puts these lines into words."""
+    if len(command) <= most:
+        return command
+    m = _SCRIPT.match(command)
+    if not m:
+        return command[:most]
+    out, left = [], most - len(m[1])
+    for line in m[3].splitlines():
+        if line.strip() == m[2]:
+            break
+        line = line.rstrip()[:240]
+        if _TELLS.search(line):
+            if len(line) + 1 > left:
+                break
+            out.append(line)
+            left -= len(line) + 1
+    return (m[1] + "\n".join(out))[:most] if out else command[:most]
+
+
+def _asked_for(session_id: str) -> str:
+    """What the person had asked for in this chat's running turn, first line only."""
+    with _LOCK:
+        t = next((t for t in reversed(list(_TURNS.values())) if t.get("session") == str(session_id)), None)
+    line = next((x.strip() for x in str((t or {}).get("ask") or "").splitlines() if x.strip()), "")
+    return line[:140]
 
 
 def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params=None, **kw):
@@ -95,19 +133,22 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
                    or "Open the chat to answer.")
         approval = kind == "approval"
         now = time.time()
-        live.waiting(session_id, prompt_id, execution_generation, approval, body[:200] if approval else "",
+        live.waiting(session_id, prompt_id, execution_generation, approval, _gist(body, live.WORDS) if approval else "",
                      until=now + _wait(p) if approval else None)
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
+        if approval:
+            body = _gist(body, 1200)
+        about = _asked_for(session_id) if approval else ""
         e = delivery.record({"kind": "approval" if approval else "question",
-                             "title": title,
-                             "body": body[:400], "session_id": str(session_id or ""),
+                             "title": title, **({"about": about} if about else {}),
+                             "body": body[:1200 if approval else 400], "session_id": str(session_id or ""),
                              "prompt_id": str(prompt_id or ""), "generation": int(execution_generation or 0)})
         delivery.action_note({"from": "hermes", "step": "asked", "kind": kind, "prompt": str(prompt_id or ""),
                               "session": str(session_id or ""), "generation": str(execution_generation or 0),
                               "alert": e["id"]})
         if approval and prompt_id:
             with _LOCK:
-                _OPEN[str(prompt_id)] = (now, e["id"], body[:400])
+                _OPEN[str(prompt_id)] = (now, e["id"], body[:1200])
                 for k in list(_OPEN)[:-50]:
                     _OPEN.pop(k, None)
             _hear_the_end(str(session_id or ""), str(prompt_id))

@@ -185,7 +185,7 @@ private struct ChatTitle: View {
         switch app.connection {
         case .online:
             let m = store.model?.model ?? t.model
-            return m.isEmpty ? "Ready" : m.split(separator: "/").last.map(String.init) ?? m
+            return m.isEmpty ? "Ready" : Transcript.modelName(m)
         case .connecting: return "Connecting"
         case .offline: return store.rows.isEmpty ? "Offline, messages will wait" : "Offline · showing saved messages"
         case .signInRequired: return "Signed out"

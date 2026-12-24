@@ -228,10 +228,16 @@ public struct Transcript: Sendable, Equatable {
     public private(set) var activity = ""
     /// What Hermes itself last said it is doing between steps (a wait line, a printed status, a compaction), until
     /// the next step or the answer begins. Shown as said.
-    public private(set) var said: String?
+    public private(set) var said: String? { didSet { if said != oldValue { saidAt = .now } } }
+    private var saidAt: Date?
     /// When what is happening now began: this step, this think, this wait. The live line times this, as Hermes's
     /// own window does, not the whole turn.
     public private(set) var phaseAt: Date?
+    /// The phone was away or cut off while this turn ran, and hasn't learned yet what is happening now. Nothing about
+    /// how long or whether it works is said until the computer has been asked.
+    public private(set) var unsure = false
+    /// The computer said the model is being refused for want of memory.
+    private var lowMemory = false
     /// Hermes reported thinking without showing the thought.
     private var hiddenThinking = false
     /// A step has started since running steps were last closed.
@@ -468,6 +474,12 @@ public struct Transcript: Sendable, Equatable {
                 content: .user(text: body, attachments: files, delivery: .sent), date: date)
         case "assistant":
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if HermesStatus.isStopNote(t) {
+                return ChatItem(id: id, content: .notice("Stopped", isError: false), date: date)
+            }
+            if let w = HermesStatus.failedTurn(t) {
+                return ChatItem(id: id, content: .notice(w, isError: true), date: date)
+            }
             return t.isEmpty ? nil : ChatItem(id: id, content: .assistant(text: t, streaming: false), date: date)
         case "tool":
             let out = flatten(row["content"])
@@ -515,9 +527,10 @@ public struct Transcript: Sendable, Equatable {
     /// What a turn that failed says, with the provider's own reason when Hermes kept one.
     static func failure(_ text: String, _ meta: JSONValue) -> String {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let why = meta["error"].string, !why.isEmpty else {
-            return said.isEmpty ? "This turn did not complete." : said
-        }
+        let why = meta["error"].string ?? ""
+        if let w = HermesStatus.modelError(why) ?? HermesStatus.failedTurn(why) { return w }
+        if let w = HermesStatus.failedTurn(said), why.isEmpty || w != HermesStatus.stopped { return w }
+        guard !why.isEmpty else { return said.isEmpty ? HermesStatus.stopped : said }
         let short = why.count > 240 ? String(why.prefix(240)) + "…" : why
         return said.isEmpty ? short : said + "\n" + short
     }
@@ -636,8 +649,54 @@ public struct Transcript: Sendable, Equatable {
     /// from: a turn replayed on opening could otherwise look busy for minutes after it went silent.
     public mutating func replay(_ e: GatewayEvent) {
         let heard = lastActivity
+        let doubt = unsure
         apply(e, at: .now)
         lastActivity = heard
+        unsure = doubt
+    }
+
+    /// Puts the running turn's latest events on top of a chat that was just read whole. That chat already holds every
+    /// message Hermes finished, so only what isn't there is added: most of all, the answer it is in the middle of.
+    public mutating func replayTurn(_ events: [GatewayEvent]) {
+        let edges: Set<String> = ["message.start", "message.interim", "tool.start"]
+        // In a long turn its beginning can be out of reach. The first step after that is a clean place to begin.
+        let begin =
+            events.lastIndex { $0.type == "message.start" } ?? events.firstIndex { edges.contains($0.type) }
+        guard let begin else { return }
+        let have = items.reversed().prefix { if case .user = $0.content { false } else { true } }
+            .compactMap { i -> String? in if case .assistant(let t, _) = i.content { t } else { nil } }
+        var part: [GatewayEvent] = []
+        func isNew(_ part: [GatewayEvent]) -> Bool {
+            let t = part.compactMap { $0.payload["text"].string }.joined()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return !t.isEmpty && !have.contains { $0.contains(t) }
+        }
+        for var e in events[begin...] {
+            e.seq = nil
+            switch e.type {
+            case "message.delta": part.append(e)
+            case let k where edges.contains(k) || k == "tool.complete":
+                if isNew(part) { part.forEach { replay($0) } }
+                part = []
+                if k.hasPrefix("tool.") { replay(e) }
+            default: break
+            }
+        }
+        if isNew(part) { part.forEach { replay($0) } }
+        // These happened at times nobody has said yet.
+        unsure = isRunning
+    }
+
+    /// The app left the screen or lost the connection. What was true then may not be when it is back.
+    public mutating func lookedAway() { if isRunning { unsure = true } }
+
+    /// Everything missed has been read. With nobody to say when it happened, silence counts from now, and a clock that
+    /// can't be right isn't shown.
+    public mutating func caughtUp(at now: Date) {
+        guard unsure else { return }
+        unsure = false
+        lastActivity = now
+        phaseAt = nil
     }
 
     private mutating func phase(_ now: Date, said words: String? = nil) {
@@ -660,7 +719,10 @@ public struct Transcript: Sendable, Equatable {
     }
 
     public mutating func apply(_ e: GatewayEvent, at now: Date) {
-        if !Self.chatter.contains(e.type) { lastActivity = now }
+        if !Self.chatter.contains(e.type) {
+            lastActivity = now
+            unsure = false
+        }
         if let s = e.seq {
             if let ep = e.epoch, !epoch.isEmpty, ep != epoch {
                 needsReplay = true
@@ -1078,17 +1140,32 @@ public struct Transcript: Sendable, Equatable {
 
     /// What the plugin on the computer says about this chat: whether a step or a call to the model is under way,
     /// and how long since it last saw anything. Hermes at work is activity even when it sends the phone nothing.
-    public mutating func heardFromComputer(busy: Bool, quietFor: TimeInterval, at now: Date) {
+    public mutating func heardFromComputer(busy: Bool, quietFor: TimeInterval, at now: Date, status: String = "") {
         guard isRunning else { return }
-        let seen = busy ? now : now.addingTimeInterval(-max(0, quietFor))
+        let began = now.addingTimeInterval(-max(0, quietFor))
+        let seen = busy ? now : began
         if lastActivity.map({ seen > $0 }) ?? true { lastActivity = seen }
+        lowMemory = status.contains("out of memory")
+        // What is happening now began when the computer says it did, not when this phone last heard of something.
+        guard unsure || phaseAt == nil else { return }
+        unsure = false
+        phaseAt = began
+        if let i = items.lastIndex(where: {
+            if case .tool(let r) = $0.content { r.state == .running } else { false }
+        }), case .tool(var r) = items[i].content {
+            r.startedAt = began
+            items[i].content = .tool(r)
+        }
     }
 
     /// What is happening between steps, said the way Hermes's own window says it: what Hermes said, the thought
     /// it is having, or how long the model has been at it, by the same rules and in the same words.
     public func between(now: Date) -> String {
         if streamID != nil { return "Writing the answer" }
-        if let said { return said }
+        if let said {
+            let s = HermesStatus.afterWait(said, waited: saidAt.map { now.timeIntervalSince($0) } ?? 0)
+            return lowMemory ? HermesStatus.lowMemory(s) : s
+        }
         if let id = thoughtID, let i = position(id),
             case .thought(let t, true) = items[i].content
         {
@@ -1114,12 +1191,20 @@ public struct Transcript: Sendable, Equatable {
         return name.isEmpty ? "Continuing…" : "Continuing with \(name)"
     }
 
-    /// A model's id the way Hermes's window names it: "Qwen4-35B-A3B-Uncensored-oQ4e-mtp" is
-    /// "Qwen4 35B A3B Uncensored OQ4e Mtp".
+    /// A model's id as a person would say it: "Qwen4-35B-A3B-Uncensored-oQ4e-mtp" is "Qwen4 35B". What follows the size
+    /// is how the file was packed, and belongs in the list of models.
     public static func modelName(_ id: String) -> String {
         let last = id.split(separator: "/").last.map(String.init) ?? id
-        return last.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }
-            .joined(separator: " ")
+        let all = last.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+        var kept: [String] = []
+        for w in all {
+            if w.lowercased().wholeMatch(of: /gguf|mlx|awq|gptq|bnb|mtp|[a-z]?q\d\w*|\d+bit|fp\d+|bf\d+/) != nil {
+                break
+            }
+            kept.append(w)
+            if w.wholeMatch(of: /\d+(?:\.\d+)?[bB]/) != nil { break }
+        }
+        return (kept.isEmpty ? all : kept).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     /// The words Hermes said before its plan in this turn, first sentence only: what it is about to do.
@@ -1138,9 +1223,52 @@ public struct Transcript: Sendable, Equatable {
         return nil
     }
 
+    /// Why Hermes wants to run something: what it wrote on the script, what it said just before, or what was asked.
+    public func why(_ command: String) -> String? {
+        if let s = CommandExplainer.purpose(command) ?? askedAfter { return "Why: \(s)" }
+        for i in items.reversed() {
+            if case .user(let text, _, _) = i.content {
+                let line = WorkSubject.line(text)
+                return line.isEmpty ? nil : "You asked: \(HumanText.shorten(line, to: 120))"
+            }
+        }
+        return nil
+    }
+
+    /// Why Hermes is asking, in its own words: what it last said in this turn before it stopped to ask.
+    public var askedAfter: String? {
+        for i in items.reversed() {
+            switch i.content {
+            case .user: return nil
+            case .assistant(let text, _):
+                let line = WorkSubject.line(text)
+                if !line.isEmpty { return HumanText.shorten(line, to: 200) }
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    /// Hermes is waiting to ask the model again.
+    public var isRetrying: Bool { isRunning && streamID == nil && said?.contains("retrying") == true }
+
+    /// The thought under way is on screen, in its own row.
+    private var thinksAloud: Bool {
+        guard said == nil, streamID == nil, let id = thoughtID, let i = position(id),
+            case .thought(let t, true) = items[i].content
+        else { return false }
+        return !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public var live: LiveStatus? {
         guard isRunning || !prompts.isEmpty else { return nil }
         let s = steps
+        if unsure, prompts.isEmpty {
+            return LiveStatus(
+                kind: nil, text: "Catching up…", steps: s.count, startedAt: nil,
+                helpers: agents.filter(\.isActive).count,
+                planDone: todos.filter { $0.status == "completed" }.count, planTotal: todos.count, waiting: false)
+        }
         let current = s.last { $0.state == .running }
         return LiveStatus(
             kind: current?.kind,
@@ -1151,7 +1279,7 @@ public struct Transcript: Sendable, Equatable {
             planDone: todos.filter { $0.status == "completed" }.count, planTotal: todos.count,
             waiting: !prompts.isEmpty,
             planNow: (todos.first(where: \.isCurrent) ?? todos.first { !$0.isDone && !$0.isSkipped })?.text,
-            stepStartedAt: current?.startedAt ?? phaseAt
+            stepStartedAt: current?.startedAt ?? phaseAt, thoughtShown: current == nil && thinksAloud
         )
     }
 
@@ -1209,7 +1337,19 @@ public struct Transcript: Sendable, Equatable {
     }
 
     private mutating func complete(_ p: JSONValue, seq: Int?) {
-        let final = (p["text"].string ?? Self.flatten(p["text"])).trimmingCharacters(in: .whitespacesAndNewlines)
+        var final = (p["text"].string ?? Self.flatten(p["text"])).trimmingCharacters(in: .whitespacesAndNewlines)
+        let status = p["status"].string ?? ""
+        if status == "interrupted", HermesStatus.isStopNote(final) { final = "" }
+        // A failure is said once, in plain words, and never as if it were the answer.
+        var trouble: String?
+        if status == "error" || status == "failed" {
+            let why = p["error"].string ?? p["failure_reason"].string ?? ""
+            let known = HermesStatus.failedTurn(final)
+            if known != nil { final = "" }
+            trouble =
+                HermesStatus.modelError(why) ?? known.flatMap { $0 == HermesStatus.stopped ? nil : $0 }
+                ?? HermesStatus.failedTurn(why) ?? known ?? (why.isEmpty ? HermesStatus.stopped : why)
+        }
         if !final.isEmpty {
             if let id = streamID, let i = position(id) {
                 items[i].content = .assistant(text: final, streaming: false)
@@ -1242,17 +1382,10 @@ public struct Transcript: Sendable, Equatable {
                 items[i].content = .tool(r)
             }
         }
-        switch p["status"].string {
-        case "interrupted":
+        if status == "interrupted" {
             append(ChatItem(id: "s\(seq ?? items.count)", content: .notice("Stopped", isError: false), date: .now))
-        case "error", "failed":
-            let why = p["error"].string ?? p["failure_reason"].string ?? ""
-            append(
-                ChatItem(
-                    id: "s\(seq ?? items.count)",
-                    content: .notice(why.isEmpty ? "Hermes stopped before finishing." : why, isError: true), date: .now)
-            )
-        default: break
+        } else if let trouble {
+            append(ChatItem(id: "s\(seq ?? items.count)", content: .notice(trouble, isError: true), date: .now))
         }
     }
 
@@ -1324,7 +1457,7 @@ extension Transcript {
     public func quietFor(now: Date = .now) -> TimeInterval { quiet(now) }
 
     /// Said to be running, with nothing from the computer for two minutes.
-    public func isStalled(now: Date = .now) -> Bool { isRunning && quiet(now) > Self.quietAfter }
+    public func isStalled(now: Date = .now) -> Bool { isRunning && !unsure && quiet(now) > Self.quietAfter }
 
     /// How long a chat said to be running has gone without a word from the computer, once that is past the limit.
     public func silentFor(now: Date = .now) -> TimeInterval? { isStalled(now: now) ? quiet(now) : nil }

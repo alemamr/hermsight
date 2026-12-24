@@ -1,4 +1,5 @@
 import ActivityKit
+import CryptoKit
 import Foundation
 import HermsightKit
 
@@ -17,6 +18,8 @@ final class RunActivity {
     func update(_ s: ChatStore) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, let sid = s.sessionID else { return }
         let t = s.transcript
+        // Just back and not caught up: the card keeps what the computer put there, which is newer than what this knows.
+        guard !t.unsure else { return }
         let steps = t.items.reversed()
             .prefix {
                 if case .user = $0.content { return false }
@@ -57,12 +60,15 @@ final class RunActivity {
             return
         }
         // Short answers don't need a Lock Screen card; tool work does.
-        guard steps >= 1, cards.count < most else { return }
+        guard steps >= 1 || state.waiting, cards.count < most else { return }
         let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
         let attrs = RunActivityAttributes(title: preview ? s.title : "Hermes", sessionID: sid, startedAt: .now)
-        let made = try? Activity.request(
-            attributes: attrs, content: .init(state: state, staleDate: .now.addingTimeInterval(Self.freshFor)),
-            pushType: .token)
+        let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(Self.freshFor))
+        // One the computer can update, else one only this app does: a card that may go out of date says so itself,
+        // and is better than none.
+        let made =
+            (try? Activity.request(attributes: attrs, content: content, pushType: .token))
+            ?? (try? Activity.request(attributes: attrs, content: content, pushType: nil))
         if let made {
             cards[s.id] = Card(id: made.id, last: state)
             // The computer keeps the card current while the phone is locked, through this address.
@@ -101,6 +107,8 @@ final class RunActivity {
     /// never told the app it stopped: Hermes restarted, or the turn ended while the app was away.
     func settle(_ app: AppModel) {
         for (id, card) in cards {
+            // One the computer started for an approval stays until that is answered or runs out: the computer ends it.
+            if card.last.waiting, let until = card.last.until, Date.now.timeIntervalSince1970 < until { continue }
             let store = app.openStore(id)
             let listed = store.flatMap { s in app.chats.row(for: s.sessionID ?? s.id) }?.isActive ?? false
             guard WorkState.cardEnds(listed: listed, transcript: store?.transcript) else { continue }
@@ -113,33 +121,54 @@ final class RunActivity {
     }
 
     private var watching = false
+    /// Cards whose update address is already being passed on, so none is followed twice.
+    private var followed: Set<String> = []
 
     /// A card the computer started for an approval, with the app closed: kept, given its update address so the
     /// computer can keep it current and end it, and used for that chat instead of starting a second one.
     func watchStarted() {
         guard !watching else { return }
         watching = true
-        // The ones already up, then each new one.
-        for a in Activity<RunActivityAttributes>.activities where a.activityState == .active {
-            if !cards.values.contains(where: { $0.id == a.id }) {
-                cards[a.attributes.sessionID] = Card(id: a.id, last: a.content.state)
+        // The ones already up first: iOS announces only new ones, and the card it woke the app for is there already.
+        for a in Activity<RunActivityAttributes>.activities { adopt(a) }
+        Task {
+            for await a in Activity<RunActivityAttributes>.activityUpdates { adopt(a) }
+        }
+    }
+
+    private func adopt(_ a: Activity<RunActivityAttributes>) {
+        let id = a.id
+        guard a.activityState == .active || a.activityState == .stale, !cards.values.contains(where: { $0.id == id }),
+            followed.insert(id).inserted
+        else { return }
+        let sid = a.attributes.sessionID
+        let steps = a.content.state.step
+        cards[sid] = Card(id: id, last: a.content.state)
+        Task { await Self.sayWhatItAsks(id) }
+        Task {
+            for await data in a.pushTokenUpdates {
+                let token = data.map { String(format: "%02x", $0) }.joined()
+                await AppModel.shared.push.registerCard(activity: id, session: sid, token: token, steps: steps)
             }
         }
-        Task {
-            for await a in Activity<RunActivityAttributes>.activityUpdates
-            where a.activityState == .active || a.activityState == .stale {
-                let sid = a.attributes.sessionID
-                if !cards.values.contains(where: { $0.id == a.id }) {
-                    cards[sid] = Card(id: a.id, last: a.content.state)
-                }
-                Task {
-                    for await data in a.pushTokenUpdates {
-                        let token = data.map { String(format: "%02x", $0) }.joined()
-                        await AppModel.shared.push.registerCard(
-                            activity: a.id, session: sid, token: token, steps: a.content.state.step)
-                    }
-                }
-            }
+    }
+
+    /// A card the computer started says what it asks in words locked for this phone. The app opens them too and puts
+    /// them on the card, so it never depends on the card reading the key by itself.
+    private static func sayWhatItAsks(_ id: String) async {
+        guard UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true else { return }
+        await putWords(id)
+    }
+
+    nonisolated private static func putWords(_ id: String) async {
+        for a in Activity<RunActivityAttributes>.activities where a.id == id {
+            var s = a.content.state
+            guard let prompt = s.prompt, s.waiting, s.answering == nil,
+                let words = CardWords.open(s.askLocked, key: Secrets.load(.alertKey))
+            else { return }
+            CardAsks(UserDefaults(suiteName: WidgetSnapshot.group)).keep(prompt, words)
+            s.ask = words
+            await a.update(.init(state: s, staleDate: a.content.staleDate))
         }
     }
 
@@ -155,4 +184,35 @@ final class RunActivity {
             }
         }
     }
+
+    #if DEBUG
+        /// The card the computer starts for an approval, locked the same way, for looking at in the Simulator. With
+        /// "work", the card of a task under way.
+        static func lockedCard(_ words: String) {
+            let key = PushModel.key()
+            var raw = (try? JSONSerialization.data(withJSONObject: ["w": words])) ?? Data()
+            raw += Data(repeating: 0x20, count: max(0, 400 - raw.count))
+            guard
+                let box = try? AES.GCM.seal(
+                    raw, using: SymmetricKey(data: key), authenticating: Data("card-words-1".utf8)
+                ).combined
+            else { return }
+            var s = RunActivityAttributes.ContentState(
+                status: "Waiting for you", step: 0, finished: false, waiting: true)
+            s.ask = "Hermes wants to run something. Open Hermsight to see what."
+            s.askLocked = box.base64EncodedString()
+            s.prompt = "locked-card"
+            s.generation = 1
+            s.until = Date.now.addingTimeInterval(300).timeIntervalSince1970
+            if words == "work" {
+                s = .init(status: "Reading a file", step: 3, finished: false, waiting: false)
+                s.since = Date.now.timeIntervalSince1970
+            }
+            _ = try? Activity.request(
+                attributes: RunActivityAttributes(
+                    title: words == "work" ? "Add up the year" : "Hermes needs your OK", sessionID: "locked",
+                    startedAt: .now),
+                content: .init(state: s, staleDate: nil), pushType: nil)
+        }
+    #endif
 }

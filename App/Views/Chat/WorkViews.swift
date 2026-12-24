@@ -63,7 +63,10 @@ struct WorkRow: View {
                 }
                 ForEach(lines.suffix(lines.count - hidden)) { line in
                     switch line {
-                    case .thought(_, let text, let streaming): ThoughtLine(text: text, streaming: streaming && live)
+                    case .thought(_, let text, let streaming):
+                        ThoughtLine(
+                            text: text, streaming: streaming && live,
+                            since: streaming && live ? store.transcript.phaseAt : nil)
                     case .step(_, let run, let started): StepLine(run: run, started: started)
                     case .commands(_, let runs, let started): CommandsLine(runs: runs, started: started)
                     }
@@ -268,7 +271,8 @@ struct LiveLine: View {
                     .accessibilityHidden(true)
                 Text(status.text)
                     .font(.subheadline)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                     .contentTransition(.opacity)
                 Spacer(minLength: 8)
                 // How long this step has taken, as Hermes's own window counts it, not the whole turn.
@@ -386,6 +390,8 @@ struct DiffBlock: View {
 private struct ThoughtLine: View {
     let text: String
     let streaming: Bool
+    /// When this thought began, while it is still going.
+    var since: Date?
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -406,6 +412,10 @@ private struct ThoughtLine: View {
                             .truncationMode(streaming ? .head : .tail)
                     }
                     Spacer(minLength: 8)
+                    if let since {
+                        Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                            .font(.caption).monospacedDigit().foregroundStyle(.tint).fixedSize()
+                    }
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)

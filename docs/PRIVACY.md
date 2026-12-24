@@ -16,7 +16,7 @@ Hermes, on your computer, sends what it needs to the AI provider you chose in He
 
 ## Alerts
 
-Alerts are encrypted by your computer and can be opened only by your iPhone. They pass through Apple and, unless you use your own Apple push key, a relay we run. The relay can't read them. To deliver one, it handles your device's push token and an IP address for a moment. It stores and logs neither. Our hosting provider processes connections as any host does. Apple can see that a notification was sent.
+Alerts are encrypted by your computer and can be opened only by your iPhone. They pass through Apple and, unless you use your own Apple push key, a relay we run. The relay can't read them. To deliver one, it handles your device's push token and an IP address for a moment. It stores and logs neither. One thing it does hold for a short time: if you answer an approval while your computer can't be reached, your answer waits there, locked so that only your computer can open it, for up to 10 minutes. Our hosting provider processes connections as any host does. Apple can see that a notification was sent.
 
 **ntfy** is optional and off by default. If you turn it on, the ntfy service is told that something happened. It's told what only if you choose *Include message contents*.
 

@@ -149,7 +149,7 @@ struct BoardWidgetBody: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "square.grid.2x2")
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Brand.widget)
                     Text("No boards yet")
                         .font(.headline)
                     Text("Make one in the app.")
@@ -219,13 +219,22 @@ struct StatusBody: View {
                 ZStack {
                     AccessoryWidgetBackground()
                     VStack(spacing: 0) {
-                        Image(systemName: s.waiting > 0 ? "hand.raised.fill" : "bolt.fill")
+                        if s.waiting > 0 {
+                            Image(systemName: "hand.raised.fill")
+                        } else {
+                            AppMark(points: 20, with: .body)
+                        }
                         Text("\(s.unread)").font(.headline)
                     }
                 }
             default:
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Hermes", systemImage: "bolt.fill").font(.headline).foregroundStyle(.tint)
+                    Label {
+                        Text("Hermes")
+                    } icon: {
+                        AppMark(points: 20, with: .headline)
+                    }
+                    .font(.headline).foregroundStyle(Brand.widget).tint(Brand.widget)
                     if s.waiting > 0 { Label("Needs you", systemImage: "hand.raised.fill").foregroundStyle(.orange) }
                     Text(s.running.isEmpty ? "Nothing running" : s.running[0]).font(.subheadline).lineLimit(2)
                     Text(s.unread == 0 ? "All caught up" : "\(s.unread) new result\(s.unread == 1 ? "" : "s")")
@@ -240,6 +249,7 @@ struct StatusBody: View {
             }
         }
         .containerBackground(.background, for: .widget)
+        .tint(Brand.widget)
         .widgetURL(URL(string: "hermsight://today"))
     }
 }
@@ -251,9 +261,8 @@ struct RunLiveActivity: Widget {
             let words = Self.words(s)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
-                    Image(systemName: Self.icon(s, stale: c.isStale))
+                    Self.mark(s, stale: c.isStale, points: 26)
                         .font(.title2)
-                        .foregroundStyle(Self.tint(s, stale: c.isStale))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Self.title(s, c.attributes, words: words)).font(.headline)
                             .lineLimit(s.answered == nil ? 1 : 2)
@@ -271,7 +280,7 @@ struct RunLiveActivity: Widget {
                 }
                 if let p = s.progress, !s.waiting {
                     VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: p).tint(s.finished ? .green : .accentColor)
+                        ProgressView(value: p).tint(s.finished ? .green : Brand.onBlack)
                         Text(Self.plan(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -318,7 +327,7 @@ struct RunLiveActivity: Widget {
             ) {
                 Text("Allow once").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).tint(Brand.button)
         }
         .controlSize(.large)
     }
@@ -327,8 +336,7 @@ struct RunLiveActivity: Widget {
         let s = Self.shown(c.state)
         return DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
-                Image(systemName: Self.icon(s, stale: c.isStale)).font(.title2)
-                    .foregroundStyle(Self.tint(s, stale: c.isStale))
+                Self.mark(s, stale: c.isStale, points: 26).font(.title2)
             }
             DynamicIslandExpandedRegion(.trailing) {
                 if !s.finished, !c.isStale, s.quiet != true {
@@ -346,14 +354,13 @@ struct RunLiveActivity: Widget {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if let p = s.progress, !s.waiting {
-                        ProgressView(value: p).tint(.accentColor)
+                        ProgressView(value: p).tint(Brand.onBlack)
                         Text(Self.plan(s)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } compactLeading: {
-            Image(systemName: Self.icon(s, stale: c.isStale))
-                .foregroundStyle(Self.tint(s, stale: c.isStale))
+            Self.mark(s, stale: c.isStale, points: 19)
         } compactTrailing: {
             Self.ring(s)
         } minimal: {
@@ -377,16 +384,18 @@ struct RunLiveActivity: Widget {
     /// How far along, at a glance: the plan's share done around the count, or the step count alone.
     @ViewBuilder static func ring(_ s: RunActivityAttributes.ContentState) -> some View {
         if s.answered != nil {
-            Image(systemName: icon(s)).foregroundStyle(tint(s))
+            mark(s, points: 19)
         } else if s.waiting {
             Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
         } else if s.finished {
-            Image(systemName: icon(s)).foregroundStyle(tint(s))
+            mark(s, points: 19)
         } else if let p = s.progress {
             ZStack {
                 Circle().stroke(.secondary.opacity(0.35), lineWidth: 2.5)
-                Circle().trim(from: 0, to: max(0.04, p)).stroke(.tint, style: .init(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                Circle().trim(from: 0, to: max(0.04, p)).stroke(
+                    Brand.onBlack, style: .init(lineWidth: 2.5, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
                 Text("\(s.planDone ?? 0)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
             }
             .frame(width: 20, height: 20)
@@ -398,7 +407,21 @@ struct RunLiveActivity: Widget {
     /// What the card asks, in the request's own words, opened with this phone's alert key. Nil when it can't be,
     /// and the card says only that Hermes asks.
     static func words(_ s: RunActivityAttributes.ContentState) -> String? {
-        CardWords.open(s.askLocked, key: Secrets.load(.alertKey))
+        let key = Secrets.load(.alertKey)
+        let own = CardWords.open(s.askLocked, key: key)
+        guard let prompt = s.prompt, s.waiting else { return own }
+        let kept = UserDefaults(suiteName: WidgetSnapshot.group)
+        let words = own ?? CardAsks(kept).words(prompt)
+        // Once per request, ids only: whether the card could say what it asks, and if not, why.
+        if own == nil, s.askLocked != nil || words == nil, kept?.string(forKey: "cardNoted") != prompt {
+            kept?.set(prompt, forKey: "cardNoted")
+            ActionNotes.note([
+                "from": "lock screen card", "prompt": prompt, "shown": words == nil ? "no words" : "the alert's words",
+                "step": s.askLocked == nil
+                    ? "came without its words" : key == nil ? "couldn’t read its key" : "couldn’t open its words",
+            ])
+        }
+        return words
     }
 
     /// "Allowed: Delete the hermsight-test folder in Downloads" once answered; the chat's title before.
@@ -436,7 +459,24 @@ struct RunLiveActivity: Widget {
         "\(s.planDone ?? 0) of \(s.planTotal ?? 0)" + (s.planNow.map { " · " + $0 } ?? "")
     }
 
-    static func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String {
+    /// The app's own mark while Hermes works, so the Dynamic Island says whose it is; a symbol for everything the
+    /// person may need to act on or know.
+    @ViewBuilder static func mark(
+        _ s: RunActivityAttributes.ContentState, stale: Bool = false, points: Double
+    ) -> some View {
+        Group {
+            if let symbol = icon(s, stale: stale) {
+                Image(systemName: symbol)
+            } else {
+                AppMark(points: points, with: .body)
+            }
+        }
+        .foregroundStyle(tint(s, stale: stale))
+        .tint(tint(s, stale: stale))
+    }
+
+    /// Nil while Hermes simply works.
+    static func icon(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> String? {
         if let done = s.answered {
             return done == "allowed"
                 ? "checkmark.circle.fill" : done == "expired" ? "clock.badge.xmark.fill" : "xmark.circle.fill"
@@ -448,13 +488,13 @@ struct RunLiveActivity: Widget {
                 : s.status == "Didn’t finish" || s.status == "Didn't finish"
                     ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
         }
-        return stale || s.quiet == true ? "clock" : "bolt.fill"
+        return stale || s.quiet == true ? "clock" : nil
     }
 
     static func tint(_ s: RunActivityAttributes.ContentState, stale: Bool = false) -> Color {
         if let done = s.answered { return done == "allowed" ? .green : .secondary }
         if s.waiting { return .orange }
         if s.finished { return s.status == "Done" ? .green : .secondary }
-        return stale || s.quiet == true ? .secondary : .accentColor
+        return stale || s.quiet == true ? .secondary : Brand.onBlack
     }
 }

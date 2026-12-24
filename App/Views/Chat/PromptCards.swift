@@ -25,7 +25,9 @@ private struct PromptCard: View {
         VStack(alignment: .leading, spacing: 12) {
             switch prompt.kind {
             case .approval(let cmd, let reason, let choices):
-                ApprovalWords(command: cmd, reason: reason)
+                ApprovalWords(
+                    command: cmd, reason: reason,
+                    why: store.transcript.why(cmd))
                 HStack {
                     Button("Deny", role: .destructive) { go { await store.answer(prompt, choice: "deny") } }
                         .buttonStyle(.bordered)
@@ -245,6 +247,8 @@ private struct QuestionView: View {
 /// What Hermes is asking to do, in plain words first and as the exact command for anyone who wants to check.
 private struct ApprovalWords: View {
     let command: String, reason: String
+    /// What it is for, in Hermes's own words, when it said.
+    let why: String?
     @State private var showing = false
 
     var body: some View {
@@ -258,6 +262,9 @@ private struct ApprovalWords: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(risk == .removes ? .red : .orange)
             }
             .font(.headline)
+            if let why {
+                Text(why).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
             if steps.isEmpty {
                 if !reason.isEmpty {
                     Text(CommandExplainer.askedBecause(reason)).font(.subheadline).foregroundStyle(.secondary)
@@ -280,6 +287,11 @@ private struct ApprovalWords: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                // A step that can't be undone is already the headline.
+                if risk != .removes {
+                    Text(effect(risk)).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !reason.isEmpty {
                     Text(CommandExplainer.askedBecause(reason)).font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -303,6 +315,15 @@ private struct ApprovalWords: View {
                     .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    /// What saying yes means, in one line.
+    private func effect(_ r: CommandExplainer.Risk) -> String {
+        switch r {
+        case .reads: "It only looks. Nothing it names is changed."
+        case .changes: "It changes something, or starts something that can."
+        case .removes: "This can’t be undone."
         }
     }
 

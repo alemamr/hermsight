@@ -171,19 +171,19 @@ struct StatusAuditTests {
         var t = Transcript()
         t.apply(ev("session.info", ["model": "Qwen4-35B-A3B-Uncensored-oQ4e-mtp"]), at: t0)
         t.apply(ev("message.start"), at: t0)
-        #expect(t.between(now: t0.addingTimeInterval(3)) == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp")
+        #expect(t.between(now: t0.addingTimeInterval(3)) == "Waiting for Qwen4 35B")
         #expect(
-            t.between(now: t0.addingTimeInterval(12)) == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp · first token")
+            t.between(now: t0.addingTimeInterval(12)) == "Waiting for Qwen4 35B · first token")
         t.apply(
             ev("tool.start", ["tool_id": "c1", "name": "computer_use", "args": ["action": "capture"]]),
             at: t0.addingTimeInterval(14))
         let done = t0.addingTimeInterval(15)
         t.apply(ev("tool.complete", ["tool_id": "c1", "name": "computer_use", "result": "ok"]), at: done)
         #expect(t.between(now: done.addingTimeInterval(10)) == "Reviewing tool output")
-        #expect(t.between(now: done.addingTimeInterval(30)) == "Continuing with Qwen4 35B A3B Uncensored OQ4e Mtp")
+        #expect(t.between(now: done.addingTimeInterval(30)) == "Continuing with Qwen4 35B")
         #expect(
             t.between(now: done.addingTimeInterval(50))
-                == "Waiting for Qwen4 35B A3B Uncensored OQ4e Mtp · taking longer than usual")
+                == "Waiting for Qwen4 35B · taking longer than usual")
         #expect(t.live?.stepStartedAt == done, "the timer counts from the end of the last step")
         t.apply(ev("thinking.delta", ["text": "◉_◉ pondering..."]), at: done.addingTimeInterval(60))
         #expect(t.between(now: done.addingTimeInterval(70)) == "Thinking")

@@ -8,6 +8,8 @@ public struct SealedAlert: Codable, Sendable, Hashable {
     public var session: String?, board: String?, prompt: String?, generation: Int?
     /// The automation it came from, and what it stacks with on the Lock Screen.
     public var job: String?, thread: String?
+    /// What the person had asked for, when Hermes stopped to ask for an OK.
+    public var about: String?
 
     public static func open(_ text: String, key: Data) -> SealedAlert? {
         guard key.count == 32, text.count <= 4000 else { return nil }
@@ -44,6 +46,7 @@ public struct SealedAlert: Codable, Sendable, Hashable {
         c.title = ["approval", "question", "expired"].contains(a.kind) ? a.title : e.displayTitle
         let words = e.alertBody
         c.body = words.isEmpty ? a.body : words
+        if a.kind == "approval", let about = a.about, !about.isEmpty { c.subtitle = "For: \(about)" }
         c.threadIdentifier = a.thread ?? a.job ?? a.session ?? a.board ?? "hermes"
         c.categoryIdentifier =
             a.kind == "approval"

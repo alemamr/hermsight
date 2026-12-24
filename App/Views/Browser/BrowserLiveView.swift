@@ -394,7 +394,7 @@ private struct TypeBar: View {
                     }
                 }
                 .focused($focus)
-                .keyboardType(code ? .numberPad : .default)
+                .keyboardType(code ? .numberPad : b.field == .number ? .numbersAndPunctuation : .default)
                 .textContentType(code ? .oneTimeCode : nil)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -405,7 +405,7 @@ private struct TypeBar: View {
                     focus = true
                 }
                 // A different keyboard only shows once the field is made again.
-                .id("\(code)\(hidden)")
+                .id("\(code)\(hidden)\(b.field == .number)")
                 .padding(.horizontal, 12).frame(minHeight: 40)
                 .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                 .accessibilityIdentifier("browser.type")

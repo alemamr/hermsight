@@ -16,6 +16,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         BackgroundRefresh.register()
         addShortcuts(application)
+        // iOS starts the app in the background, with no screen, to hand over the address of a card the computer
+        // started. Listening has to begin here, or the computer could never change or end that card.
+        RunActivity.shared.watchStarted()
+        #if DEBUG
+            if let words = ProcessInfo.processInfo.environment["HERMSIGHT_CARD"] { RunActivity.lockedCard(words) }
+        #endif
         return true
     }
 

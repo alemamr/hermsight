@@ -318,14 +318,20 @@ struct Banner: Identifiable, Hashable {
 
     func becameActive() {
         isActive = true
+        Self.endHold()
         browser.returned()
+        let away = leftAt.map { Date.now.timeIntervalSince($0) } ?? 0
+        leftAt = nil
+        if away > Self.holdFor { for c in stores.values { c.lookedAway() } }
         Task {
             await launch()
             if let a = PendingAction.take() { perform(a) }
         }
         Task {
             await socket?.setWatched(true)
-            await socket?.verify()
+            // After this long iOS has put the app to sleep and the connection leads nowhere, whatever it looks like. A
+            // new one is up sooner than finding that out would take.
+            if away > Self.holdFor { await socket?.restart() } else { await socket?.verify() }
             // A socket that still answers can have stopped being told about a chat. Ask, don't assume.
             for c in stores.values
             where c.sessionID != nil
@@ -345,11 +351,32 @@ struct Banner: Identifiable, Hashable {
 
     func becameInactive() {
         isActive = false
+        leftAt = .now
         chats.unconfirm()
         browser.leftApp()
+        Self.hold()
         Task { await socket?.setWatched(false) }
         updateWidgets()
         BackgroundRefresh.schedule()
+    }
+
+    @ObservationIgnored private var leftAt: Date?
+    /// A look at another app shouldn't cost the connection: iOS allows about this long before the app sleeps.
+    private static let holdFor: TimeInterval = 25
+    private static var held = UIBackgroundTaskIdentifier.invalid
+    private static func hold() {
+        guard held == .invalid else { return }
+        held = UIApplication.shared.beginBackgroundTask(withName: "live connection") { endHold() }
+        let mine = held
+        Task {
+            try? await Task.sleep(for: .seconds(holdFor))
+            if held == mine { endHold() }
+        }
+    }
+    private static func endHold() {
+        guard held != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(held)
+        held = .invalid
     }
 
     func refreshAll(force: Bool = true) async {
@@ -390,18 +417,23 @@ struct Banner: Identifiable, Hashable {
     /// A chat said to be running that the app hasn't heard from lately: the plugin, which sees every step and every
     /// call to the model, says whether Hermes is at it right now. A long think sends the phone nothing, and must not
     /// read as "No activity".
-    func askComputer() async {
-        let quiet = stores.values.filter {
-            $0.transcript.isRunning && $0.sessionID != nil && $0.transcript.quietFor() > 30
-        }
+    func askComputer(about some: [ChatStore]? = nil) async {
+        let quiet =
+            some
+            ?? stores.values.filter {
+                $0.transcript.isRunning && $0.sessionID != nil
+                    && ($0.transcript.quietFor() > 30 || $0.transcript.isRetrying)
+            }
         guard !quiet.isEmpty, let socket else { return }
-        guard let r = try? await socket.call("plugin.hermsight-push.activity", [:], timeout: 8) else { return }
+        guard let r = try? await socket.call("plugin.hermsight-push.activity", [:], timeout: 5) else { return }
         for c in quiet {
             guard let sid = c.sessionID else { continue }
             let s = r["sessions"][sid]
             guard !s.isNull else { continue }
             c.mutate {
-                $0.heardFromComputer(busy: s["busy"].bool ?? false, quietFor: s["quiet_s"].number ?? 0, at: .now)
+                $0.heardFromComputer(
+                    busy: s["busy"].bool ?? false, quietFor: s["quiet_s"].number ?? 0, at: .now,
+                    status: s["status"].string ?? "")
             }
         }
     }
@@ -485,6 +517,9 @@ struct Banner: Identifiable, Hashable {
         }
     }
 
+    /// The plugin is on the computer and has a way to reach this phone, so every alert is its to send.
+    var computerSendsAlerts: Bool { inbox.bridgeSeen && (push.hasApplePush || push.ntfyEnabled) }
+
     /// Reacts to things worth knowing outside the chat they happened in.
     func chatChanged(_ store: ChatStore, _ batch: [GatewayEvent]) {
         RunActivity.shared.update(store)
@@ -500,7 +535,7 @@ struct Banner: Identifiable, Hashable {
                         title: store.title, body: Self.plain(e.payload["text"].string ?? "Finished", 140),
                         icon: "checkmark.circle.fill", chatID: store.id)
                 } else {
-                    Notifications.post(
+                    Notifications.postUnlessTheComputerDoes(
                         InboxEvent(
                             id: "live-\(store.id)-\(e.seq ?? 0)", kind: .done, title: store.title,
                             body: Self.plain(e.payload["text"].string ?? "", 240), sessionID: store.sessionID,
@@ -510,7 +545,7 @@ struct Banner: Identifiable, Hashable {
                 let kind: InboxEvent.Kind = e.type == "approval.request" ? .approval : .question
                 let body = e.payload["command"].string ?? e.payload["question"].string ?? "Hermes needs an answer."
                 if !isActive {
-                    Notifications.post(
+                    Notifications.postUnlessTheComputerDoes(
                         InboxEvent(
                             id: "ask-\(e.payload["prompt_id"].display)", kind: kind, title: store.title, body: body,
                             sessionID: store.sessionID, date: .now),

@@ -32,7 +32,7 @@ public enum WorkState: Sendable, Equatable {
     public static func of(listed: Bool, confirmed: Bool, transcript t: Transcript?, now: Date = .now) -> WorkState {
         guard let t else { return listed ? .checking : .idle }
         // What the app last heard may be from before it went away. It says so instead of guessing.
-        guard confirmed else { return listed || t.isBusy(now: now) ? .checking : .idle }
+        guard confirmed, !t.unsure else { return listed || t.isBusy(now: now) ? .checking : .idle }
         if listed {
             if t.isStalled(now: now) { return .quiet(t.workingText(now: now)) }
             // Hermes says running but this chat hasn't caught up with it yet.

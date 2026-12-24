@@ -5,6 +5,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
@@ -224,7 +225,7 @@ class T(unittest.TestCase):
         raw = base64.urlsafe_b64decode(s["askLocked"] + "=" * (-len(s["askLocked"]) % 4))
         opened = json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], b"card-words-1"))
         self.assertEqual(opened["w"], "rm -rf ~/Downloads/hermsight-test")
-        self.assertEqual(len(raw), 12 + 256 + 16, "padded: the length says nothing")
+        self.assertEqual(len(raw), 12 + 400 + 16, "padded: the length says nothing")
 
     def test_a_started_card_says_allowed_then_leaves_once_the_step_ran(self):
         self.c.hooks["pre_llm_call"](session_id="s7", turn_id="t7", user_message="go")
@@ -246,6 +247,34 @@ class T(unittest.TestCase):
         event, s, dismiss = self.sent[-1][0], self.sent[-1][1], self.sent[-1][3]
         self.assertEqual((event, s["finished"], s["answered"]), ("end", True, "allowed"))
         self.assertLessEqual(dismiss - 3007, 5, "gone within seconds")
+
+    def test_a_started_card_leaves_when_the_answer_was_given_somewhere_else(self):
+        """Allowed in the app on another device: the phone's card must not go on asking."""
+        self.c.hooks["pre_llm_call"](session_id="s9", turn_id="t9", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s9", kind="approval", prompt_id="p9", execution_generation=1,
+                                          params={"command": "rm -rf ~/Downloads/hermsight-test"})
+        devs = {"phone": {"live_start": {"relay": {"url": "https://relay.example", "address": "a"}}}}
+        t = time.time()
+        self.live.tick(self.root, self.deliver, now=t, devices=lambda: devs, start=lambda *a: None)
+        self.c.hooks["on_session_prompt_settled"](session_id="s9", kind="approval", prompt_id="p9", reason="settled")
+        self.live.tick(self.root, self.deliver, now=t + 10, devices=lambda: devs)
+        self.route("s9")  # the phone's address for the card arrives only now
+        self.sent.clear()
+        self.live.tick(self.root, self.deliver, now=t + 12, devices=lambda: devs)
+        event, state = self.sent[-1][0], self.sent[-1][1]
+        self.assertEqual((event, state["status"], state["finished"], state["waiting"]), ("end", "Answered", True, False))
+
+    def test_a_phone_that_hides_details_gets_a_card_without_the_words(self):
+        import base64
+        self.c.hooks["pre_llm_call"](session_id="s10", turn_id="t10", user_message="go")
+        self.c.hooks["on_session_prompt"](session_id="s10", kind="approval", prompt_id="p10", execution_generation=1,
+                                          params={"command": "rm -rf ~/Downloads/hermsight-test"})
+        started = []
+        devs = {"phone": {"alert_key": base64.b64encode(b"k" * 32).decode(), "preview": False,
+                          "live_start": {"relay": {"url": "https://relay.example", "address": "a"}}}}
+        self.live.tick(self.root, self.deliver, now=2000, devices=lambda: devs,
+                       start=lambda route, p, now: started.append(p))
+        self.assertNotIn("askLocked", started[0]["state"])
 
     def test_no_needs_your_answer_once_the_answer_is_here(self):
         self.route("s6")

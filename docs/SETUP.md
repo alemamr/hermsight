@@ -55,8 +55,9 @@ When something is wrong later, the app's "Fix" names the problem (offline, Tails
 
 The setup above installs the plugin. Hermes loads it straight away; no restart.
 
-- **Without a paid Apple Developer account:** the app walks you through ntfy. Alerts pass through ntfy's public server under a random topic. Turn off previews to keep the contents out.
-- **With a paid Apple Developer account:** create an APNs key and save `~/.hermes/hermsight/apns.json`:
+- **The app from TestFlight or the App Store:** alerts work once the plugin is installed. Setup turns them on and says so when they are ready. They arrive with the app closed.
+- **A build of your own, without a paid Apple Developer account:** Apple gives it no alerts. You can turn on ntfy under Settings › Notifications › Advanced. Those alerts pass through ntfy's public server under a random topic, and leave the contents out unless you choose to include them.
+- **A build of your own, with a paid Apple Developer account:** create an APNs key and save `~/.hermes/hermsight/apns.json`:
   `{"key_path": "~/.hermes/hermsight/AuthKey_XXXX.p8", "key_id": "XXXX", "team_id": "YYYY"}`. Use the normal **Hermsight** scheme. Approve and Deny then work from the lock screen.
 
 `bridge/uninstall.sh` removes everything and keeps your boards.

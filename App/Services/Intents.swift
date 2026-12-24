@@ -107,7 +107,7 @@ struct HermsightShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: AskHermesIntent(), phrases: ["Ask \(.applicationName)", "Start a task in \(.applicationName)"],
-            shortTitle: "Ask Hermes", systemImageName: "bolt.fill")
+            shortTitle: "Ask Hermes", systemImageName: "text.bubble.fill")
         AppShortcut(
             intent: NewChatIntent(), phrases: ["New chat in \(.applicationName)"], shortTitle: "New Chat",
             systemImageName: "square.and.pencil")

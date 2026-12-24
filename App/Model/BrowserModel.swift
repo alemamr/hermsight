@@ -338,30 +338,9 @@ import UIKit
         Haptics.tap()
         taps += 1
         act(["do": "tap", "x": .number(x), "y": .number(y)]) { answer in
-            self.field = BrowserField.after(tap: answer, asked: self.asked)
+            self.field = BrowserField.after(tap: answer)
             self.fieldAnswers += 1
         }
-    }
-
-    /// What Hermes said it needs in the chat that uses the browser, and the page's own title. When the computer
-    /// doesn't say what a tap landed in, this tells a field for a code from any other.
-    private var asked: String {
-        var parts = [shot?.title ?? ""]
-        if let c = chat, let t = app?.openStore(c)?.transcript {
-            for p in t.prompts {
-                switch p.kind {
-                case .questions(let q): parts += q.map(\.text)
-                case .secret(let prompt, _): parts.append(prompt)
-                case .approval: break
-                }
-            }
-            for i in t.items.reversed() {
-                if case .user = i.content { break }
-                if case .assistant(let text, _) = i.content { parts.append(text) }
-            }
-        }
-        parts += app?.inbox.unread.filter(\.couldUseTheBrowser).map { $0.title + " " + $0.body } ?? []
-        return parts.joined(separator: "\n")
     }
 
     /// Swipes arrive many times a second. Whatever has built up goes as one scroll when the last one has landed.

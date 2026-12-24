@@ -14,10 +14,10 @@ import Testing
             print(len(d))
             "
             """
-        #expect(says(c) == ["List files in jobsearch", "Run a short Python script that uses jobs.json"])
+        #expect(says(c) == ["List files in jobsearch", "Read jobs.json"])
         #expect(CommandExplainer.risk(c) == .reads)
         #expect(
-            CommandExplainer.summary(c) == "List files in jobsearch, then run a short Python script that uses jobs.json"
+            CommandExplainer.summary(c) == "List files in jobsearch, then read jobs.json"
         )
     }
 
@@ -32,7 +32,7 @@ import Testing
         #expect(
             says(c) == [
                 "Download from careers.example.com and save it as job33908.html", "Measure job33908.html",
-                "Run a short Python script that uses job33908.html",
+                "Read job33908.html",
             ])
         #expect(CommandExplainer.risk(c) == .changes)
     }

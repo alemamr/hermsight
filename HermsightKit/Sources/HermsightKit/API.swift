@@ -74,16 +74,23 @@ public actor HermesAPI {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = JSONValue.object(["refresh_token": .string(t.refreshToken), "provider": .string(t.provider)])
                 .data()
-            let (d, resp): (Data, URLResponse)
-            do { (d, resp) = try await session.data(for: r) } catch let e as URLError {
-                throw HermesError.unreachable(e.friendly)
+            func ask() async throws -> (Data, Int) {
+                do {
+                    let (d, resp) = try await session.data(for: r)
+                    return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+                } catch let e as URLError { throw HermesError.unreachable(e.friendly) }
             }
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            var (d, code) = try await ask()
             if code == 401 {
                 // While Hermes has no sign-in loaded it answers every renewal with "expired". That is the
                 // computer's trouble: the saved sign-in is kept and tried again.
-                throw await Self.signInWorks(session, base, provider: t.provider)
-                    ? HermesError.signInRequired : HermesError.signInDown
+                guard await Self.signInWorks(session, base, provider: t.provider) else {
+                    throw HermesError.signInDown
+                }
+                // It may have finished starting just after it refused, so it is asked once more before anyone is
+                // told to sign in again.
+                (d, code) = try await ask()
+                if code == 401 { throw HermesError.signInRequired }
             }
             guard code == 200, let v = try? JSONValue.parse(d), let fresh = HermesTokens(v) else {
                 throw HermesError.http(code, "")

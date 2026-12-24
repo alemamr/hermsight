@@ -19,6 +19,7 @@ public enum CardWords {
 
     /// "Delete the hermsight-test folder in Downloads" for a command; words that are already words stay.
     public static func line(_ asked: String) -> String {
-        CommandExplainer.screen(asked) ?? CommandExplainer.readableTitle(asked)
+        // A script's own first line says what it is for, which tells more than the list of files it opens.
+        CommandExplainer.screen(asked) ?? CommandExplainer.purpose(asked) ?? CommandExplainer.readableTitle(asked)
     }
 }

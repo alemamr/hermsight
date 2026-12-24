@@ -294,7 +294,7 @@ enum ChatFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: "tray.full.fill"
         case .unread: "sparkles"
-        case .working: "bolt.fill"
+        case .working: WorkKind.other.symbol
         case .pinned: "pin.fill"
         case .scheduled: "clock.fill"
         case .elsewhere: "bubble.left.and.text.bubble.right.fill"
@@ -481,7 +481,7 @@ struct ChatListRow: View {
                     pill(
                         state.text ?? "Checking…",
                         state.isWorking
-                            ? live?.kind?.symbol ?? "bolt.fill"
+                            ? live?.kind?.symbol ?? WorkKind.other.symbol
                             : state == .checking ? "ellipsis.circle" : "pause.circle",
                         state.isWorking ? .blue : .secondary)
                 } else if !row.preview.isEmpty, row.preview != row.title {

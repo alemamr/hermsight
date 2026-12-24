@@ -6,6 +6,7 @@ import Observation
 @Observable final class InboxModel {
     private nonisolated struct Saved: Codable, Sendable {
         var opened: [String: Date], read: [String], started: Date, log: [InboxEvent], local: [InboxEvent]?
+        var bridge: Bool?
     }
     private(set) var log: [InboxEvent] = []
     /// Noticed by the phone itself, when the computer isn't watching.
@@ -90,6 +91,7 @@ import Observation
             started = s.started
             log = s.log
             local = s.local ?? []
+            bridgeSeen = s.bridge ?? false
             rebuild()
         } else {
             save()
@@ -157,8 +159,7 @@ import Observation
             app.banner = Banner(
                 title: e.displayTitle, body: e.alertBody, icon: "bell.fill", chatID: nil, board: e.boardID)
         } else {
-            Notifications.post(e)
-            BackgroundRefresh.posted(e.id)
+            Notifications.postUnlessTheComputerDoes(e)
         }
     }
 
@@ -211,7 +212,9 @@ import Observation
 
     private func save() {
         let ids = Set(events.map(\.id))
-        let s = Saved(opened: opened, read: Array(read.intersection(ids)), started: started, log: log, local: local)
+        let s = Saved(
+            opened: opened, read: Array(read.intersection(ids)), started: started, log: log, local: local,
+            bridge: bridgeSeen)
         Task { await DiskCache.shared.save(s, "inbox.json") }
     }
 }

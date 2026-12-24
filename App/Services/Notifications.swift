@@ -7,6 +7,26 @@ import UserNotifications
 enum Notifications {
     static func configure() { AlertCategories.register() }
 
+    /// Something the phone noticed by itself. While the computer sends the alerts this stays quiet: it would be a double.
+    static func postUnlessTheComputerDoes(_ e: InboxEvent, prompt: String? = nil, generation: Int? = nil) {
+        let app = AppModel.shared
+        guard !app.computerSendsAlerts, app.push.wants(e.kind) else { return }
+        post(e, prompt: prompt, generation: generation)
+        BackgroundRefresh.told([e.id, e.sessionID].compactMap { $0 })
+    }
+
+    static func post(_ several: [InboxEvent]) {
+        let c = UNMutableNotificationContent()
+        let words = PhoneAlerts.words(for: several)
+        let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
+        c.title = words.title
+        c.body = preview ? words.body : "Open to see them."
+        c.sound = .default
+        c.threadIdentifier = "hermes"
+        UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "several-results", content: c, trigger: nil))
+    }
+
     static func post(_ e: InboxEvent, prompt: String? = nil, generation: Int? = nil) {
         let c = UNMutableNotificationContent()
         let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
@@ -156,7 +176,8 @@ enum QuickAction {
     }
 }
 
-/// The backstop: even if a push is lost, iOS wakes the app now and then and it checks the computer itself.
+/// iOS wakes the app now and then. It brings the badge, widgets and inbox up to date, and announces results only for a
+/// computer that has no plugin to do it.
 enum BackgroundRefresh {
     static let id = "app.hermsight.refresh"
     static func register() {
@@ -180,10 +201,15 @@ enum BackgroundRefresh {
         try? BGTaskScheduler.shared.submit(r)
     }
 
-    static func posted(_ id: String) {
-        UserDefaults.standard.set(
-            Array(((UserDefaults.standard.stringArray(forKey: "notified") ?? []) + [id]).suffix(300)),
-            forKey: "notified")
+    /// What the phone has alerted about, by event and by chat, and when.
+    private static var log: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: "alertedAt") as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "alertedAt") }
+    }
+    static func told(_ ids: [String]) {
+        var l = log.filter { Date.now.timeIntervalSince($0.value) < 2 * 86400 }
+        for i in ids { l[i] = .now }
+        log = l
     }
 
     static func run() async {
@@ -192,9 +218,17 @@ enum BackgroundRefresh {
         guard app.api != nil else { return }
         let before = Set(app.inbox.events.map(\.id))
         await app.refreshAll()
-        let sent = Set(UserDefaults.standard.stringArray(forKey: "notified") ?? [])
-        let fresh = app.inbox.unread.filter { !before.contains($0.id) && !sent.contains($0.id) }
-        for e in fresh.prefix(5) { Notifications.post(e) }
-        UserDefaults.standard.set(Array((Array(sent) + fresh.map(\.id)).suffix(300)), forKey: "notified")
+        let alert = PhoneAlerts.afterALook(
+            unread: app.inbox.unread.filter { app.push.wants($0.kind) }, known: before, told: log,
+            computerSends: app.computerSendsAlerts)
+        switch alert {
+        case .one(let e):
+            Notifications.post(e)
+            told([e.id, e.sessionID].compactMap { $0 })
+        case .several(let all):
+            Notifications.post(all)
+            told(all.flatMap { [$0.id, $0.sessionID].compactMap { $0 } })
+        case nil: break
+        }
     }
 }

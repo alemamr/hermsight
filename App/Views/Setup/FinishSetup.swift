@@ -19,7 +19,6 @@ private struct AlertsStep: View {
     let next: () -> Void
     @Environment(PushModel.self) private var push
     private var native: Bool { push.hasApplePush && push.bridgeVersion != nil }
-    private var viaNtfy: Bool { !push.hasApplePush && push.bridgeVersion != nil }
     private var allowed: Bool { push.permission == .allowed }
 
     var body: some View {
@@ -60,34 +59,18 @@ private struct AlertsStep: View {
                     }
                 }
             } else {
-                Row(
-                    icon: "checkmark.circle.fill", tint: .green, title: "Alerts are on",
-                    text: "When Hermsight is open or refreshes.")
-                if viaNtfy {
-                    Row(
-                        icon: push.ntfyEnabled && push.test == .sent ? "checkmark.circle.fill" : "circle",
-                        tint: push.ntfyEnabled && push.test == .sent ? .green : .secondary,
-                        title: "Instant alerts, even when Hermsight is closed",
-                        text: "Optional. These come through ntfy, a free app.")
-                    if push.ntfyEnabled {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Numbered(items: [
-                                "Get **ntfy** from the App Store and open it once. Allow its notifications.",
-                                "Come back and tap **Subscribe**.", "Tap **Send a test**. A message should pop up.",
-                            ])
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 10) { ntfy }
-                                VStack(alignment: .leading, spacing: 10) { ntfy }
-                            }
-                            if let r = push.testResult { Text(r).font(.subheadline).foregroundStyle(.secondary) }
-                        }
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-                        Text("ntfy’s server is only told that something happened, never what.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                switch push.reach {
+                case .getting, .ready:
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Getting instant alerts ready").foregroundStyle(.secondary)
                     }
+                case .noPlugin:
+                    Row(
+                        icon: "desktopcomputer", tint: .orange, title: "One step left on your computer",
+                        text: "Run  hermes hermsight  there. Alerts then arrive even when Hermsight is closed.")
+                case .failed(let why):
+                    Row(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Not ready yet", text: why)
                 }
             }
         } actions: {
@@ -104,24 +87,20 @@ private struct AlertsStep: View {
             } else if native, case .failed = push.test {
                 BigButton("Try again") { Task { await push.sendTest() } }
                 Button("Continue", action: next).controlSize(.large)
-            } else if viaNtfy && !push.ntfyEnabled {
-                BigButton("Set up instant alerts") { withAnimation { push.ntfyEnabled = true } }
-                Button("Not now", action: next).controlSize(.large)
+            } else if !native, push.reach != .getting {
+                BigButton("Check again") { Task { await push.getReady() } }
+                Button("Continue", action: next).controlSize(.large)
             } else {
-                BigButton("Continue", action: next).disabled(native && push.test == .sending)
+                BigButton("Continue", action: next)
+                    .disabled(native ? push.test == .sending : true)
             }
         }
         .task {
             push.refreshPermission()
             await push.checkBridge()
         }
+        .task(id: allowed) { if allowed { await push.getReady() } }
         .task(id: allowed && native) { if allowed && native && push.test == .idle { await push.sendTest() } }
-    }
-
-    @ViewBuilder private var ntfy: some View {
-        Link("Get ntfy", destination: SetupGuide.ntfyStore).buttonStyle(.bordered)
-        Button("Subscribe") { push.subscribe() }.buttonStyle(.bordered)
-        Button("Send a test") { Task { await push.sendTest() } }.buttonStyle(.bordered)
     }
 
     private struct Row: View {

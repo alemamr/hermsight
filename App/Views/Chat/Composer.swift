@@ -194,7 +194,7 @@ struct Composer: View {
 
     private var modelName: String {
         let m = store.model?.model ?? store.transcript.model
-        return m.isEmpty ? "Controls" : m.split(separator: "/").last.map(String.init) ?? m
+        return m.isEmpty ? "Controls" : Transcript.modelName(m)
     }
 
     /// With nothing written while Hermes works, the same button stops it.

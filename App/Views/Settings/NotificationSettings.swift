@@ -23,6 +23,7 @@ struct NotificationSettings: View {
                         }
                     }
                 case .computer: Button("Check again") { Task { await push.checkBridge() } }
+                case .ready: Button("Try again") { Task { await push.getReady() } }.disabled(push.reach == .getting)
                 case .none: EmptyView()
                 }
                 NavigationLink("Alert answers: what happened") { AlertAnswersView() }
@@ -34,31 +35,6 @@ struct NotificationSettings: View {
                 if status.good {
                     Text(
                         "Alerts are locked on your computer and only this iPhone can open them. Each one is also kept under Today."
-                    )
-                }
-            }
-            Section {
-                DisclosureGroup("Advanced") {
-                    if let v = push.bridgeVersion { LabeledContent("Add-on on your computer", value: "Version \(v)") }
-                    if push.bridgeVersion != nil {
-                        LabeledContent(
-                            "Sent through", value: push.hasApplePush ? "Apple" : push.ntfyEnabled ? "ntfy" : "Not yet")
-                    }
-                    Toggle(
-                        push.hasApplePush ? "Also send through the ntfy app" : "Send through the ntfy app",
-                        isOn: $push.ntfyEnabled)
-                    if push.ntfyEnabled {
-                        Toggle("Include message contents", isOn: $push.ntfyContents)
-                        LabeledContent("Topic") {
-                            Text(push.topic).font(.footnote.monospaced()).textSelection(.enabled)
-                        }
-                        Button("Subscribe in ntfy") { push.subscribe() }
-                    }
-                }
-            } footer: {
-                if push.ntfyEnabled {
-                    Text(
-                        "ntfy is a separate free app with its own server. It’s only told that something happened. Including contents lets that server read them."
                     )
                 }
             }
@@ -109,11 +85,36 @@ struct NotificationSettings: View {
                     quietFooter
                 )
             }
+            Section {
+                DisclosureGroup("Advanced") {
+                    if let v = push.bridgeVersion { LabeledContent("Add-on on your computer", value: "Version \(v)") }
+                    if push.bridgeVersion != nil {
+                        LabeledContent(
+                            "Sent through", value: push.hasApplePush ? "Apple" : push.ntfyEnabled ? "ntfy" : "Not yet")
+                    }
+                    Toggle("Also send through the ntfy app", isOn: $push.ntfyEnabled)
+                    if push.ntfyEnabled {
+                        Link("Get ntfy from the App Store", destination: SetupGuide.ntfyStore)
+                        Button("Subscribe in ntfy") { push.subscribe() }
+                        LabeledContent("Topic") {
+                            Text(push.topic).font(.footnote.monospaced()).textSelection(.enabled)
+                        }
+                        Toggle("Include message contents", isOn: $push.ntfyContents)
+                    }
+                }
+            } footer: {
+                Text(
+                    push.ntfyEnabled
+                        ? "ntfy is a separate free app with its own server. It’s only told that something happened. Including contents lets that server read them."
+                        : "You don’t need ntfy. Alerts already come through Apple, even when Hermsight is closed."
+                )
+            }
         }
         .navigationTitle("Notifications").navigationBarTitleDisplayMode(.inline)
         .task {
             push.refreshPermission()
             await push.checkBridge()
+            if push.permission == .allowed || push.permission == .quiet, !push.hasApplePush { await push.getReady() }
         }
     }
 
@@ -123,7 +124,7 @@ struct NotificationSettings: View {
             : "Approvals and questions always come through. Turn on quiet hours to keep results from alerting at night."
     }
 
-    private enum Step { case none, ask, loud, settings, computer }
+    private enum Step { case none, ask, loud, settings, computer, ready }
 
     /// One answer to "will I hear about it?", and the one thing to do when the answer is no.
     private var status: (title: String, detail: String, symbol: String, good: Bool, step: Step, canTest: Bool) {
@@ -148,8 +149,15 @@ struct NotificationSettings: View {
             }
             if !route {
                 return (
-                    "Almost ready", "Getting this iPhone ready. This takes a few seconds.", "hourglass", false, .none,
-                    true
+                    "Almost ready",
+                    {
+                        if case .failed(let why) = push.reach {
+                            why
+                        } else {
+                            "Getting this iPhone ready. This takes a few seconds."
+                        }
+                    }(),
+                    "hourglass", false, .ready, false
                 )
             }
             if push.permission == .quiet {

@@ -51,6 +51,28 @@ public enum HermesStatus {
         return t.isEmpty ? nil : String(t.prefix(160))
     }
 
+    /// Hermes says how long it will wait and then nothing when it has asked again. A minute later "retrying in 5 s" is
+    /// wrong: the model has been asked and is reading.
+    static func afterWait(_ said: String, waited: TimeInterval) -> String {
+        guard let m = said.firstMatch(of: /retrying in (\d+) s( \([^)]*\))?/), let s = Double(m.1), waited > s + 2
+        else { return said }
+        return "Asked the model again, waiting for it to begin" + (m.2.map(String.init) ?? "")
+    }
+
+    /// The same wait, once the computer has said the model is short of memory: the one cause a person can fix.
+    static func lowMemory(_ said: String) -> String {
+        guard let r = said.range(of: "retrying") else { return said }
+        return "Your computer is low on memory, " + said[r.lowerBound...]
+    }
+
+    /// What Hermes writes where an answer would be when a turn is stopped. It is a note to itself, not a reply.
+    static func isStopNote(_ s: String) -> Bool {
+        s.range(
+            of:
+                "^Operation interrupted(\\.|: (waiting|retrying|reducing|handling) .*| during retry \\(.*)$",
+            options: .regularExpression) != nil && s.count < 400
+    }
+
     /// An error from the model's service in plain words, when it is one Hermes's people would recognise; nil
     /// otherwise, and then the error is shown as Hermes gave it.
     public static func modelError(_ raw: String) -> String? {
@@ -59,7 +81,7 @@ public enum HermesStatus {
             || s.contains("close other apps to free ram")
         {
             return
-                "The model ran out of memory on your computer. Close other apps there to free memory, then try again."
+                "The model ran out of memory on your computer. Close other apps there to free memory, then tap Continue."
         }
         if s.contains("context length") || s.contains("context_length_exceeded") || s.contains("maximum context") {
             return "The conversation is too long for the model. Start a new chat, or let Hermes summarize this one."
@@ -69,6 +91,47 @@ public enum HermesStatus {
         }
         return nil
     }
+
+    /// What Hermes writes in place of an answer when a turn fails, in plain words; nil for anything else. Its own text is
+    /// for a terminal: commands to type, a provider's name from the settings, and the model server's raw error.
+    public static func failedTurn(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.contains("Provider said:") || t.contains(notDone) || reasons[t.lowercased()] != nil else { return nil }
+        if let known = modelError(t) { return known }
+        let s = t.lowercased()
+        if let r = reasons[s] { return r }
+        let cues: [(String, String)] = [
+            ("overloaded", "overloaded"), ("rate-limit", "rate_limit"), ("usage limit", "rate_limit"),
+            ("in time", "timeout"), ("server error", "server_error"), ("isn't available on", "model_not_found"),
+            ("safety filter", "content_policy_blocked"), ("credit", "billing"), ("sign in", "auth"),
+            ("log in", "auth"), ("api key", "auth"), ("didn't answer after", "timeout"),
+        ]
+        for (cue, reason) in cues where s.contains(cue) { return reasons[reason] }
+        // Anything written before the note about the failure is Hermes's own, and stays with the answer.
+        return stopped
+    }
+
+    private static let notDone = "This turn did not complete."
+    static let stopped = "Hermes stopped before finishing. What it did up to here is kept."
+
+    private static let reasons = [
+        "overloaded": "The model was too busy to answer. Wait a minute, then tap Continue.",
+        "rate_limit": "The model’s service is limiting requests right now. Try again later, or choose another model.",
+        "upstream_rate_limit":
+            "The model’s service is limiting requests right now. Try again later, or choose another model.",
+        "timeout": "The model didn’t answer in time. Tap Continue to try again.",
+        "server_error": "The model’s service had a problem of its own. Tap Continue to try again.",
+        "model_not_found": "The chosen model isn’t available. Choose another one below.",
+        "content_policy_blocked": "The model’s service refused this request.",
+        "billing": "The account for the model has reached its limit or has no credit left.",
+        "auth": "The model’s service didn’t accept Hermes’s sign-in. It needs signing in again on your computer.",
+        "auth_permanent":
+            "The model’s service didn’t accept Hermes’s sign-in. It needs signing in again on your computer.",
+        "context_overflow":
+            "The conversation is too long for the model. Start a new chat, or let Hermes summarize this one.",
+        "payload_too_large":
+            "The conversation is too long for the model. Start a new chat, or let Hermes summarize this one.",
+    ]
 
     /// "retrying in 6 s (try 1 of 3)", from "retrying in 6s (attempt 1/3)" or "(cycle 1/5)".
     static func retrying(_ t: String) -> String? {

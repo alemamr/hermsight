@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.22.0"
+VERSION = "1.23.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -419,7 +419,8 @@ NTFY_TAGS = {"approval": "raised_hand", "question": "question", "failed": "warni
 
 def message(d: dict, e: dict) -> tuple[str, str]:
     if d.get("preview", True):
-        return str(e.get("title") or "Hermes"), str(e.get("body") or "Open to see the result.")[:300]
+        return str(e.get("title") or "Hermes"), str(e.get("body") or "Open to see the result.")[
+            : 1200 if e.get("kind") == "approval" else 300]
     return DISCREET.get(e.get("kind"), "Hermes finished"), "Open to see the details."
 
 
@@ -591,6 +592,8 @@ def seal(d: dict, e: dict) -> str:
         raise ValueError("alert key is not valid")
     title, body = message(d, e)
     o = {"id": e["id"], "kind": e["kind"], "title": title[:120], "body": body, "ts": e.get("ts") or ""}
+    if e.get("about") and d.get("preview", True):
+        o["about"] = str(e["about"])[:140]
     if e.get("job_id"):  # lets "Fewer alerts like this" on the phone find its automation
         o["job"] = str(e["job_id"])[:200]
     thread = e.get("job_id") or e.get("board_id") or e.get("session_id")
