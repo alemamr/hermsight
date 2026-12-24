@@ -90,6 +90,7 @@ tools/test.sh              logic and plugin tests
 node --test relay/*.test.mjs         relay tests
 tools/uitest.sh            UI flows, random taps and Apple's accessibility audit
 tools/build.sh             the app, with no warnings
+tools/before-push.sh       what to run before a push: the checks above, briefly, and live alerts if the plugin changed
 ```
 
 The logic tests also run end to end against a throwaway Hermes gateway when `HERMSIGHT_LAB` points at one.

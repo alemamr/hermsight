@@ -1,4 +1,7 @@
 name: Checks
+# A push runs what Linux and Windows can check. GitHub is often out of Mac machines, and a job that gets none within
+# 15 minutes counts as failed, so the jobs that need one run only when this is started by hand: before each upload to
+# TestFlight (gh workflow run Checks). tools/before-push.sh does the same on your own Mac.
 on:
   push:
   pull_request:
@@ -10,12 +13,27 @@ concurrency:
   group: checks-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
   cancel-in-progress: true
 jobs:
-  logic:
-    runs-on: xcode-27
+  project:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Nothing can track, log or phone home
         run: tools/privacy-check.sh
+      - name: And that check still notices a slip
+        run: |
+          echo 'func slip() { print(1); _ = URLSession.shared; _ = "https://tracker.test.com" }' > App/Slip.swift
+          found=$(tools/privacy-check.sh || true)
+          rm App/Slip.swift
+          for what in "No logging in the app" "No shared network session" "Only expected addresses"; do
+            echo "$found" | grep -q "✗ $what" || { echo "Missed: $what"; exit 1; }
+          done
+      - name: The Xcode project lists every file
+        run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
+  logic:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
       - name: Logic
         run: swift test --package-path HermsightKit
       - name: Style
@@ -24,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "xcode-27"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -45,12 +63,13 @@ jobs:
           node-version: 22
       - run: node --test relay/*.test.mjs
   app:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - run: python3 tools/genproj.py && git diff --exit-code Hermsight.xcodeproj
       - run: xcodebuild -project Hermsight.xcodeproj -scheme Hermsight -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
   simulator:
+    if: github.event_name == 'workflow_dispatch'
     # Not on xcode-27. Since its image of 2026-12-16 a started iOS simulator keeps that machine overloaded for
     # good: only 4 of 14 runs of this check passed, and some hung for hours (actions/runner-images issue 15553). On macos-26 the
     # same burst dies down in about 11 minutes. This also builds the app with the older Xcode, which the phone

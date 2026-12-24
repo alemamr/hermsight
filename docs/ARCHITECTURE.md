@@ -82,6 +82,7 @@ Ephemeral network sessions with no cache or cookies. Caches excluded from backup
 - **In the Simulator**: whole journeys, hundreds of random taps, Apple's accessibility audit.
 - **By hand in the Simulator**: every screen, light and dark, largest text, offline, app killed.
 - **On each system**: a real Hermes on macOS, Windows, Linux and Docker, set up from nothing, sending every kind of alert (`bridge/tests/live.py`, `live_setup.py`).
+- **When**: every push runs the Linux and Windows checks on GitHub. The ones that need a Mac run on your own with `tools/before-push.sh`, and on GitHub when started by hand (`gh workflow run Checks`, `gh workflow run Systems`), before each upload to TestFlight.
 - **On a real iPhone**: a locked alert sent through the relay and Apple's push service, unlocked and shown on the Lock Screen.
 - **Against a lab Hermes** (`bridge/tests/lab.py`): a scripted model asks five questions at once, starts helpers, stops for approvals and points at a page, while a second client joins late. The lab has its own home folder, so nothing signed in to it can reach a real `~/.hermes`.
 - **Replayed from a real session**: the row and event shapes one long chat produced (summaries mid-turn, helper reports, failed turns, a phone that joined late) are unit tests in `RealSessionTests`.

@@ -1,5 +1,6 @@
 name: Systems
 # A real Hermes on each system it supports, with a stand-in model: does every kind of alert arrive?
+# The Mac is checked when this is started by hand (gh workflow run Systems): see ci.yml for why.
 on:
   workflow_dispatch:
   push:
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27, windows-2025, windows-11-arm]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm", "xcode-27"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75  # Windows on ARM passes every step but takes about 45 minutes in all
     steps:

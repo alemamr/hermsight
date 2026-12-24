@@ -14,9 +14,10 @@ concurrency:
   group: pages
 jobs:
   build:
-    runs-on: macos-26 # for sips, which tools/links.py resizes the pictures with; xcode-27 machines are often all taken
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: pip install --break-system-packages pillow  # resizes the pictures, as sips does on a Mac
       - run: tools/links.py --find-app
       - uses: actions/upload-pages-artifact@v5
         with:

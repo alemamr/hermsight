@@ -2,5 +2,5 @@
 
 **How it was tested**
 
-- [ ] `tools/privacy-check.sh`, `tools/test.sh` and `node --test relay/*.test.mjs` pass
+- [ ] `tools/before-push.sh` passes (without a Mac: `tools/privacy-check.sh`, the plugin tests and `node --test relay/*.test.mjs`)
 - [ ] There's a test that fails without this change

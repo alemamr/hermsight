@@ -101,4 +101,5 @@ Alerts, goals, playbooks and progress are kept in `~/.hermes/hermsight/app.json`
 - `xcrun swift-format format -i -r App HermsightKit …` formats the code; the rules are in `.swift-format`.
 - `swift test --package-path HermsightKit` runs the logic tests. `HERMSIGHT_LAB=<url>` also runs them against a throwaway gateway. Never point it at a real one.
 - `tools/test.sh` runs the logic and push plugin tests, `tools/uitest.sh` whole journeys in the Simulator.
+- `tools/before-push.sh` runs what GitHub no longer runs on each push, because it needs a Mac. Before an upload to TestFlight, also start GitHub's own Mac checks: `gh workflow run Checks` and `gh workflow run Systems`.
 - Board alerts are worked out twice, in `Watch.swift` and `bridge/hermsight-push/watch.py`. `bridge/tests/watch_vectors.json` is run by both and keeps them the same.

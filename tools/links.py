@@ -48,8 +48,22 @@ shutil.rmtree(OUT, ignore_errors=True)
 OUT.mkdir(parents=True)
 
 
-def sips(*args):
-    subprocess.run(["sips", *map(str, args)], check=True, capture_output=True)
+def picture(src, out, longest=None, top=None):
+    """One picture for the site: made smaller, or only its top rows. macOS has sips for it; elsewhere Pillow does it."""
+    if shutil.which("sips"):
+        args = ["-s", "format", "jpeg", "-s", "formatOptions", "82"] if out.suffix == ".jpg" else []
+        args += ["-Z", str(longest)] if longest else ["--cropToHeightWidth", str(top[1]), str(top[0]), "--cropOffset", "1", "1"]
+        subprocess.run(["sips", *args, str(src), "--out", str(out)], check=True, capture_output=True)
+        return
+    from PIL import Image
+    with Image.open(src) as im:
+        kept = {"icc_profile": im.info["icc_profile"]} if "icc_profile" in im.info else {}
+        im = im.convert("RGB") if out.suffix == ".jpg" else im.copy()
+    if longest:
+        im.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+    else:
+        im = im.crop((0, 0, *top))
+    im.save(out, **({"quality": 82} if out.suffix == ".jpg" else {}), **kept)
 
 
 def inline(t):
@@ -106,11 +120,10 @@ for name, title, body in (("index", "Hermsight", (ROOT / "site/home.html").read_
 shutil.copy(ROOT / "site/style.css", OUT)
 for n in ("today", "chat", "board", "live", "manage"):
     src = next((ROOT / "store/screenshots").glob(f"?-{n}.png"))
-    sips("-s", "format", "jpeg", "-s", "formatOptions", "82", "-Z", "1300", src, "--out", OUT / f"{n}.jpg")
-sips("-Z", "180", ROOT / "App/Assets.xcassets/AppIcon.appiconset/icon.png", "--out", OUT / "icon.png")
+    picture(src, OUT / f"{n}.jpg", longest=1300)
+picture(ROOT / "App/Assets.xcassets/AppIcon.appiconset/icon.png", OUT / "icon.png", longest=180)
 # What a link to the site shows when it's shared: the top of the first screenshot.
 today = next((ROOT / "store/screenshots").glob("?-today.png"))
-sips("-s", "format", "jpeg", "--cropToHeightWidth", "693", "1320", "--cropOffset", "1", "1", today,
-     "--out", OUT / "share.jpg")
+picture(today, OUT / "share.jpg", top=(1320, 693))
 missing = [k for k, v in C.items() if not v and k not in ("app_store", "app_id")]
 print(f"Website built in {OUT.relative_to(ROOT)}." + (f" Still empty in Config/public.json: {', '.join(missing)}." if missing else ""))
