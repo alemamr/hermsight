@@ -2,6 +2,11 @@
 
 ## Unreleased (1.0)
 
+- An approval always makes a sound, on the Lock Screen and in the app, whether or not a card is asking too. One still waiting two minutes before Hermes gives up rings once more, in the first alert's place (plugin 1.24.0)
+- The end of a task alerts during quiet hours too, when it is in a chat you wrote in or approved something in within the last two hours. Automations still wait for morning
+- The chat keeps a line for every approval: what you allowed or denied, or that nobody answered in time, and when. A tap shows the command. It is there for answers given from the Lock Screen and on other devices, after the app was closed, and it goes when the chat is deleted
+- With several cards on the Lock Screen, one that waits for your answer is on top. A card that said "Done" could cover it
+- "Allow once" on the Lock Screen card turns into "Allowing…" under the finger. iOS takes a second or more to wake the app and draw the card again, and the button showed nothing until then. An answer given from the alert shows on the card too
 - An approval says what it would do. A script Hermes wrote is read for the sites it contacts, the files it reads, writes and deletes, and the programs it starts, and the card adds why Hermes wants it and whether it changes anything. Code hidden inside a script is called out. The alert carries the same words and what you had asked for (plugin 1.23.0)
 - Coming back to the app no longer claims "No activity for 32 min" or "Still thinking 31:58". It says "Catching up…" until the computer has answered, then counts from the computer's own time
 - A short trip to another app keeps the connection, for about 25 seconds. After a longer one it is made anew instead of being tested first
@@ -19,7 +24,6 @@
 - A chat with thousands of steps keeps up with less work: finding a step no longer copies every item in the chat
 - An approval that runs out says so at once, on the card and in its alert, instead of when the turn ends. The card knows when Hermes stops waiting, so its buttons go on time even with no signal, and a tap that comes too late says it ran out and sends nothing (plugin 1.22.0)
 - A tap on the Lock Screen card is kept on the phone, so an update sent before the answer arrived can no longer bring the buttons back; each card update carries a rising revision, and the computer stops asking once the answer has reached it (plugin 1.21.0)
-- When the Lock Screen card asks for an approval, its alert only waits quietly in Notification Center, with no sound and no buttons, and goes once answered from the card. A full alert comes when no card can be shown
 - The Lock Screen card answers a tap at once ("Allowing…", the buttons gone) and ignores a second tap; if the answer can't be sent it says so and the buttons come back
 - The card says what Hermes asks in the request's own words, sealed by the computer for that phone and opened by the card itself, and once answered it says "Allowed: …" or "Denied: …". A card the computer started leaves a few seconds after the step ran (plugin 1.20.0)
 - The buttons on an approval alert are registered by the alert extension too, whenever it finds them missing as the alert arrives, from one definition shared with the app; the app registers them again after alerts are allowed and after each sign-in

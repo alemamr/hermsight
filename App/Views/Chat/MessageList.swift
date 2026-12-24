@@ -204,6 +204,7 @@ private struct RowView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+            case .decision(let d): DecisionRow(decision: d)
             case .tool, .thought: EmptyView()
             }
         }

@@ -33,6 +33,7 @@ enum ChatRow: Identifiable, Hashable {
     private(set) var sessionID: String?
     private(set) var transcript = Transcript()
     private(set) var rows: [ChatRow] = []
+    @ObservationIgnored private var decisions: [Decision] = []
     /// How long each finished turn took, under the id of the reply that ended it.
     private(set) var worked: [String: Double] = [:]
     /// Steps that failed in the turn each reply closes, so a "Done" over a failure says what didn't work.
@@ -89,6 +90,9 @@ enum ChatRow: Identifiable, Hashable {
             }
             if let snap = await DiskCache.shared.load(JSONValue.self, "chat-\(id).json"), let self, !self.loadedOnce {
                 await self.rebuild(snap, unlessLoaded: true)
+            }
+            if let kept = await DiskCache.shared.load([Decision].self, "decisions-\(id).json"), let self {
+                self.note(kept)
             }
             if let self { self.restoreOutbox() }
         }
@@ -157,6 +161,7 @@ enum ChatRow: Identifiable, Hashable {
                     heard = .now
                     await settleDoubt()
                     await syncHelpers()
+                    await askDecisions()
                     return
                 }
             }
@@ -181,6 +186,7 @@ enum ChatRow: Identifiable, Hashable {
             }
             await settleDoubt()
             await syncHelpers()
+            await askDecisions()
         } catch let e as HermesError {
             // A chat that worked a moment ago is more likely busy than closed to us.
             if case .rpc = e, loadedOnce, !isReadOnly, refusals < 3 {
@@ -344,8 +350,29 @@ enum ChatRow: Identifiable, Hashable {
         regroup()
     }
 
+    // MARK: What was approved
+
+    /// Kept with the chat at once, so an approval never just vanishes: it stays as a line saying what was decided.
+    func note(_ new: [Decision]) {
+        let all = Decision.merged(decisions, new)
+        guard all != decisions else { return }
+        decisions = all
+        regroup()
+        let name = "decisions-\(id).json"
+        Task { await DiskCache.shared.save(all, name) }
+    }
+
+    /// What the computer kept, which has the answers given from the Lock Screen and on other devices too.
+    func askDecisions() async {
+        guard !app.isDemo, !closed, let sid = sessionID, let socket = app.socket, app.connection == .online,
+            let v = try? await socket.call(
+                "plugin.hermsight-push.decisions", ["session_id": .string(sid)], timeout: 10)
+        else { return }
+        note((v["decisions"].array ?? []).compactMap(Decision.init))
+    }
+
     private func regroup() {
-        let items = transcript.items
+        let items = Decision.weave(transcript.items, decisions)
         let shown = ChatScroll.shown(weights: items.map(\.weight), budget: budget, most: most)
         hasEarlier = items.count > shown || olderCursor != nil
         rows = Self.group(Array(items.suffix(shown)))
@@ -678,6 +705,10 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     func answer(_ p: PendingPrompt, choice: String) async {
+        if app.isDemo {
+            note([Decision(p, choice: choice, at: .now)].compactMap(\.self))
+            return mutate { $0.removePrompt(p.id) }
+        }
         guard let sid = sessionID, let socket = app.socket else { return }
         do {
             switch p.route {
@@ -701,7 +732,9 @@ enum ChatRow: Identifiable, Hashable {
                     try await socket.answer(p.id, result: ["choice": .string(choice)])
                 }
             }
+            note([Decision(p, choice: choice, at: .now)].compactMap(\.self))
             mutate { $0.removePrompt(p.id) }
+            CardAnswer.clearAlerts(p.id)
             app.pro.award(.decided, p.id)
             ActionLog.note([
                 "from": "chat", "prompt": p.id, "session": sid, "choice": choice, "step": "Hermes took the answer",
@@ -760,11 +793,12 @@ enum ChatRow: Identifiable, Hashable {
     }
 
     var exportText: String {
-        transcript.items.compactMap { i in
+        Decision.weave(transcript.items, decisions).compactMap { i in
             switch i.content {
             case .user(let t, _, _): "**You**\n\n\(t)"
             case .assistant(let t, _): "**Hermes**\n\n\(t)"
             case .aside(let title, let t, _): "**\(title)**\n\n\(t)"
+            case .decision(let d): "**\(d.title)**\n\n\(d.words)"
             default: nil
             }
         }.joined(separator: "\n\n---\n\n")

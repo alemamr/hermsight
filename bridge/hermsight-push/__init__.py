@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import answers, browser, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import answers, browser, decisions, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -22,13 +22,27 @@ _KEPT = sys.__dict__.setdefault("_hermsight_push_kept", {"turns": {}, "lock": th
 _TURNS: dict[str, dict] = _KEPT["turns"]
 # Approvals waiting on the person: when each was asked, the alert it went out as, and what it asked.
 _OPEN: dict[str, tuple[float, str, str]] = _KEPT.setdefault("open", {})
+# The same approvals, for ringing once more shortly before one runs out: when, and the alert to send.
+_REMIND: dict[str, dict] = _KEPT.setdefault("reminders", {})
+# When the person last wrote or answered in each chat: a finish in a chat they are using rings at any hour.
+_TOUCHED: dict[str, float] = _KEPT.setdefault("touched", {})
+# The wait that just ended on this thread. Hermes says next, on the same thread, what was decided.
+_HERE = _KEPT.setdefault("here", threading.local())
 _LOCK = _KEPT["lock"]
+LAST_CALL = 120  # seconds before an approval runs out that it rings again
 _REASONS = {"max_iterations_reached": "It hit the step limit.", "budget_exhausted": "It ran out of its run budget.",
             "context_overflow": "It ran out of context space."}
 
 
 def _key(session_id="", turn_id="", **_):
     return str(turn_id or session_id or "")
+
+
+def _touch(session_id) -> None:
+    with _LOCK:
+        _TOUCHED[str(session_id or "")] = time.time()
+        for k in sorted(_TOUCHED, key=_TOUCHED.get)[:-200]:
+            _TOUCHED.pop(k, None)
 
 
 def _start(session_id="", turn_id="", user_message="", parent_session_id="", **_):
@@ -42,6 +56,9 @@ def _start(session_id="", turn_id="", user_message="", parent_session_id="", **_
             for old in sorted(_TURNS, key=lambda x: _TURNS[x]["started"])[:100]:
                 _TURNS.pop(old, None)
     live.turn(session_id)
+    # Hermes's own nudges (a heartbeat, a standing goal, a helper's report) all begin with a bracket.
+    if isinstance(user_message, str) and user_message.strip() and not user_message.lstrip().startswith("["):
+        _touch(session_id)
     return None
 
 
@@ -67,6 +84,8 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
         if t is None or interrupted:  # a helper run, or the person pressed Stop
             return None
         secs = time.time() - t["started"]
+        with _LOCK:
+            touched = _TOUCHED.get(str(session_id or ""))
         bad = bool(failed or not completed)
         cron = str(platform or "").lower() == "cron"
         if cron and (delivery.home() / "cron" / "output").is_dir():
@@ -80,7 +99,8 @@ def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=
             body = _REASONS.get(reason, "Open the chat to see how far it got.")
         delivery.record({"kind": "failed" if bad else "cron" if cron else "done",
                          "title": delivery.headline(t.get("ask", ""), cron),
-                         "body": body[:600], "session_id": str(session_id or ""), "seconds": round(secs)})
+                         "body": body[:600], "session_id": str(session_id or ""), "seconds": round(secs),
+                         **({"around_s": round(time.time() - touched)} if touched else {})})
     except Exception as ex:  # never the text: it is the person's
         _LOG.warning("hermsight-push: could not record the end of a turn (%s)", type(ex).__name__)
     return None
@@ -133,8 +153,9 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
                    or "Open the chat to answer.")
         approval = kind == "approval"
         now = time.time()
+        wait = _wait(p) if approval else 0.0
         live.waiting(session_id, prompt_id, execution_generation, approval, _gist(body, live.WORDS) if approval else "",
-                     until=now + _wait(p) if approval else None)
+                     until=now + wait if approval else None)
         title = {"approval": "Approval needed", "clarify": "Hermes has a question"}.get(kind, "Hermes needs a password")
         if approval:
             body = _gist(body, 1200)
@@ -147,17 +168,22 @@ def _prompt(session_id="", kind="", prompt_id="", execution_generation=0, params
                               "session": str(session_id or ""), "generation": str(execution_generation or 0),
                               "alert": e["id"]})
         if approval and prompt_id:
+            o = (now, e["id"], body[:1200])
             with _LOCK:
-                _OPEN[str(prompt_id)] = (now, e["id"], body[:1200])
+                _OPEN[str(prompt_id)] = o
                 for k in list(_OPEN)[:-50]:
                     _OPEN.pop(k, None)
-            _hear_the_end(str(session_id or ""), str(prompt_id))
+                if wait >= 2 * LAST_CALL:
+                    _REMIND[str(prompt_id)] = {"at": now + wait - LAST_CALL, "event": {
+                        **{k: v for k, v in e.items() if k not in ("id", "ts")}, "title": "Still needs your OK",
+                        "replaces": e["id"], "reminds": str(prompt_id)}}
+            _hear_the_end(str(session_id or ""), str(prompt_id), o)
     except Exception as ex:
         _LOG.warning("hermsight-push: could not record a prompt (%s)", type(ex).__name__)
     return None
 
 
-def _hear_the_end(session_id: str, prompt_id: str) -> None:
+def _hear_the_end(session_id: str, prompt_id: str, o: tuple[float, str, str]) -> None:
     """Asks Hermes's approval gate to say when this wait ends. Its settled hook comes only when the prompt next leaves
     a list it keeps for its own windows, which for one that timed out can be the end of the turn, many minutes on.
     A Hermes without this still has that hook."""
@@ -165,13 +191,14 @@ def _hear_the_end(session_id: str, prompt_id: str) -> None:
         gate = answers._gate()
         key = answers.waiting_in(gate, prompt_id)
         if key is not None:
-            gate.observe_gateway_settle(key, prompt_id, lambda reason: _ended(session_id, prompt_id, reason))
+            gate.observe_gateway_settle(key, prompt_id, lambda reason: _ended(session_id, prompt_id, reason, o))
     except Exception as ex:
         _LOG.info("hermsight-push: a timeout will be noticed late (%s)", type(ex).__name__)
 
 
-def _ended(session_id: str, prompt_id: str, reason) -> None:
+def _ended(session_id: str, prompt_id: str, reason, asked: tuple[float, str, str]) -> None:
     """The wait is over, told by the gate itself, on the thread that was waiting."""
+    _HERE.ended = (session_id, prompt_id, asked[2])
     try:
         with _LOCK:
             o = _OPEN.pop(prompt_id, None)
@@ -179,6 +206,36 @@ def _ended(session_id: str, prompt_id: str, reason) -> None:
             _ran_out(session_id, prompt_id, o)
     except Exception as ex:
         _LOG.warning("hermsight-push: could not record an approval that ran out (%s)", type(ex).__name__)
+
+
+def _decided(choice="", coalesced=False, **_):
+    """What was decided, by whichever screen it was: said right after the wait ended, on the same thread. One decided
+    without the person (another model, a rule) had no wait, so it isn't taken for theirs."""
+    try:
+        ended, _HERE.ended = getattr(_HERE, "ended", None), None
+        if ended is None or coalesced:
+            return None
+        session_id, prompt_id, command = ended
+        if choice in decisions.CHOICES - {"timeout"}:
+            _touch(session_id)
+        decisions.note(delivery.root(), prompt_id, session_id, str(choice), command)
+    except Exception as ex:
+        _LOG.warning("hermsight-push: could not keep what was decided (%s)", type(ex).__name__)
+    return None
+
+
+def _told(params=None, **_) -> dict:
+    """For the app: what was allowed and denied in one chat."""
+    want = str((params if isinstance(params, dict) else {}).get("session_id") or "")
+    return {"decisions": decisions.of(delivery.root(), want) if want else []}
+
+
+def _deleted(session_id="", **_):
+    try:
+        decisions.forget(delivery.root(), str(session_id or ""))
+    except Exception as ex:
+        _LOG.warning("hermsight-push: could not forget a deleted chat's approvals (%s)", type(ex).__name__)
+    return None
 
 
 def _ran_out(session_id: str, prompt_id: str, o: tuple[float, str, str]) -> None:
@@ -288,7 +345,16 @@ def register(ctx):
         ctx.register_hook("on_session_prompt_settled", _settled)
     except Exception as ex:  # an older Hermes doesn't say when a prompt closes; approvals still alert
         _LOG.info("hermsight-push: approvals that run out won't be marked (%s)", type(ex).__name__)
+    for name, work in (("post_approval_response", _decided), ("on_session_delete", _deleted)):
+        try:
+            ctx.register_hook(name, work)
+        except Exception as ex:  # an older Hermes: the app still keeps what was answered on this phone
+            _LOG.info("hermsight-push: won't hear %s (%s)", name, type(ex).__name__)
     _cards(ctx)
+    try:
+        ctx.register_rpc("decisions", _told)
+    except Exception as ex:
+        _LOG.info("hermsight-push: decisions call not added (%s)", type(ex).__name__)
     try:
         ctx.register_rpc("activity", lambda params=None, **_: live.activity(params if isinstance(params, dict) else {}))
     except Exception as ex:  # an older Hermes without plugin calls: the app keeps its own reckoning

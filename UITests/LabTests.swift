@@ -18,12 +18,16 @@ import XCTest
         if clean { a.launchEnvironment["HERMSIGHT_CLEAN"] = "1" }
         a.launch()
         // Past the first-run screens, which a fresh sign-in shows. Alerts are turned on: the Lock Screen tests need them.
-        let on = a.buttons["Turn on alerts"]
+        let on = a.buttons["Turn on alerts"].firstMatch
         if on.waitForExistence(timeout: 8) {
             on.tap()
             let allow = springboard.alerts.buttons["Allow"]
             if allow.waitForExistence(timeout: 5) { allow.tap() }
         }
+        // A simulator gets no address from Apple, so setup says so after a while and offers to go on. With alerts
+        // allowed before, it starts here.
+        let go = a.buttons["Continue"].firstMatch
+        if go.waitForExistence(timeout: 5), waitFor(go.isEnabled) { go.tap() }
         for label in ["Not now", "Look around on my own"] {
             let b = a.buttons[label]
             if b.waitForExistence(timeout: 6) { b.tap() }
@@ -48,7 +52,7 @@ import XCTest
 
     /// The offer to make alerts ring can come a few seconds after sign-in, over whatever is on screen.
     private func alertsOn(_ a: XCUIApplication) {
-        let on = a.buttons["Turn on alerts"]
+        let on = a.buttons["Turn on alerts"].firstMatch
         guard on.waitForExistence(timeout: 2) else { return }
         on.tap()
         let allow = springboard.alerts.buttons["Allow"]
@@ -89,6 +93,24 @@ import XCTest
             to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 
+    /// The chat says what was decided, in words, and keeps saying it.
+    private func recorded(_ a: XCUIApplication, _ title: String, _ words: String) {
+        let row = a.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, words)
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the chat keeps a line: \(title): \(words)")
+    }
+
+    /// The app started again, with the chat about this folder open.
+    private func reopened(_ folder: String) throws -> XCUIApplication {
+        let a = try launch(clean: false)
+        a.tabBars.buttons["Chats"].tap()
+        let chat = a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", folder)).firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 20), "the chat is in the list")
+        chat.tap()
+        return a
+    }
+
     // MARK: In the app
 
     func testAllowRunsTheCommandOnTheComputer() throws {
@@ -102,8 +124,16 @@ import XCTest
         shot("approval-1-card")
         a.buttons["Allow once"].firstMatch.tap()
         XCTAssertTrue(waitFor(!self.exists("lab-allow")), "Allow ran it: the folder is gone on the computer")
-        XCTAssertTrue(a.staticTexts["Cleared the folder."].waitForExistence(timeout: 30))
+        let reply = a.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH 'Allowed. The lab-allow'")
+        ).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 30), "and Hermes went on")
+        recorded(a, "You allowed this once", "Delete the lab-allow folder in Downloads")
         shot("approval-2-allowed")
+        a.terminate()
+        let again = try reopened("lab-allow")
+        recorded(again, "You allowed this once", "Delete the lab-allow folder in Downloads")
+        shot("approval-2-allowed-reopened")
     }
 
     func testDenyLeavesTheComputerAsItWas() throws {
@@ -118,6 +148,7 @@ import XCTest
         XCTAssertFalse(a.buttons["Allow once"].waitForExistence(timeout: 5) && a.buttons["Allow once"].isHittable)
         Thread.sleep(forTimeInterval: 8)
         XCTAssertTrue(exists("lab-deny"), "Deny stopped it: the folder is still there")
+        recorded(a, "You denied this", "Delete the lab-deny folder in Downloads")
         shot("approval-3-denied")
     }
 
@@ -374,6 +405,9 @@ import XCTest
         ).firstMatch
         XCTAssertTrue(
             alert.waitForExistence(timeout: 40), "the approval reaches the Lock Screen with the app not running")
+        // iOS asks once whether the app may show Live Activities.
+        let allowCards = springboard.buttons["Allow"]
+        if allowCards.waitForExistence(timeout: 3) { allowCards.tap() }
         shot("killed-\(mode)-1-lock-screen")
         alert.press(forDuration: 1.5)
         let approve = springboard.buttons["Approve once"]
@@ -385,6 +419,9 @@ import XCTest
         XCTAssertTrue(waitFor(!self.exists(folder), 40), "Hermes ran the command it was allowed to")
         XCTAssertEqual(hermesLogged(folder), "once", "Hermes logged the answer as once")
         XCTAssertFalse(a.state == .runningForeground, "answered without the app coming forward")
+        let again = try reopened(folder)
+        recorded(again, "You allowed this once", "Delete the \(folder) folder in Downloads")
+        shot("killed-\(mode)-3-in-the-chat")
     }
 
     func testAllowFromTheLockScreenWithTheAppKilled() throws {
@@ -405,7 +442,7 @@ import XCTest
     func testApproveFromTheLockScreen() throws {
         _ = try lockedWithApproval(
             folderName: "lab-lock-allow", reply: "Allowed. The lab-lock-allow folder was deleted.")
-        let allow = springboard.buttons["Allow once"]
+        let allow = springboard.descendants(matching: .any)["Allow once"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 10), "the Lock Screen card offers Allow once")
         allow.tap()
         // iOS asks to unlock before it acts on an approval: Face ID on a phone, a swipe up here.

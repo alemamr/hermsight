@@ -51,6 +51,10 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
         /// Hermes's own plan for the task, when it keeps one: how far along, and the step under way.
         var planDone: Int? = nil, planTotal: Int? = nil, planNow: String? = nil
 
+        /// Which card iOS puts on top when there are several: one that needs an answer, then work, then what's over.
+        /// The relay and the computer's plugin give the same numbers (relay/core.mjs, live.py).
+        var rank: Double { finished ? 0 : waiting ? 100 : 50 }
+
         /// The state once Hermes has stopped waiting: nothing left to tap, and the card says why.
         var ranOut: Self {
             var s = self

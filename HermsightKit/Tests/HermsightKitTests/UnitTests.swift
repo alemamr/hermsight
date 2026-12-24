@@ -22,6 +22,7 @@ private func texts(_ t: Transcript) -> [String] {
         case .thought(let s, _): "K:" + s
         case .command(let s, _): "C:" + s
         case .aside(_, let s, _): "B:" + s
+        case .decision(let d): "D:" + d.prompt
         }
     }
 }

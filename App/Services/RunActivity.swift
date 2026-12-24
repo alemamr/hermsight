@@ -63,7 +63,8 @@ final class RunActivity {
         guard steps >= 1 || state.waiting, cards.count < most else { return }
         let preview = UserDefaults.standard.object(forKey: Prefs.previews) as? Bool ?? true
         let attrs = RunActivityAttributes(title: preview ? s.title : "Hermes", sessionID: sid, startedAt: .now)
-        let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(Self.freshFor))
+        let content = ActivityContent(
+            state: state, staleDate: .now.addingTimeInterval(Self.freshFor), relevanceScore: state.rank)
         // One the computer can update, else one only this app does: a card that may go out of date says so itself,
         // and is better than none.
         let made =
@@ -92,14 +93,16 @@ final class RunActivity {
         async
     {
         for a in Activity<RunActivityAttributes>.activities where a.id == id {
-            await a.update(.init(state: s, staleDate: .now.addingTimeInterval(freshFor)))
+            await a.update(.init(state: s, staleDate: .now.addingTimeInterval(freshFor), relevanceScore: s.rank))
         }
     }
 
-    nonisolated private static func finish(_ id: String, _ s: RunActivityAttributes.ContentState?) async {
+    nonisolated private static func finish(
+        _ id: String, _ s: RunActivityAttributes.ContentState?,
+        at: ActivityUIDismissalPolicy = .after(.now.addingTimeInterval(120))
+    ) async {
         for a in Activity<RunActivityAttributes>.activities where a.id == id {
-            await a.end(
-                s.map { .init(state: $0, staleDate: nil) }, dismissalPolicy: .after(.now.addingTimeInterval(120)))
+            await a.end(s.map { .init(state: $0, staleDate: nil, relevanceScore: $0.rank) }, dismissalPolicy: at)
         }
     }
 
@@ -168,7 +171,7 @@ final class RunActivity {
             else { return }
             CardAsks(UserDefaults(suiteName: WidgetSnapshot.group)).keep(prompt, words)
             s.ask = words
-            await a.update(.init(state: s, staleDate: a.content.staleDate))
+            await a.update(.init(state: s, staleDate: a.content.staleDate, relevanceScore: s.rank))
         }
     }
 
@@ -208,11 +211,15 @@ final class RunActivity {
                 s = .init(status: "Reading a file", step: 3, finished: false, waiting: false)
                 s.since = Date.now.timeIntervalSince1970
             }
+            let old = Activity<RunActivityAttributes>.activities.filter { $0.attributes.sessionID == "locked" }.map(
+                \.id)
+            Task { for id in old { await Self.finish(id, nil, at: .immediate) } }
+            CardTaps(UserDefaults(suiteName: WidgetSnapshot.group)).release("locked-card")
             _ = try? Activity.request(
                 attributes: RunActivityAttributes(
                     title: words == "work" ? "Add up the year" : "Hermes needs your OK", sessionID: "locked",
                     startedAt: .now),
-                content: .init(state: s, staleDate: nil), pushType: nil)
+                content: .init(state: s, staleDate: nil, relevanceScore: s.rank), pushType: nil)
         }
     #endif
 }

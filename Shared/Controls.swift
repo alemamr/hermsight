@@ -56,37 +56,56 @@ struct AnswerApprovalIntent: LiveActivityIntent {
         self.allow = allow
     }
 
-    /// Requests being answered from a card right now: a second tap on the same one does nothing.
-    private static let sending = Mutex<Set<String>>([])
-
     func perform() async throws -> some IntentResult {
-        guard Self.sending.withLock({ $0.insert(prompt).inserted }) else { return .result() }
-        defer { _ = Self.sending.withLock { $0.remove(prompt) } }
-        let taps = CardTaps(UserDefaults(suiteName: WidgetSnapshot.group))
-        if taps.held(prompt) != nil { return .result() }  // answered by an earlier tap
-        let card = Activity<RunActivityAttributes>.activities.first {
-            $0.attributes.sessionID == session && $0.content.state.prompt == prompt
-        }
-        // Hermes has stopped waiting: there is nothing to answer, so the card says that and nothing is sent.
-        if let card, let until = card.content.state.until, Date.now.timeIntervalSince1970 >= until {
-            await card.update(ActivityContent(state: card.content.state.ranOut, staleDate: nil))
-            return .result()
-        }
-        // Kept first: whatever update reaches the card next, it shows this answer, never the buttons again.
-        taps.hold(prompt, allow: allow)
-        // The card answers the tap at once, before anything is sent: "Allowing…", with the buttons gone.
-        if let card {
-            if card.content.state.answering != nil { return .result() }
-            var s = card.content.state
-            s.answering = allow ? "allow" : "deny"
-            s.sendFailed = nil
-            await card.update(ActivityContent(state: s, staleDate: card.content.staleDate))
-        }
+        guard await CardAnswer.begin(prompt, allow: allow) else { return .result() }
         // Started cold, the app may still be setting itself up.
         for _ in 0..<30 where ApprovalHook.answer == nil { try? await Task.sleep(for: .milliseconds(100)) }
         let sent = await ApprovalHook.answer?(session, prompt, generation, allow) ?? false
-        if let card {
-            var s = card.content.state
+        await CardAnswer.end(prompt, allow: allow, sent: sent)
+        return .result()
+    }
+}
+
+/// An answer on its way, whichever button it came from: the card's own or the alert's. Both show on the card, and
+/// an alert that asked the same thing goes once it is answered.
+nonisolated enum CardAnswer {
+    private static let sending = Mutex<Set<String>>([])
+    private static var taps: CardTaps { CardTaps(UserDefaults(suiteName: WidgetSnapshot.group)) }
+
+    /// The card says "Allowing…" before anything is sent. False when there is nothing to send: it is being
+    /// answered already, or Hermes has stopped waiting.
+    static func begin(_ prompt: String, allow: Bool) async -> Bool {
+        guard sending.withLock({ $0.insert(prompt).inserted }) else { return false }
+        if taps.held(prompt) != nil {  // answered by an earlier tap
+            _ = sending.withLock { $0.remove(prompt) }
+            return false
+        }
+        let cards = Activity<RunActivityAttributes>.activities.filter { $0.content.state.prompt == prompt }
+        if let until = cards.compactMap(\.content.state.until).first, Date.now.timeIntervalSince1970 >= until {
+            for c in cards {
+                await c.update(
+                    ActivityContent(
+                        state: c.content.state.ranOut, staleDate: nil, relevanceScore: c.content.state.ranOut.rank))
+            }
+            _ = sending.withLock { $0.remove(prompt) }
+            return false
+        }
+        // Kept first: whatever update reaches the card next, it shows this answer, never the buttons again.
+        taps.hold(prompt, allow: allow)
+        for c in cards {
+            var s = c.content.state
+            s.answering = allow ? "allow" : "deny"
+            s.sendFailed = nil
+            await c.update(ActivityContent(state: s, staleDate: c.content.staleDate, relevanceScore: s.rank))
+        }
+        return true
+    }
+
+    static func end(_ prompt: String, allow: Bool, sent: Bool) async {
+        defer { _ = sending.withLock { $0.remove(prompt) } }
+        if !sent { taps.release(prompt) }
+        for c in Activity<RunActivityAttributes>.activities where c.content.state.prompt == prompt {
+            var s = c.content.state
             s.answering = nil
             if sent {
                 // Until the computer's own update arrives, the card says what was decided, with no buttons.
@@ -98,17 +117,19 @@ struct AnswerApprovalIntent: LiveActivityIntent {
             } else {
                 s.sendFailed = true
             }
-            await card.update(ActivityContent(state: s, staleDate: card.content.staleDate))
+            await c.update(ActivityContent(state: s, staleDate: c.content.staleDate, relevanceScore: s.rank))
         }
-        if sent {
-            // The quiet alert for it waiting in Notification Center is answered too.
-            let c = UNUserNotificationCenter.current()
-            let ids = await c.deliveredNotifications()
-                .filter { $0.request.content.userInfo["prompt"] as? String == prompt }.map(\.request.identifier)
-            c.removeDeliveredNotifications(withIdentifiers: ids)
-        } else {
-            taps.release(prompt)
+        if sent { clearAlerts(prompt) }
+    }
+
+    /// The alerts that asked this. Their buttons would do nothing now.
+    static func clearAlerts(_ prompt: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { all in
+            let ids = all.filter {
+                $0.request.content.categoryIdentifier == "approval"
+                    && $0.request.content.userInfo["prompt"] as? String == prompt
+            }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
         }
-        return .result()
     }
 }

@@ -557,6 +557,14 @@ struct Banner: Identifiable, Hashable {
                 } else {
                     Haptics.warning()
                 }
+            case "approval.settled", "approval.cancelled":
+                // Answered on the Lock Screen, in this chat or on the computer. The alert that asked has nothing
+                // left to ask, and the plugin has just written down what was decided.
+                if let p = e.payload["prompt_id"].string { CardAnswer.clearAlerts(p) }
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    await store.askDecisions()
+                }
             default: break
             }
         }

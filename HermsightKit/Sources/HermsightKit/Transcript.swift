@@ -88,6 +88,8 @@ public struct ChatItem: Identifiable, Hashable, Sendable {
         case command(String, output: String?)
         /// Something that came from beside the conversation: a side question, a background task, a lesson learned.
         case aside(title: String, text: String, symbol: String)
+        /// An approval that was answered, or ran out. Never in a transcript itself; the chat weaves these in.
+        case decision(Decision)
     }
     public var id: String
     public var content: Content

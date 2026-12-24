@@ -257,6 +257,8 @@ async function live(req, env, send) {
   const now = Math.floor(Date.now() / 1000)
   const when = n => (Number.isFinite(n) && n > now - 60 && n < now + 86400 ? Math.floor(n) : undefined)
   const aps = { timestamp: Number.isFinite(v.ts) ? Math.floor(v.ts) : now, event: v.event, 'content-state': s, ...start }
+  // With several cards, iOS puts the highest on top: one that needs an answer, then work, then what is over.
+  aps['relevance-score'] = s.finished ? 0 : s.waiting ? 100 : 50
   if (when(v.stale)) aps['stale-date'] = when(v.stale)
   if (v.event === 'end' && when(v.dismiss)) aps['dismissal-date'] = when(v.dismiss)
   for (let attempt = 0; attempt < 2; attempt++) {

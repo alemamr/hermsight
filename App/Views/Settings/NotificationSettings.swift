@@ -120,7 +120,7 @@ struct NotificationSettings: View {
 
     private var quietFooter: String {
         push.quiet
-            ? "During quiet hours, results wait in Today instead of alerting, and one line in the morning says what came in. Approvals and questions still come through. The hours follow this iPhone’s time zone."
+            ? "During quiet hours, results wait in Today instead of alerting, and one line in the morning says what came in. Approvals and questions still come through, and so does the end of a task in a chat you used in the last two hours. The hours follow this iPhone’s time zone."
             : "Approvals and questions always come through. Turn on quiet hours to keep results from alerting at night."
     }
 

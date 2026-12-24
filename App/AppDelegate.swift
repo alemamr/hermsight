@@ -101,9 +101,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             let generation =
                 info["generation"] as? Int ?? (info["generation"] as? NSNumber)?.intValue
                 ?? info["execution_generation"] as? Int ?? 0
-            await QuickAction.respond(
-                session: session, prompt: prompt, generation: generation,
-                choice: r.actionIdentifier == "approve" ? "once" : "deny", from: "alert")
+            let allow = r.actionIdentifier == "approve"
+            guard await CardAnswer.begin(prompt, allow: allow) else { return }
+            let sent = await QuickAction.respond(
+                session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny",
+                from: "alert")
+            await CardAnswer.end(prompt, allow: allow, sent: sent)
             return
         }
         let app = AppModel.shared

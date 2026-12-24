@@ -451,7 +451,9 @@ def _gone(p: Path) -> None:
 
 def payload(event: str, s: dict, now: float, stale: float | None = None, dismiss: float | None = None) -> dict:
     """What Apple gets for one card: the same whichever way it goes."""
-    aps = {"timestamp": int(now), "event": event, "content-state": s}
+    # On top when there are several: one that needs an answer, then work, then what is over.
+    aps = {"timestamp": int(now), "event": event, "content-state": s,
+           "relevance-score": 0 if s.get("finished") else 100 if s.get("waiting") else 50}
     if stale:
         aps["stale-date"] = int(stale)
     if dismiss:

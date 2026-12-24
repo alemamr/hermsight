@@ -42,7 +42,7 @@ except ImportError:  # Windows
                     raise
                 time.sleep(0.02)
 
-VERSION = "1.23.1"
+VERSION = "1.24.0"
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 _wake = threading.Event()
 _jwt: tuple[float, str] | None = None
@@ -357,7 +357,16 @@ def decide(d: dict, e: dict, now: datetime | None = None) -> str:
             return "silent"
     if kind == "done" and float(e.get("seconds") or 0) < float(d.get("min_seconds") or 0):
         return "off"
-    return "held" if _quiet(d, now) else "send"
+    return "held" if _quiet(d, now) and not around(e) else "send"
+
+
+AROUND = 2 * 3600  # seconds after someone last wrote or answered in a chat that they are taken to be waiting for it
+
+
+def around(e: dict) -> bool:
+    """A chat's own finish, while the person is up and using that chat. Quiet hours are for what nobody waits for."""
+    s = e.get("around_s")
+    return e.get("kind") in ("done", "failed") and not e.get("job_id") and isinstance(s, (int, float)) and s <= AROUND
 
 
 def wants(d: dict, e: dict, now: datetime | None = None) -> bool:
@@ -515,24 +524,16 @@ def clear_ids(e: dict) -> dict:
     return out
 
 
-def card_shows(d: dict, e: dict) -> bool:
-    """An approval this phone answers on its Lock Screen card: the alert only waits quietly in Notification Center,
-    with no sound and no buttons. If the card can't be started, a full alert follows (see start_live)."""
-    return e.get("kind") == "approval" and not e.get("loud") and isinstance(d.get("live_start"), dict)
-
-
 def apns_payload(d: dict, e: dict) -> dict:
-    quiet = card_shows(d, e)
-    level = "passive" if quiet else "time-sensitive" if asks(e) else "active"
+    # An approval rings even when a Lock Screen card asks too: a card makes no sound, and work stops until it is seen.
+    level = "time-sensitive" if asks(e) else "active"
     if d.get("alert_key"):
         try:
             alert = {"title": "Hermes", "body": "Open Hermsight to see what’s new."}
-            aps = {"alert": alert, "mutable-content": 1, "interruption-level": level, **({} if quiet else {"sound": "default"})}
+            aps = {"alert": alert, "mutable-content": 1, "interruption-level": level, "sound": "default"}
             ids = clear_ids(e)
             if "category" in ids:
-                category = ids.pop("category")
-                if not quiet:
-                    aps["category"] = category
+                aps["category"] = ids.pop("category")
             return {"aps": aps, "event": e["id"], **ids, "e": seal(d, e)}
         except (ImportError, KeyError, ValueError):
             d = {**d, "preview": False}
@@ -543,9 +544,6 @@ def apns_payload(d: dict, e: dict) -> dict:
            "category": "approval" if e["kind"] == "approval" else "expired" if e["kind"] == "expired"
            else "chat" if e.get("session_id")
            else "result" if e.get("job_id") and e["kind"] in ("cron", "failed") else ""}
-    if quiet:
-        aps.pop("sound", None)
-        aps["category"] = ""
     out = {"aps": aps, "event": e["id"]}
     if e.get("job_id"):
         out["job"] = e["job_id"]
@@ -623,9 +621,6 @@ def send_relay(d: dict, e: dict) -> None:
     # Under the id of the alert it replaces, when it replaces one: the phone then shows it in that one's place.
     out = {"to": str(r["address"]), "id": (e.get("replaces") or e["id"])[:64], "ttl": STALE.get(e["kind"], 86400),
            "urgent": asks(e), **clear_ids(e)}
-    if card_shows(d, e):
-        out.pop("category", None)
-        out["urgent"], out["quiet"] = False, True
     try:
         out["data"] = seal(d, e)
     except (ImportError, KeyError, ValueError):
@@ -705,23 +700,25 @@ def start_live(route: dict, p: dict, now: float) -> None:
         raise ValueError("relay address must use https")
     body = {"to": str(r.get("address") or ""), "event": "start", "state": p["state"], "attributes": p["attributes"],
             "alert": p["alert"], "ts": int(now), "stale": int(p["state"].get("until") or now + 600), "urgent": True}
-    try:
-        _post(f"{u.scheme}://{u.netloc}/v1/live", json.dumps(body).encode(),
-              {"Content-Type": "application/json", "User-Agent": "hermsight-push"})
-    except Exception:
-        loud_again(str(p["attributes"].get("sessionID") or ""), str(p["state"].get("prompt") or ""),
-                   int(p["state"].get("generation") or 0))
-        raise
+    _post(f"{u.scheme}://{u.netloc}/v1/live", json.dumps(body).encode(),
+          {"Content-Type": "application/json", "User-Agent": "hermsight-push"})
 
 
-def loud_again(session_id: str, prompt_id: str, generation: int) -> None:
-    """The card couldn't be started: the approval comes as a full alert after all, in the quiet one's place."""
-    kept = sys.__dict__.get("_hermsight_push_kept", {}).get("open", {}).get(prompt_id)
-    if not kept:
-        return
-    _, alert_id, body = kept
-    record({"kind": "approval", "title": "Approval needed", "body": body, "session_id": session_id,
-            "prompt_id": prompt_id, "generation": generation, "loud": True, "replaces": alert_id}, log=False)
+def _open_requests() -> dict:
+    return sys.__dict__.get("_hermsight_push_kept", {}).get("open", {})
+
+
+def remind(now: float) -> None:
+    """An approval nobody has answered rings once more before Hermes gives up on it, in its first alert's place."""
+    due = sys.__dict__.get("_hermsight_push_kept", {}).get("reminders", {})
+    waiting = _open_requests()
+    for prompt in list(due):
+        if prompt not in waiting:
+            due.pop(prompt, None)
+        elif now >= due[prompt]["at"]:
+            r = due.pop(prompt, None)
+            if r:
+                record(dict(r["event"]), log=False)
 
 
 def channels(d: dict) -> list[str]:
@@ -777,6 +774,9 @@ def process_spool(now: float | None = None) -> float:
             p.unlink(missing_ok=True)
             continue
         e = job["event"]
+        if e.get("reminds") and e["reminds"] not in _open_requests():  # answered while this waited to go out
+            p.unlink(missing_ok=True)
+            continue
         if now - job["created"] > STALE.get(e.get("kind"), 86400):
             for name in devs:
                 if name not in job["done"]:
@@ -918,6 +918,7 @@ def _run(stop: threading.Event | None = None, watcher_type=None) -> None:
                     answers.pull(devices(), root(), _post_json)
                 answers.apply(root(), action_note, applied=lambda s, r, c: live.decided(s, r, c),
                               late=live.late)
+                remind(now)
             except Exception as ex:
                 _LOG.info("hermsight-push: a reply from the phone was not applied yet (%s)", type(ex).__name__)
             try:

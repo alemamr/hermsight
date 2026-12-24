@@ -254,6 +254,31 @@ struct StatusBody: View {
     }
 }
 
+/// One of the card's two answers, before the tap and after it.
+private struct AnswerPill: View {
+    let allow: Bool, sending: Bool
+
+    var body: some View {
+        Text(sending ? (allow ? "Allowing…" : "Denying…") : (allow ? "Allow once" : "Deny"))
+            .font(.body.weight(sending ? .semibold : .regular))
+            .foregroundStyle(allow ? .white : .red)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(allow ? AnyShapeStyle(Brand.button) : AnyShapeStyle(.red.opacity(0.3)), in: .capsule)
+            .contentShape(.capsule)
+    }
+}
+
+/// A switch, not a button. After a tap iOS needs a second or more to wake the app and draw the card again, and a
+/// button shows nothing meanwhile. A switch is drawn both ways beforehand, so it turns under the finger.
+private struct AnswerStyle: ToggleStyle {
+    let allow: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        AnswerPill(allow: allow, sending: configuration.isOn)
+    }
+}
+
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { c in
@@ -292,9 +317,11 @@ struct RunLiveActivity: Widget {
                         Text(ask).font(.subheadline).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
                     if case .sending(let allow) = phase {
-                        // The tap is answered at once, and stays answered whatever update arrives meanwhile.
-                        Label(allow ? "Allowing…" : "Denying…", systemImage: "hourglass")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        // Exactly what the tapped button turned into, so nothing moves when this takes its place.
+                        HStack(spacing: 10) {
+                            AnswerPill(allow: false, sending: !allow).opacity(allow ? 0.35 : 1)
+                            AnswerPill(allow: true, sending: allow).opacity(allow ? 1 : 0.35)
+                        }
                     } else {
                         if s.sendFailed == true {
                             Label("Couldn’t send. Open Hermsight", systemImage: "exclamationmark.triangle.fill")
@@ -314,22 +341,17 @@ struct RunLiveActivity: Widget {
         _ c: ActivityViewContext<RunActivityAttributes>, prompt: String, generation: Int
     ) -> some View {
         HStack(spacing: 10) {
-            Button(
-                intent: AnswerApprovalIntent(
-                    session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: false)
-            ) {
-                Text("Deny").frame(maxWidth: .infinity)
+            ForEach([false, true], id: \.self) { allow in
+                Toggle(
+                    isOn: false,
+                    intent: AnswerApprovalIntent(
+                        session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: allow)
+                ) {
+                    Text(allow ? "Allow once" : "Deny")
+                }
+                .toggleStyle(AnswerStyle(allow: allow))
             }
-            .tint(.red)
-            Button(
-                intent: AnswerApprovalIntent(
-                    session: c.attributes.sessionID, prompt: prompt, generation: generation, allow: true)
-            ) {
-                Text("Allow once").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent).tint(Brand.button)
         }
-        .controlSize(.large)
     }
 
     static func island(_ c: ActivityViewContext<RunActivityAttributes>) -> DynamicIsland {

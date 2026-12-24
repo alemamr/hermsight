@@ -308,6 +308,11 @@ test('passes a Lock Screen card update on as Apple expects, and nothing else', a
   assert.equal(end.status, 200)
   assert.equal(calls[1][2]['apns-priority'], '10')
   assert.equal(JSON.parse(calls[1][3]).aps['dismissal-date'], now + 120)
+  // A card that waits for an answer must not lie under one that is over.
+  const asks = []
+  await handle(post('/v1/live', { to, event: 'update', state: { ...state, finished: false, waiting: true } }), e, okSend(asks))
+  await handle(post('/v1/live', { to, event: 'update', state: { ...state, finished: false, waiting: false } }), e, okSend(asks))
+  assert.deepEqual([asks[0], asks[1], calls[1]].map(c => JSON.parse(c[3]).aps['relevance-score']), [100, 50, 0])
   for (const bad of [
     { ...state, command: 'rm -rf ~' },
     { ...state, status: 'x'.repeat(200) },

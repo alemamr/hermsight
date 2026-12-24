@@ -295,11 +295,6 @@ class T(unittest.TestCase):
             self.assertEqual(len(got), 1)
         p = D.apns_payload(d, e)
         self.assertEqual((p["prompt"], p["generation"], p["aps"]["category"]), ("p", 3, "approval"))
-        # With a Lock Screen card to ask on, the alert only waits quietly: no sound, no buttons, not time sensitive.
-        q = D.apns_payload({**d, "live_start": {"relay": {}}}, e)["aps"]
-        self.assertEqual((q["interruption-level"], "sound" in q, q.get("category") or ""), ("passive", False, ""))
-        loud = D.apns_payload({**d, "live_start": {"relay": {}}}, {**e, "loud": True})["aps"]
-        self.assertEqual((loud["interruption-level"], loud["category"]), ("time-sensitive", "approval"))
         # A scheduled result offers "Fewer alerts like this", and stacks with that automation's other alerts.
         r = D.apns_payload(d, {"id": "e2", "kind": "cron", "title": "Price watch", "body": "$479", "job_id": "j1"})
         self.assertEqual((r["aps"]["category"], r["aps"]["thread-id"], r["job"]), ("result", "j1", "j1"))

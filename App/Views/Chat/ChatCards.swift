@@ -32,6 +32,56 @@ struct CommandAnswer: View {
     }
 }
 
+/// What was approved or denied, where it happened. A tap shows the command itself.
+struct DecisionRow: View {
+    let decision: Decision
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private var symbol: String {
+        decision.allowed ? "checkmark.circle.fill" : decision.ranOut ? "clock.badge.xmark" : "xmark.circle.fill"
+    }
+    private var color: Color { decision.allowed ? .green : decision.ranOut ? .orange : .red }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(still ? nil : .snappy(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(decision.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text(decision.at, style: .time).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(decision.words).font(.subheadline).foregroundStyle(.primary)
+                            .lineLimit(open ? nil : 2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(open ? "Hides the command" : "Shows the command")
+            if open, !decision.command.isEmpty {
+                Text(decision.command)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 10))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
+        .accessibilityIdentifier("chat.decision")
+    }
+}
+
 /// Something that came from beside the conversation.
 struct AsideCard: View {
     let title: String, text: String, symbol: String

@@ -91,6 +91,7 @@ extension ChatItem {
         case .aside(_, let t, _): t.count + 80
         case .notice(let t, _): t.count + 40
         case .tool, .thought: 30
+        case .decision: 60
         }
     }
 }
