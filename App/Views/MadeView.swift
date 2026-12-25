@@ -62,13 +62,14 @@ struct MadeView: View {
             let v = try await socket.call("plugin.hermsight-push.made", [:], timeout: 20)
             return (v["files"].array ?? []).compactMap(MadeFile.init)
         } catch HermesError.rpc(-32601, _, _) {
-            throw NeedsPlugin()
+            throw NeedsPlugin(command: SetupGuide.command)
         }
     }
 
     private struct NeedsPlugin: LocalizedError {
+        let command: String
         var errorDescription: String? {
-            "This list needs a newer Hermsight plugin on your computer. Update it in Settings, Notifications."
+            "This list needs a newer Hermsight plugin. To update it, run this on your computer:\n\n\(command)"
         }
     }
 
