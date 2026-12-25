@@ -61,6 +61,19 @@ private let game = folder + "/index.html"
         for none in [nil, "bytes=10-", "bytes=a-b", "x"] { #expect(PageRules.range(none, of: 10) == nil) }
     }
 
+    /// A chat and the list of made files name the same page differently. Its progress has to be found either way.
+    @Test func onePlacePerPage() {
+        let place = PageRules.place(of: "~/.hermes/games/x/index.html")
+        for same in [
+            "/home/sam/.hermes/games/x/index.html",
+            "C:/" + "Users/sam/.hermes/games/x/index.html",
+            "/root/.hermes/games/x/index.html", "/home/sam/.hermes/games/y/../x/index.html",
+        ] { #expect(PageRules.place(of: same) == place, "\(same)") }
+        for other in ["~/.hermes/games/x/b.html", "~/.hermes/games/y/index.html", "/srv/.hermes/games/x/index.html"] {
+            #expect(PageRules.place(of: other) != place, "\(other)")
+        }
+    }
+
     @Test func widgets() {
         #expect(PageRules.isWidget("<p style='color:var(--foreground)'>"))
         #expect(!PageRules.isWidget("<style>:root{--foreground: red}p{color:var(--foreground)}</style>"))
@@ -135,6 +148,52 @@ private final class Ear: Sendable {
         #expect(r.refused.isEmpty)
         #expect(await wait { r.title == "Rocks" })
         r.close()
+    }
+
+    private static let saver = """
+        <script>
+        const n = +(localStorage.n || 0) + 1; localStorage.n = n;
+        addEventListener('pagehide', () => { localStorage.left = +(localStorage.left || 0) + 1 });
+        const q = indexedDB.open('g', 1);
+        q.onupgradeneeded = () => q.result.createObjectStore('s');
+        q.onsuccess = () => {
+          const s = q.result.transaction('s', 'readwrite').objectStore('s'), g = s.get('n');
+          g.onsuccess = () => { const d = (g.result || 0) + 1; s.put(d, 'n').onsuccess = () => {
+            window.now = n + ' ' + d + ' ' + (localStorage.left || 0) } } };
+        </script>
+        """
+
+    /// A game's progress is there the next time, in both of the places a page can keep it, with what it saves only
+    /// as it is left. Another page sees none of it, starting over erases it, and so does signing out.
+    @Test func progressIsKeptUntilItIsErased() async throws {
+        await PageRoom.forgetAll()
+        func open(_ path: String = game) async throws -> PageRoom {
+            let r = PageRoom(path: path, html: Self.saver) { _ in Data() }
+            try await r.open()
+            _ = await wait { await js(r, "window.now || ''") != "" }
+            return r
+        }
+        var r = try await open()
+        #expect(await js(r, "now") == "1 1 0")
+        r.close()
+        try await Task.sleep(for: .seconds(1))
+        r = try await open()
+        #expect(await js(r, "now") == "2 2 1")
+        let other = try await open(folder + "/other.html")
+        #expect(await js(other, "now") == "1 1 0", "another page has its own")
+        other.close()
+        try await r.startOver()
+        _ = await wait { await js(r, "window.now || ''") != "" }
+        #expect(await js(r, "now") == "1 1 0", "started over")
+        r.close()
+        try await Task.sleep(for: .seconds(1))
+        await PageRoom.forgetAll()
+        r = try await open()
+        #expect(await js(r, "now") == "1 1 0", "signed out")
+        r.close()
+        try await Task.sleep(for: .seconds(3))
+        await PageRoom.forgetAll()
+        #expect(UserDefaults.standard.stringArray(forKey: "pages") == [])
     }
 
     @Test func nothingGetsOut() async throws {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What a page Hermes made may reach while it runs on the phone: the files that belong to it, on the computer, and
@@ -42,6 +43,18 @@ public enum PageRules {
         c.host = "page"
         c.path = p
         return c.url
+    }
+
+    /// Names the place on the phone where a page keeps what it saves. The same page has the same one whether a chat
+    /// calls it "~/games/x.html" or a list gives its whole path, and no two pages share one.
+    static func place(of path: String) -> UUID {
+        var p = address(of: path)?.standardized.path(percentEncoded: false) ?? path
+        p.replace(/^\/([A-Za-z]:\/Users\/[^\/]+|Users\/[^\/]+|home\/[^\/]+|root|~)\//, with: "~/")
+        let h = Array(SHA256.hash(data: Data(p.utf8)))
+        return UUID(
+            uuid: (
+                h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]
+            ))
     }
 
     /// The file on the computer an address stands for, or nothing if this page may not have it.

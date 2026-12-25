@@ -79,6 +79,7 @@ struct FileReader: View {
     @State private var error: String?
     @State private var look = Look.page
     @State private var room: PageRoom?
+    @State private var startingOver = false
     @State private var words: [PageInline.Piece]?
     @State private var pictures: [String: UIImage] = [:]
     @State private var wordsDone = false
@@ -112,10 +113,25 @@ struct FileReader: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Menu("How to show it", systemImage: "textformat.size") {
                             Picker("Show", selection: $look) { ForEach(Look.allCases) { Text($0.rawValue).tag($0) } }
+                            if look == .page {
+                                Button("Start over", systemImage: "arrow.counterclockwise", role: .destructive) {
+                                    startingOver = true
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+        .alert("Start over?", isPresented: $startingOver) {
+            Button("Start over", role: .destructive) {
+                Task {
+                    do { try await room?.startOver() } catch { app.toast(error.friendly) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This erases what the page saved on this iPhone, such as your progress in a game.")
         }
         // A drag inside a running page belongs to the page. Done closes it.
         .interactiveDismissDisabled(room != nil && look == .page)

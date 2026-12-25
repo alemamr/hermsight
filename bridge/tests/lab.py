@@ -213,12 +213,13 @@ button{font:inherit;padding:14px 22px;border-radius:14px;border:0;margin:8px}</s
 <img src="http://127.0.0.1:PORT/leak/picture" width=1 height=1 alt="">
 <script src="http://127.0.0.1:PORT/leak/script"></script><script src="game.js"></script>
 """),
-    "script": ("game.js", """const g = c.getContext('2d'); let taps = 0, rocks = [];
+    "script": ("game.js", """const g = c.getContext('2d'); let mine = JSON.parse(localStorage.mine || '[]'), rocks = [];
+const say = (n) => { state.textContent = mine.length ? rocks.length + ' rocks, ' + mine.length + ' yours' : n + ', ' + rocks.length + ' rocks' };
 const draw = () => { g.fillStyle = '#3f5d4e'; g.fillRect(0, 0, 320, 260); g.fillStyle = '#e8dcc0';
   for (const [x, y, r] of rocks) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill() } };
 fetch('http://127.0.0.1:PORT/leak/data').catch(() => {});
-fetch('level.json').then(r => r.json()).then(l => { rocks = l.rocks; draw(); state.textContent = l.name + ', ' + rocks.length + ' rocks' });
-c.addEventListener('pointerdown', e => { rocks.push([e.offsetX, e.offsetY, 14]); taps++; draw(); state.textContent = rocks.length + ' rocks, ' + taps + ' yours' });
+fetch('level.json').then(r => r.json()).then(l => { rocks = l.rocks.concat(mine); draw(); say(l.name) });
+c.addEventListener('pointerdown', e => { const r = [e.offsetX, e.offsetY, 14]; rocks.push(r); mine.push(r); localStorage.mine = JSON.stringify(mine); draw(); say() });
 ask.onclick = () => { const n = prompt('What is it called?', 'Zen'); if (n && confirm('Call it ' + n + '?')) document.querySelector('h1').textContent = n };
 """),
     "level": ("level.json", '{"name": "Morning", "rocks": [[80, 90, 30], [200, 150, 42], [250, 60, 20]]}\n'),

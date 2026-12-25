@@ -44,7 +44,7 @@ struct PrivacyView: View {
                 Fact(
                     icon: "safari", title: "Pages Hermes makes",
                     text:
-                        "They run on this iPhone, closed off. A page gets its own files from your computer and nothing from the internet, and nothing it does is kept once you close it. If one needs a well-known code library or font, the app names the site and asks you first."
+                        "They run on this iPhone, closed off. A page gets its own files from your computer and nothing from the internet. What it saves, such as your progress in a game, stays on this iPhone and in its backup, where no other page can read it, until you sign out. If one needs a well-known code library or font, the app names the site and asks you first."
                 )
                 Fact(icon: "bell", title: "Alerts", text: alerts)
                 Fact(
@@ -74,7 +74,7 @@ struct PrivacyView: View {
                 Button("Erase everything on this iPhone", role: .destructive) { erasing = true }.disabled(busy)
             } footer: {
                 Text(
-                    "Signs out, and removes chats, boards, settings and keys from this iPhone. Your computer also forgets this iPhone. Nothing else on your computer changes."
+                    "Signs out, and removes chats, boards, settings, keys and what pages saved from this iPhone. Your computer also forgets this iPhone. Nothing else on your computer changes."
                 )
             }
         }

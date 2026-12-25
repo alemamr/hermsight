@@ -102,6 +102,7 @@ struct Banner: Identifiable, Hashable {
             if ProcessInfo.processInfo.environment["HERMSIGHT_CLEAN"] != nil {
                 Secrets.wipe()
                 await DiskCache.shared.wipe()
+                await PageRoom.forgetAll()
             }
         #endif
         // iOS may start the app before the phone is first unlocked. Settings and keys can't be read then, and reading

@@ -10,7 +10,7 @@ In short: what you do in Hermsight stays between your iPhone and your own comput
 
 What you write, what Hermes answers, and everything it makes for you travel only between your iPhone and the Hermes you connect. The copies on your iPhone are encrypted by iOS, left out of iCloud backup, and removed when you sign out or choose *Erase everything*.
 
-A page or game Hermes made runs on your iPhone closed off from the internet. It can load its own files from your computer, and nothing it does is kept once you close it. Some pages are drawn with public code libraries or fonts. The app names the sites and loads those parts only if you say so, and then those sites see your iPhone's internet address. A link in a page opens in your browser, after the app has shown you where it goes.
+A page or game Hermes made runs on your iPhone closed off from the internet. It can load its own files from your computer. What it saves, such as your progress in a game, stays on your iPhone, where no other page can read it. It is part of your iPhone's backup, so it moves to a new iPhone with you, and it is removed when you sign out or choose *Start over* on the page. Some pages are drawn with public code libraries or fonts. The app names the sites and loads those parts only if you say so, and then those sites see your iPhone's internet address. A link in a page opens in your browser, after the app has shown you where it goes.
 
 ## Your AI provider
 

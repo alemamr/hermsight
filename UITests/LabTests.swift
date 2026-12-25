@@ -150,6 +150,23 @@ import XCTest
         row.press(forDuration: 1.2)
         a.buttons["Open the chat it came from"].firstMatch.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 20), "and leads back to its chat")
+
+        // The app is quit and started again. The game is where it was left, though this time a list opens it.
+        a.terminate()
+        let b = try launch(clean: false)
+        b.tabBars.buttons["Today"].tap()
+        b.buttons["Made for you"].firstMatch.tap()
+        XCTAssertTrue(b.staticTexts["Rock Garden"].firstMatch.waitForExistence(timeout: 20))
+        b.staticTexts["Rock Garden"].firstMatch.tap()
+        let again = b.webViews.firstMatch
+        XCTAssertTrue(again.staticTexts["4 rocks, 1 yours"].waitForExistence(timeout: 20), "the progress was kept")
+        shot("game-3-kept")
+        b.buttons["How to show it"].firstMatch.tap()
+        b.buttons["Start over"].firstMatch.tap()
+        XCTAssertTrue(b.alerts["Start over?"].waitForExistence(timeout: 5))
+        shot("game-4-start-over")
+        b.alerts.buttons["Start over"].tap()
+        XCTAssertTrue(again.staticTexts["Morning, 3 rocks"].waitForExistence(timeout: 20), "and can be erased")
         let log = (try? String(contentsOfFile: home + "/../steps.log", encoding: .utf8)) ?? ""
         let near = (try? String(contentsOfFile: home + "/steps.log", encoding: .utf8)) ?? ""
         XCTAssertTrue((log + near).contains("make"), "the lab’s log was read")

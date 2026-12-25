@@ -6,7 +6,8 @@ import WebKit
 ///
 /// The page's files are fetched from the person's own computer, over the connection the app already has. The engine is
 /// given no other way out: every file carries a policy that names what may load, a second list drops any request that
-/// is not for one of those files, nothing is kept when the page closes, and links leave the app only after a question.
+/// is not for one of those files, and links leave the app only after a question. What a page saves, such as the progress
+/// in a game, stays on the phone in a place of its own that no other page can read.
 @MainActor @Observable public final class PageRoom: NSObject {
     public enum Question {
         case say(String)
@@ -70,7 +71,9 @@ import WebKit
             encodedContentRuleList: PageRules.blocking(libraries: libraries))
         guard let rules, let start = PageRules.address(of: path) else { throw URLError(.cannotLoadFromNetwork) }
         let c = WKWebViewConfiguration()
-        c.websiteDataStore = .nonPersistent()
+        let place = PageRules.place(of: path)
+        Self.places.insert(place)  // written down first, so there is never a place that signing out doesn't know of
+        c.websiteDataStore = WKWebsiteDataStore(forIdentifier: place)
         c.setURLSchemeHandler(engine, forURLScheme: PageRules.scheme)
         c.userContentController.add(rules)
         c.userContentController.add(engine, name: "page")
@@ -115,7 +118,41 @@ import WebKit
         }
     }
 
-    /// Stops the page and lets go of everything it had.
+    // MARK: What pages saved
+
+    /// The places in use. WebKit can list them itself, but that call is known to crash.
+    private static var places: Set<UUID> {
+        get { Set((UserDefaults.standard.stringArray(forKey: "pages") ?? []).compactMap(UUID.init)) }
+        set { UserDefaults.standard.set(newValue.map(\.uuidString).sorted(), forKey: "pages") }
+    }
+
+    /// Erases what this page saved and starts it again from the beginning.
+    public func startOver() async throws {
+        let old = view
+        close()
+        // Many games save as they are left. That has to happen before the erasing, not after it.
+        for _ in 0..<40 where old?.url?.scheme != "about" || old?.isLoading == true {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await Self.empty(PageRules.place(of: path))
+        try await open(libraries: usesLibraries)
+    }
+
+    /// Erases what every page saved, for signing out.
+    public static func forgetAll() async {
+        for p in places {
+            await empty(p)
+            try? await WKWebsiteDataStore.remove(forIdentifier: p)  // refused while its page is still closing
+            places.remove(p)
+        }
+    }
+
+    private static func empty(_ place: UUID) async {
+        await WKWebsiteDataStore(forIdentifier: place).removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+
+    /// Stops the page and lets go of everything it had in memory. What it saved stays.
     public func close() {
         answer(nil)
         for t in running.values { t.cancel() }
@@ -127,10 +164,15 @@ import WebKit
         naming = nil
         guard let v = view else { return }
         v.stopLoading()
-        v.navigationDelegate = nil
         v.uiDelegate = nil
         v.configuration.userContentController.removeAllScriptMessageHandlers()
         view = nil
+        // Going to an empty page tells this one it is being left, which is when many games save.
+        v.load(URLRequest(url: URL(string: "about:blank")!))
+        Task { [engine] in
+            try? await Task.sleep(for: .seconds(2))
+            withExtendedLifetime((v, engine)) {}
+        }
     }
 
     public func answer(_ s: String?) {
@@ -242,6 +284,7 @@ import WebKit
 
         func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = a.request.url, !a.shouldPerformDownload else { return .cancel }
+            if v !== room?.view { return url.absoluteString == "about:blank" ? .allow : .cancel }  // closed
             if url.scheme == PageRules.scheme { return .allow }
             if let f = a.targetFrame, !f.isMainFrame { return url.scheme == "about" ? .allow : .cancel }
             if a.navigationType == .linkActivated { room?.leave(url) } else { room?.refuse(url.absoluteString) }

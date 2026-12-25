@@ -16,7 +16,7 @@ none "Nothing to buy: no store code" "grep -rnE 'StoreKit|AppTransaction|SKPayme
 # One web view, for the pages Hermes makes. It gets their files from the person's own computer and nothing else.
 ROOM=HermsightKit/Sources/HermsightKit/PageRoom.swift
 none "No web views but the sealed one, and no remote images" "grep -rnE 'WKWebView|WebPage|SFSafariViewController|ASWebAuthenticationSession|AsyncImage|import WebKit|import SafariServices' $APP --include=*.swift | grep -v '^$ROOM:'"
-for must in 'websiteDataStore = .nonPersistent()' 'userContentController.add(rules)' '"Content-Security-Policy": PageRules.policy' "'RTCPeerConnection'" '.linkActivated { room?.leave(url)'; do
+for must in 'websiteDataStore = WKWebsiteDataStore(forIdentifier: place)' 'userContentController.add(rules)' '"Content-Security-Policy": PageRules.policy' "'RTCPeerConnection'" '.linkActivated { room?.leave(url)'; do
   grep -qF -- "$must" $ROOM || fail "The page viewer is still sealed" "missing: $must"
 done
 grep -qF "\"default-src 'none'\"" HermsightKit/Sources/HermsightKit/PageRules.swift || fail "The page viewer is still sealed" "its policy no longer starts from nothing"
