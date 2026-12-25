@@ -10,6 +10,8 @@ In short: what you do in Hermsight stays between your iPhone and your own comput
 
 What you write, what Hermes answers, and everything it makes for you travel only between your iPhone and the Hermes you connect. The copies on your iPhone are encrypted by iOS, left out of iCloud backup, and removed when you sign out or choose *Erase everything*.
 
+A page or game Hermes made runs on your iPhone closed off from the internet. It can load its own files from your computer, and nothing it does is kept once you close it. Some pages are drawn with public code libraries or fonts. The app names the sites and loads those parts only if you say so, and then those sites see your iPhone's internet address. A link in a page opens in your browser, after the app has shown you where it goes.
+
 ## Your AI provider
 
 Hermes, on your computer, sends what it needs to the AI provider you chose in Hermes, under that provider's terms. Hermsight asks for your agreement before the first connection. If you run a model on your own computer, nothing is sent.
@@ -38,7 +40,7 @@ Used only when you use them. Dictation happens on your iPhone, unless you choose
 
 ## On your computer
 
-The plugin keeps the last two weeks of alerts, readable only by you, so none is lost. For a scheduled job it also keeps the whole of what the job reported for those two weeks, so the app can show more than the alert holds. Beside them it notes what became of each one, such as sent, waiting or kept for the morning, with none of its words. It keeps the last thousand approvals, with the command and what was decided, so the chat can show them; those of a chat go when the chat is deleted. During quiet hours it counts the results it held back for the morning line, and keeps only that number. When an iPhone is set up again it keeps that iPhone’s older settings, alert key included, in a separate folder for two weeks, and then deletes them. It also lets Hermes see and change the goals, alerts and playbooks you made in the app, and what’s waiting for you, when you ask it to. All of that is files on your computer. Removing the plugin stops that, and your boards stay.
+The plugin keeps the last two weeks of alerts, readable only by you, so none is lost. For a scheduled job it also keeps the whole of what the job reported for those two weeks, so the app can show more than the alert holds. Beside them it notes what became of each one, such as sent, waiting or kept for the morning, with none of its words. It keeps the last thousand approvals, with the command and what was decided, so the chat can show them; those of a chat go when the chat is deleted. It keeps a list of the last three hundred files Hermes made for you, by where they are and which chat they came from, so the app can show them in one place. During quiet hours it counts the results it held back for the morning line, and keeps only that number. When an iPhone is set up again it keeps that iPhone’s older settings, alert key included, in a separate folder for two weeks, and then deletes them. It also lets Hermes see and change the goals, alerts and playbooks you made in the app, and what’s waiting for you, when you ask it to. All of that is files on your computer. Removing the plugin stops that, and your boards stay.
 
 ## If you write to us or report a problem
 

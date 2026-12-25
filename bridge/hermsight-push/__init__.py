@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import answers, browser, decisions, delivery, jobs, live, phone, watch  # now: a reload may take the modules away while the worker starts
+from . import answers, browser, decisions, delivery, jobs, live, made, phone, watch  # now: a reload may take the modules away while the worker starts
 
 _LOG = logging.getLogger("hermes_plugins.hermsight_push")
 # Hermes reloads every plugin when any one of them changes, which can be in the middle of a task. Turns in progress
@@ -68,7 +68,22 @@ def _answer(session_id="", turn_id="", assistant_response="", **_):
         with _LOCK:
             if k in _TURNS:
                 _TURNS[k]["answer"] = str(assistant_response)
+    if assistant_response:
+        _made(session_id, made.given(str(assistant_response)))
     return None
+
+
+def _made(session_id, paths: list[str]) -> None:
+    try:
+        if paths:
+            made.note(delivery.root(), delivery.home(), paths, str(session_id or ""))
+    except Exception as ex:  # never the path: it is the person's
+        _LOG.warning("hermsight-push: could not note a file Hermes made (%s)", type(ex).__name__)
+
+
+def _stepped(tool_name="", args=None, result=None, session_id="", **kw):
+    live.stepped(session_id=session_id, **kw)
+    _made(session_id, made.written(str(tool_name), args, result))
 
 
 def _done(session_id="", turn_id="", completed=False, failed=False, interrupted=False, platform="",
@@ -233,8 +248,9 @@ def _told(params=None, **_) -> dict:
 def _deleted(session_id="", **_):
     try:
         decisions.forget(delivery.root(), str(session_id or ""))
+        made.forget(delivery.root(), str(session_id or ""))
     except Exception as ex:
-        _LOG.warning("hermsight-push: could not forget a deleted chat's approvals (%s)", type(ex).__name__)
+        _LOG.warning("hermsight-push: could not forget a deleted chat (%s)", type(ex).__name__)
     return None
 
 
@@ -320,7 +336,7 @@ def _quietly(work):
 
 def _cards(ctx):
     """Each step Hermes takes, for the Lock Screen card. An older Hermes without a hook just updates less."""
-    for name, work in (("on_tool_start", live.step), ("post_tool_call", live.stepped),
+    for name, work in (("on_tool_start", live.step), ("post_tool_call", _stepped),
                        ("pre_api_request", live.asking), ("post_api_request", live.answered),
                        ("api_request_error", live.failed)):
         try:
@@ -355,6 +371,10 @@ def register(ctx):
         ctx.register_rpc("decisions", _told)
     except Exception as ex:
         _LOG.info("hermsight-push: decisions call not added (%s)", type(ex).__name__)
+    try:
+        ctx.register_rpc("made", lambda params=None, **_: {"files": made.listed(delivery.root(), delivery.home())})
+    except Exception as ex:
+        _LOG.info("hermsight-push: list of files not added (%s)", type(ex).__name__)
     try:
         ctx.register_rpc("activity", lambda params=None, **_: live.activity(params if isinstance(params, dict) else {}))
     except Exception as ex:  # an older Hermes without plugin calls: the app keeps its own reckoning

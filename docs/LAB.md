@@ -130,6 +130,7 @@ What the stand-in does in a chat, one step for each turn of Hermes's tool loop.
 | `{"board": "job-search"}` | Saves a small board under that id. |
 | `{"long": true}` | A long answer in twelve parts. `{"long": 60}` is one in sixty. |
 | `{"preview": true}` | An answer with a page to look at. |
+| `{"make": "page"}` | Writes one part of a small game with Hermes's own file tool: `page`, `script` or `level`. `{"make": "show"}` hands it over. The game also tries to load things from outside its folder; if it ever does, `steps.log` says `LEAK`. |
 | `{"browse": "sign-in"}` | Hermes's own browser opens one of the lab's pages: `sign-in` (a code to enter and a Continue button) or `fares`. `{"browse": "."}` looks at the page as it is now. |
 | `{"tool": {"name": "…", "arguments": {…}}}` | Any other tool Hermes has, by name. |
 

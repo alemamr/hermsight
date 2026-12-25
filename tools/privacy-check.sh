@@ -13,7 +13,13 @@ none "No logging in the relay" "grep -nE 'console\\.(log|error|warn|info|debug)'
 grep -qE '^enabled = false' relay/wrangler.toml && echo "✓ Relay request logging is off" || fail "Relay request logging is off"
 none "The plugin never logs text or tracebacks" "grep -nE 'exc_info|_LOG\\.[a-z]+\\([^)]*(body|title|answer|command|user_message)' bridge/hermsight-push/*.py"
 none "Nothing to buy: no store code" "grep -rnE 'StoreKit|AppTransaction|SKPayment' $APP --include=*.swift"
-none "No web views or remote images" "grep -rnE 'WKWebView|SFSafariViewController|AsyncImage' $APP --include=*.swift"
+# One web view, for the pages Hermes makes. It gets their files from the person's own computer and nothing else.
+ROOM=HermsightKit/Sources/HermsightKit/PageRoom.swift
+none "No web views but the sealed one, and no remote images" "grep -rnE 'WKWebView|WebPage|SFSafariViewController|ASWebAuthenticationSession|AsyncImage|import WebKit|import SafariServices' $APP --include=*.swift | grep -v '^$ROOM:'"
+for must in 'websiteDataStore = .nonPersistent()' 'userContentController.add(rules)' '"Content-Security-Policy": PageRules.policy' "'RTCPeerConnection'" '.linkActivated { room?.leave(url)'; do
+  grep -qF -- "$must" $ROOM || fail "The page viewer is still sealed" "missing: $must"
+done
+grep -qF "\"default-src 'none'\"" HermsightKit/Sources/HermsightKit/PageRules.swift || fail "The page viewer is still sealed" "its policy no longer starts from nothing"
 none "No shared network session, cookies or caches" "grep -rnE 'URLSession\\.shared|URLSessionConfiguration\\.default|HTTPCookieStorage' $APP --include=*.swift"
 for f in $(grep -rlE 'URLSession\(configuration' $APP --include=*.swift); do grep -q 'ConnectionLedger' "$f" || fail "Every connection is listed in the app" "$f"; done
 # The project's own website, only where its links are written.

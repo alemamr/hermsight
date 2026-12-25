@@ -233,7 +233,7 @@ public enum Highlight {
 public enum FileKind: Sendable, Equatable {
     case image, text, document
 
-    /// Pages can load pictures and scripts from the web when shown, so the app shows what they say instead.
+    /// Pages can load pictures and scripts from the web when shown, so they open only in PageRoom, which is sealed.
     static let pages: Set<String> = ["html", "htm", "xhtml", "svg", "webarchive", "mht", "mhtml"]
     static let images: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 

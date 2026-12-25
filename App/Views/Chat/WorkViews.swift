@@ -482,7 +482,7 @@ struct RemoteImage: View {
         }
         .task(id: path) {
             if image != nil { return }
-            if let d = try? await app.api?.media(path), let i = await Images.display(d) {
+            if let d = try? await app.api?.picture(path), let i = await Images.display(d) {
                 image = i
             } else {
                 failed = true

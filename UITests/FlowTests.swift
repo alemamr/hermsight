@@ -486,6 +486,35 @@ import XCTest
         shows("New playbook")
     }
 
+    /// A page Hermes made runs: it is tapped and it answers. Its words and its source are a tap away.
+    func testAPageHermesMadeRuns() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.buttons["Made for you"].firstMatch.waitForExistence(timeout: 60))
+        a.buttons["Made for you"].firstMatch.tap()
+        XCTAssertTrue(a.navigationBars["Made for you"].waitForExistence(timeout: 5))
+        try audit(a, "Made for you")
+        a.staticTexts["Lisbon weekend"].firstMatch.tap()
+        let page = a.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["0 of 6 done"].waitForExistence(timeout: 20), "the page’s own code ran")
+        page.descendants(matching: .any)["Lunch at the market"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["1 of 6 done"].waitForExistence(timeout: 5), "a tap reached it")
+        try audit(a, "Page")
+        a.buttons["How to show it"].firstMatch.tap()
+        a.buttons["Words only"].firstMatch.tap()
+        XCTAssertTrue(
+            a.staticTexts["Two days, mostly on foot. Tap things as you do them."].waitForExistence(timeout: 5))
+        a.buttons["How to show it"].firstMatch.tap()
+        a.buttons["Source"].firstMatch.tap()
+        XCTAssertTrue(
+            a.staticTexts.matching(NSPredicate(format: "label CONTAINS '<!doctype html>'")).firstMatch
+                .waitForExistence(timeout: 5))
+        a.buttons["How to show it"].firstMatch.tap()
+        a.buttons["Page"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["1 of 6 done"].waitForExistence(timeout: 5), "and it is where it was left")
+        a.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(a.navigationBars["Made for you"].waitForExistence(timeout: 5))
+    }
+
     /// Hundreds of random taps, swipes, rotations and trips to the Home Screen. Seeded, so a failure can be repeated:
     /// TEST_RUNNER_SEED=7 tools/uitest.sh FlowTests/testSurvivesCarelessTapping
     func testSurvivesCarelessTapping() {

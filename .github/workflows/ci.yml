@@ -21,10 +21,10 @@ jobs:
         run: tools/privacy-check.sh
       - name: And that check still notices a slip
         run: |
-          echo 'func slip() { print(1); _ = URLSession.shared; _ = "https://tracker.test.com" }' > App/Slip.swift
+          echo 'func slip() { print(1); _ = URLSession.shared; _ = "https://tracker.test.com"; _ = WKWebView() }' > App/Slip.swift
           found=$(tools/privacy-check.sh || true)
           rm App/Slip.swift
-          for what in "No logging in the app" "No shared network session" "Only expected addresses"; do
+          for what in "No logging in the app" "No shared network session" "Only expected addresses" "No web views but the sealed one"; do
             echo "$found" | grep -q "✗ $what" || { echo "Missed: $what"; exit 1; }
           done
       - name: The Xcode project lists every file

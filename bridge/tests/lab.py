@@ -16,6 +16,8 @@ The model does what the last message tells it, one step per turn of the tool loo
     WAIT <seconds>  thinks for that long  SAY <text>  says it
     BOARD <id>      saves a small board under that id
     PREVIEW         an answer with a preview line        LONG   a long answer
+    MAKE <part>     writes one part of a small game with Hermes's own file tool: page, script or level. MAKE show
+                    hands it over. The game also tries to reach the internet; if it ever does, steps.log says LEAK.
 
 A request from the app for a board is answered without a script: 20 seconds of work, then the file. A scenario
 can make boards slower, make some fail, or make one never finish.
@@ -134,6 +136,15 @@ def act(step, tools):
         if "browser_exec" in tools:
             return ("browser_exec", {"code": code}), ""
         return ("tool_call", {"calls": [{"name": "browser_exec", "arguments": {"code": code}}]}), ""
+    if kind == "make":
+        there = live.HOME / "games/rock-garden"
+        if v == "show":
+            return None, f'Your game is ready.\n\n::preview{{file="{there / "index.html"}"}}'
+        name, words = GAME[v]
+        if "write_file" in tools:
+            return ("write_file", {"path": str(there / name), "content": words.replace("PORT", str(live.MODEL))}), ""
+        return ("tool_call", {"calls": [{"name": "write_file", "arguments": {
+            "path": str(there / name), "content": words.replace("PORT", str(live.MODEL))}}]}), ""
     if kind == "wait":
         time.sleep(float(v))
         return (("terminal", {"command": "true"}) if "terminal" in tools else None), "Waited."
@@ -190,8 +201,36 @@ PAGES = {
 }
 
 
+# A small game in three files, as Hermes makes one. Taps move the rocks, a level comes from a file beside it, and it
+# tries to load a script, a picture and some data from an address outside its folder.
+GAME = {
+    "page": ("index.html", """<!doctype html><title>Rock Garden</title>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#20302a;color:#fff;font:20px -apple-system;text-align:center}canvas{touch-action:none}
+button{font:inherit;padding:14px 22px;border-radius:14px;border:0;margin:8px}</style>
+<h1>Rock Garden</h1><canvas id=c width=320 height=260></canvas><p id=state>Loading</p>
+<button id=ask>Name my garden</button><a id=out href="https://example.com/rocks">About rocks</a>
+<img src="http://127.0.0.1:PORT/leak/picture" width=1 height=1 alt="">
+<script src="http://127.0.0.1:PORT/leak/script"></script><script src="game.js"></script>
+"""),
+    "script": ("game.js", """const g = c.getContext('2d'); let taps = 0, rocks = [];
+const draw = () => { g.fillStyle = '#3f5d4e'; g.fillRect(0, 0, 320, 260); g.fillStyle = '#e8dcc0';
+  for (const [x, y, r] of rocks) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill() } };
+fetch('http://127.0.0.1:PORT/leak/data').catch(() => {});
+fetch('level.json').then(r => r.json()).then(l => { rocks = l.rocks; draw(); state.textContent = l.name + ', ' + rocks.length + ' rocks' });
+c.addEventListener('pointerdown', e => { rocks.push([e.offsetX, e.offsetY, 14]); taps++; draw(); state.textContent = rocks.length + ' rocks, ' + taps + ' yours' });
+ask.onclick = () => { const n = prompt('What is it called?', 'Zen'); if (n && confirm('Call it ' + n + '?')) document.querySelector('h1').textContent = n };
+"""),
+    "level": ("level.json", '{"name": "Morning", "rocks": [[80, 90, 30], [200, 150, 42], [250, 60, 20]]}\n'),
+}
+
+
 class Model(live.Quiet):
     def do_GET(self):
+        if self.path.startswith("/leak"):  # a page on the phone got out of its room
+            with open(pathlib.Path(os.environ.get("LAB_ROOT", ".")) / "steps.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.time():.3f} LEAK {self.path}\n")
+            return self.answer(200, {})
         if self.path.startswith("/page/"):
             raw = PAGES.get(self.path[6:].split("?")[0], "<title>Not here</title>Not here").encode()
             self.send_response(200)

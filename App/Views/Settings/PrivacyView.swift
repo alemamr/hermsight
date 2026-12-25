@@ -41,6 +41,11 @@ struct PrivacyView: View {
                     text:
                         "Recent chats and boards are kept so they open without a connection. They’re encrypted by iOS, left out of iCloud backup, and removed when you sign out."
                 )
+                Fact(
+                    icon: "safari", title: "Pages Hermes makes",
+                    text:
+                        "They run on this iPhone, closed off. A page gets its own files from your computer and nothing from the internet, and nothing it does is kept once you close it. If one needs a well-known code library or font, the app names the site and asks you first."
+                )
                 Fact(icon: "bell", title: "Alerts", text: alerts)
                 Fact(
                     icon: "mic", title: "Dictation",

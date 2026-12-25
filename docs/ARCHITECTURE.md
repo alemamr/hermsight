@@ -32,6 +32,12 @@ The plugin answers five calls on the gateway's own socket, `plugin.hermsight-pus
 
 `BrowserScreen` in the kit works out what the view says from what is known: connecting, live, a picture that is old and how old, unreachable, closed, no view, or an older plugin. `BrowserModel` in the app has a browser of its own for the sample data that answers the same five calls, and can act out each kind of trouble for the UI tests.
 
+## Pages Hermes makes
+
+`PageRoom` in the kit is the app's only web view. A page and its files are served to it under a scheme of its own, `hermes-page:`, by a handler that asks the person's computer for each file over the signed-in connection. `PageRules` decides which files: what is in the page's folder or below it, and pictures from anywhere, because Hermes often keeps those elsewhere. Every file goes out with a content policy, a content rule list blocks the same things one layer down, and a script that runs first removes WebRTC. `PageRoomTests` runs a page that tries some thirty ways out against a listener on the same computer and expects to hear nothing. `tools/privacy-check.sh` fails if a second web view appears or one of these layers goes.
+
+`made.py` in the plugin notes each file Hermes writes, generates or hands over in `hermsight/made.jsonl`, by path. `plugin.hermsight-push.made` answers with those that still exist, together with what is in Hermes's own `games`, `reports`, `artifacts` and `documents` folders.
+
 ## Alerts
 
 ```mermaid

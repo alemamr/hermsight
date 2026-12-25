@@ -31,6 +31,9 @@ struct TodayView: View {
             .task { await app.browser.watch(full: false) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Button("Made for you", systemImage: "square.stack") { router.todayPath = ["made"] }
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("Playbooks", systemImage: "bolt") { router.playbooks = true }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -44,6 +47,7 @@ struct TodayView: View {
                 case "brief": BriefView()
                 case "goals": GoalsView()
                 case "privacy": PrivacyView()
+                case "made": MadeView()
                 case let r where r.hasPrefix(AppModel.resultRoute):
                     ResultView(id: String(r.dropFirst(AppModel.resultRoute.count)))
                 default: InboxList()

@@ -763,6 +763,7 @@ struct Banner: Identifiable, Hashable {
         case "brief": openToday("brief")
         case "progress": openToday("momentum")
         case "privacy": openToday("privacy")
+        case "made": openToday("made")
         case "playbooks": router.playbooks = true
         case "manage":
             router.tab = .settings

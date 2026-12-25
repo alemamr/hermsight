@@ -113,6 +113,68 @@ import XCTest
 
     // MARK: In the app
 
+    /// Hermes writes a small game in three files and hands it over. It runs, asks its questions, and gets nowhere
+    /// outside its own folder.
+    func testAGameHermesWroteRunsAndStaysInItsRoom() throws {
+        let a = try launch()
+        say(a, "Make me a rock garden game. DO MAKE level ;; MAKE script ;; MAKE page ;; MAKE show")
+        let open = a.buttons["Open index.html"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 60), "the chat hands the game over")
+        open.tap()
+        let page = a.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Morning, 3 rocks"].waitForExistence(timeout: 20), "its script and level load")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(page.staticTexts["4 rocks, 1 yours"].waitForExistence(timeout: 5), "a tap plays it")
+        XCTAssertTrue(a.staticTexts["Some parts were left out"].waitForExistence(timeout: 5))
+        XCTAssertTrue(a.navigationBars["Rock Garden"].exists, "the page’s own name")
+        shot("game-1")
+        page.buttons["Name my garden"].tap()
+        XCTAssertTrue(a.alerts.textFields.firstMatch.waitForExistence(timeout: 5), "its question is asked")
+        shot("game-2-question")
+        a.alerts.buttons["OK"].tap()
+        XCTAssertTrue(a.alerts.staticTexts["Call it Zen?"].waitForExistence(timeout: 5), "and the one after it")
+        a.alerts.buttons["OK"].tap()
+        XCTAssertTrue(page.staticTexts["Zen"].waitForExistence(timeout: 5), "the answers reach the page")
+        page.links["About rocks"].tap()
+        XCTAssertTrue(a.alerts["Open example.com in your browser?"].waitForExistence(timeout: 5))
+        a.alerts.buttons["Stay"].tap()
+        a.buttons["Done"].firstMatch.tap()
+
+        a.navigationBars.buttons.firstMatch.tap()  // out of the chat, where the tabs are
+        XCTAssertTrue(a.tabBars.buttons["Today"].waitForExistence(timeout: 5))
+        a.tabBars.buttons["Today"].tap()
+        a.buttons["Made for you"].firstMatch.tap()
+        let row = a.staticTexts["Rock Garden"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the list has it, by the name it gives itself")
+        shot("made-list")
+        row.press(forDuration: 1.2)
+        a.buttons["Open the chat it came from"].firstMatch.tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 20), "and leads back to its chat")
+        let log = (try? String(contentsOfFile: home + "/../steps.log", encoding: .utf8)) ?? ""
+        let near = (try? String(contentsOfFile: home + "/steps.log", encoding: .utf8)) ?? ""
+        XCTAssertTrue((log + near).contains("make"), "the lab’s log was read")
+        XCTAssertFalse((log + near).contains("LEAK"), "nothing the game asked for left the phone")
+    }
+
+    /// Sound, video and pictures from the computer open, and the file itself can be shared.
+    func testFilesOfEveryKindOpen() throws {
+        let a = try launch()
+        a.tabBars.buttons["Today"].tap()
+        a.buttons["Made for you"].firstMatch.tap()
+        for name in ["Song", "Clip", "Chart", "Plan"] {
+            let row = a.staticTexts[name].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), name)
+            row.tap()
+            XCTAssertTrue(
+                a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Share'")).firstMatch.waitForExistence(
+                    timeout: 20), "\(name) opens and can be shared")
+            sleep(2)
+            shot("file-" + name)
+            XCTAssertFalse(a.staticTexts["Can’t preview this file"].exists, name)
+            a.buttons["Done"].firstMatch.tap()
+        }
+    }
+
     func testAllowRunsTheCommandOnTheComputer() throws {
         let a = try launch()
         say(

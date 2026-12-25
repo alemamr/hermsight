@@ -20,7 +20,7 @@ CHUNK = 20
 # Hermes refuses a model with a smaller window than this (since the update of 2026-12-19).
 LEAST_CONTEXT = 64000
 KINDS = ("say", "wait", "run", "loop", "ask", "helpers", "note", "code", "board", "long", "preview", "fail", "tool",
-         "browse")
+         "browse", "make")
 # Pages the lab serves itself, for Hermes's browser to open. A lab reaches nothing beyond this computer.
 PAGES = ("sign-in", "fares")
 MANY = [
@@ -94,6 +94,8 @@ def _word(text):
         return {"tool": {"name": "todo_list", "arguments": {"todos": todos}}}
     if w == "CODE":
         return {"code": rest or "the site"}
+    if w == "MAKE":
+        return {"make": rest or "page"}
     if w == "BROWSE":
         return {"browse": rest or "."}
     if w == "SAY":
@@ -173,6 +175,10 @@ def steps(v, where="steps"):
                 raise Wrong(f"{here}: browse is one of the lab's pages ({', '.join(PAGES)}), or \".\" to look at "
                             "the page as it is")
             out.append({"browse": page})
+        elif kind == "make":
+            if s["make"] not in ("page", "script", "level", "show"):
+                raise Wrong(f"{here}: make is page, script or level (the parts of a small game), or show")
+            out.append({"make": s["make"]})
         elif kind == "long":
             parts = 12 if s["long"] is True else s["long"]
             if isinstance(parts, bool) or not isinstance(parts, int) or not 1 <= parts <= 400:

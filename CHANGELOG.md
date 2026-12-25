@@ -2,6 +2,10 @@
 
 ## Unreleased (1.0)
 
+- Pages and games Hermes makes run in the app. Before, only their words and pictures were shown. A page loads its own files from your computer and nothing from the internet; if it needs a public code library or font, the app names the site and asks. "Words only" and the source are a tap away
+- "Made for you", on Today and in Manage Hermes, lists the pages, games, documents, pictures, sound and video Hermes has made, wherever it put them, with a way back to the chat each came from (plugin 1.25.0)
+- Pictures open from any folder on your computer, in chats and in Files. One outside Hermes's own media folders used to say it couldn't be loaded
+- Sharing a page or a picture shares the file itself. A picture can be saved to Photos
 - An approval always makes a sound, on the Lock Screen and in the app, whether or not a card is asking too. One still waiting two minutes before Hermes gives up rings once more, in the first alert's place (plugin 1.24.0)
 - The end of a task alerts during quiet hours too, when it is in a chat you wrote in or approved something in within the last two hours. Automations still wait for morning
 - The chat keeps a line for every approval: what you allowed or denied, or that nobody answered in time, and when. A tap shows the command. It is there for answers given from the Lock Screen and on other devices, after the app was closed, and it goes when the chat is deleted

@@ -62,51 +62,68 @@ struct FilesView: View {
 
 struct FileReader: View {
     let entry: FileEntry
+    /// How a page is shown: running, as its words and pictures, or as it was written.
+    enum Look: String, CaseIterable, Identifiable {
+        case page = "Page", words = "Words only", source = "Source"
+        var id: String { rawValue }
+    }
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.self) private var environment
+    @AppStorage(Prefs.accent) private var accent = AccentTheme.bronze.rawValue
     @State private var text: String?
     @State private var image: UIImage?
-    @State private var document: URL?
+    /// The file as it is on the computer, for sharing and for the system's viewer.
+    @State private var original: URL?
+    @State private var showsDocument = false
     @State private var error: String?
-    @State private var asSource = false
-    @State private var page: [PageInline.Piece]?
-    @State private var pagePictures: [String: UIImage] = [:]
-    @State private var pageDone = false
+    @State private var look = Look.page
+    @State private var room: PageRoom?
+    @State private var words: [PageInline.Piece]?
+    @State private var pictures: [String: UIImage] = [:]
+    @State private var wordsDone = false
     private var isMarkdown: Bool { entry.name.lowercased().hasSuffix(".md") }
-    private var isPage: Bool { entry.name.lowercased().hasSuffix(".html") || entry.name.lowercased().hasSuffix(".htm") }
+
     var body: some View {
         NavigationStack {
             Group {
-                if let page, !asSource {
-                    PageReader(pieces: page, pictures: pagePictures, done: pageDone)
-                } else if let document, page == nil {
-                    DocumentPreview(url: document).ignoresSafeArea(edges: .bottom)
+                if let room, look == .page {
+                    PageScreen(room: room) { look = .words }
+                } else if room != nil, look == .words {
+                    if let words {
+                        PageReader(pieces: words, pictures: pictures, done: wordsDone)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).task { await readWords() }
+                    }
+                } else if showsDocument, let original {
+                    DocumentPreview(url: original).ignoresSafeArea(edges: .bottom)
                 } else {
                     ScrollView { reading }
                 }
             }
-            .navigationTitle(entry.name).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(room.flatMap { $0.title.isEmpty ? nil : $0.title } ?? entry.name)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                if let document, page == nil {
-                    ToolbarItem(placement: .topBarLeading) { ShareLink(item: document) }
-                } else if let text {
-                    ToolbarItem(placement: .topBarLeading) { ShareLink(item: text) }
+                if let original {
+                    ToolbarItem(placement: .topBarLeading) { ShareLink(item: original) }
                 }
-                if page != nil, text != nil {
+                if room != nil {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(
-                            asSource ? "Show the page" : "Show the source",
-                            systemImage: asSource ? "safari" : "curlybraces"
-                        ) {
-                            asSource.toggle()
+                        Menu("How to show it", systemImage: "textformat.size") {
+                            Picker("Show", selection: $look) { ForEach(Look.allCases) { Text($0.rawValue).tag($0) } }
                         }
                     }
                 }
             }
         }
+        // A drag inside a running page belongs to the page. Done closes it.
+        .interactiveDismissDisabled(room != nil && look == .page)
         .task { await load() }
-        .onDisappear { Previews.forget(document) }
+        .onDisappear {
+            room?.close()
+            Previews.forget(original)
+        }
     }
 
     @ViewBuilder private var reading: some View {
@@ -134,49 +151,75 @@ struct FileReader: View {
 
     private func load() async {
         guard let api = app.api else {
-            error = "Connect to your Hermes to open its files."
+            if app.isDemo, let t = DemoFiles.text(entry.path) {
+                await show(t, whole: true) { _ in throw URLError(.fileDoesNotExist) }
+            } else {
+                error = "Connect to your Hermes to open its files."
+            }
             return
         }
         do {
-            if FileKind.of(entry.name) == .image, let d = try await api.media(entry.path) {
+            if FileKind.of(entry.name) == .image {
+                let d = try await api.picture(entry.path)
                 image = await Images.display(d)
                 if image == nil { error = "The picture couldn’t be read." }
+                original = try? await Previews.keep(d, named: entry.name)
                 return
             }
             let v = try await api.call("GET", "/api/fs/read-text", query: ["path": entry.path])
             if v["binary"].bool != true {
-                text = v["text"].string
-                if isPage, let html = text { await showPage(html, api) }
+                await show(v["text"].string ?? "", whole: v["truncated"].bool != true) { try await api.download($0) }
             } else if FileKind.mayPreview(entry.name) {
-                // PDFs, spreadsheets, slides and the like: the system's own viewer shows them, on the phone.
+                // PDFs, spreadsheets, slides, sound and video: the system's own viewer shows them, on the phone.
                 let d = try await api.download(entry.path)
-                document = try await Previews.keep(d, named: entry.name)
+                original = try await Previews.keep(d, named: entry.name)
+                showsDocument = true
             } else {
                 error = "It isn’t a text file."
             }
         } catch { if !error.isCancellation { self.error = error.friendly } }
     }
-}
 
-extension FileReader {
-    /// A page is read as its words and pictures. Each picture it points at is fetched from the computer; nothing is
-    /// loaded from anywhere else.
-    fileprivate func showPage(_ html: String, _ api: HermesAPI) async {
-        let pieces = PageInline.pieces(of: html)
-        guard !pieces.isEmpty else { return }
-        page = pieces
-        var size = 0
-        for case .picture(let ref) in pieces.prefix(200) where pagePictures[ref] == nil && size < 24_000_000 {
-            if ref.hasPrefix("data:") || ref.lowercased().hasPrefix("http") { continue }
-            // The picture service only serves some folders. The file service serves any file the person can open.
-            let path = PageInline.resolve(ref, beside: entry.path)
-            var d = try? await api.media(path)
-            if d == nil { d = try? await api.download(path) }
-            guard let d, let image = await Images.display(d) else { continue }
-            pagePictures[ref] = image
-            size += d.count
+    private func show(_ t: String, whole: Bool, fetch: @escaping @Sendable (String) async throws -> Data) async {
+        var t = t
+        if !whole, PageRules.isPage(entry.name), let d = try? await fetch(entry.path) {
+            t = String(decoding: d, as: UTF8.self)
         }
-        pageDone = true
+        text = t
+        if PageRules.isPage(entry.name) {
+            room = PageRoom(path: entry.path, html: t, accent: hex, fetch: fetch)
+        }
+        if whole { original = try? await Previews.keep(Data(t.utf8), named: entry.name) }
+    }
+
+    private var hex: String {
+        let c = (AccentTheme(rawValue: accent) ?? .bronze).color.resolve(in: environment)
+        func part(_ v: Float) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02x%02x%02x", part(c.red), part(c.green), part(c.blue))
+    }
+
+    /// A page read as its words and pictures. Each picture it points at is fetched from the computer; nothing is
+    /// loaded from anywhere else.
+    private func readWords() async {
+        let pieces = PageInline.pieces(of: text ?? "")
+        guard !pieces.isEmpty else {
+            look = .source
+            app.toast("This page has no words of its own.")
+            return
+        }
+        words = pieces
+        Task {
+            var size = 0
+            for case .picture(let ref) in pieces.prefix(200) where pictures[ref] == nil && size < 24_000_000 {
+                if ref.hasPrefix("data:") || ref.lowercased().hasPrefix("http") { continue }
+                guard let api = app.api else { break }
+                let path = PageInline.resolve(ref, beside: entry.path)
+                guard let d = try? await api.picture(path), let image = await Images.display(d) else { continue }
+                pictures[ref] = image
+                size += d.count
+            }
+            wordsDone = true
+        }
     }
 }
 
@@ -221,8 +264,7 @@ enum Previews {
     static func tidy() { try? FileManager.default.removeItem(at: folder) }
 }
 
-/// A page Hermes made, shown as its words and pictures. The app has no web view on purpose, so a page's layout is
-/// not reproduced: what it says and shows is, with each picture fetched from the computer.
+/// A page Hermes made, shown as its words and pictures instead of running. Its layout is not reproduced.
 private struct PageReader: View {
     let pieces: [PageInline.Piece]
     let pictures: [String: UIImage]

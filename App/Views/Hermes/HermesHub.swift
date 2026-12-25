@@ -37,6 +37,7 @@ struct HermesHub: View {
                 link("Voice", "Dictation and reading aloud", "waveform", .mint) { VoiceView() }
             }
             Section("Your computer") {
+                link("Made for you", "Pages, games, documents and pictures", "square.stack.fill", .pink) { MadeView() }
                 link("Usage", "Tokens, cost and models", "chart.bar.fill", .orange) { UsageView() }
                 link("Files", "Look through your files", "folder.fill", .blue) {
                     FilesView(path: "~/.hermes", title: "Files")

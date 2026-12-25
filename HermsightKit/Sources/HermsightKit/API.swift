@@ -262,6 +262,13 @@ public actor HermesAPI {
         return Data(base64Encoded: String(s[s.index(after: i)...]))
     }
 
+    /// A picture from anywhere on the computer. Hermes's picture service answers only for its own media folders, so
+    /// one saved elsewhere, such as beside a report, comes from the file service.
+    public func picture(_ path: String) async throws -> Data {
+        do { if let d = try await media(path) { return d } } catch HermesError.http {}
+        return try await download(path)
+    }
+
     // MARK: Automations
 
     public func cronJobs() async throws -> [CronJob] {

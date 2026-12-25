@@ -29,6 +29,7 @@ public enum GatewayEvents {
         "voice.partial": "the desktop's microphone", "voice.status": "the desktop's microphone",
         "voice.transcript": "the desktop's microphone", "voice.interrupted": "the desktop's microphone",
         "wake.detected": "the desktop's wake word",
+        "provider.auth.changed": "a sign-in at an AI provider went stale or came back; a task that needs it says so",
         "pet.changed": "the desktop pet", "pet.generate.progress": "the desktop pet",
         "pet.hatch.progress": "the desktop pet",
         "preview.close": "the desktop's preview pane", "preview.restart.complete": "the desktop's preview pane",

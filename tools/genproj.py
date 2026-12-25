@@ -102,6 +102,7 @@ APP = {
         NSMicrophoneUsageDescription="The microphone is used when you dictate a message or talk with Hermes. What you say becomes text on your iPhone, or on your own computer if you choose that.",
         NSSpeechRecognitionUsageDescription="What you say is turned into text for your message.",
         NSCameraUsageDescription="Scan the code on your computer, or take a photo to send to Hermes.",
+        NSPhotoLibraryAddUsageDescription="Saves a picture Hermes made to your photos, when you choose Save Image.",
         NSLocalNetworkUsageDescription="Hermsight connects to Hermes on your own computer.",
     ),
 }
