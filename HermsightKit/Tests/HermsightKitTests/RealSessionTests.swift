@@ -235,6 +235,38 @@ import Testing
             ])
     }
 
+    @Test func aLinkOnItsOwnLineBecomesAButton() throws {
+        let room = try #require(URL(string: "https://mac.example.ts.net:44301"))
+        #expect(
+            Markdown.parse(
+                "It's calling now.\n[Listen to the **Call**](https://mac.example.ts.net:44301)\nAnything else?") == [
+                    .paragraph("It's calling now."), .link(title: "Listen to the Call", url: room),
+                    .paragraph("Anything else?"),
+                ])
+        #expect(Markdown.parse("https://mac.example.ts.net:44301") == [.link(title: "", url: room)])
+        #expect(Markdown.parse("<https://mac.example.ts.net:44301>") == [.link(title: "", url: room)])
+        // A title that is only the address says nothing the address doesn't.
+        #expect(
+            Markdown.parse("[https://mac.example.ts.net:44301](https://mac.example.ts.net:44301)") == [
+                .link(title: "", url: room)
+            ])
+        #expect(MarkdownBlock.link(title: "Listen to the Call", url: room).spoken == "Listen to the Call.")
+    }
+
+    @Test func otherLinksStayInTheText() {
+        for s in [
+            "See [the docs](https://example.com) first.", "[a](https://a.example.com) [b](https://b.example.com)",
+            "[Run](javascript:alert(1))", "[Mail](mailto:a@example.com)", "[Plain](http://example.com)",
+            "[Bank](https://bank.example.com@evil.example.com)", "[File](file:///etc/passwd)", "[Half](https://exa",
+            "https://localhost", "[](https://)", "![Picture](https://example.com/a.png)",
+            // A list of sources is a list to read, not a row of buttons.
+            "https://a.example.com\nhttps://b.example.com\nhttps://c.example.com",
+        ] {
+            #expect(Markdown.parse(s) == [.paragraph(s)], "\(s)")
+        }
+        #expect(Markdown.parse("```\nhttps://example.com\n```") == [.code(language: "", text: "https://example.com")])
+    }
+
     @Test func helpersAlreadyWorkingAreShownToAPhoneThatJoinsLate() {
         var t = Transcript()
         #expect(t.agents.isEmpty)

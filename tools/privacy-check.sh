@@ -13,9 +13,13 @@ none "No logging in the relay" "grep -nE 'console\\.(log|error|warn|info|debug)'
 grep -qE '^enabled = false' relay/wrangler.toml && echo "✓ Relay request logging is off" || fail "Relay request logging is off"
 none "The plugin never logs text or tracebacks" "grep -nE 'exc_info|_LOG\\.[a-z]+\\([^)]*(body|title|answer|command|user_message)' bridge/hermsight-push/*.py"
 none "Nothing to buy: no store code" "grep -rnE 'StoreKit|AppTransaction|SKPayment' $APP --include=*.swift"
-# One web view, for the pages Hermes makes. It gets their files from the person's own computer and nothing else.
+# One web view of its own, for the pages Hermes makes. It gets their files from the person's own computer and nothing
+# else. A link the person taps opens in Apple's browser view, which the app can't see into. One file may show it.
 ROOM=HermsightKit/Sources/HermsightKit/PageRoom.swift
-none "No web views but the sealed one, and no remote images" "grep -rnE 'WKWebView|WebPage|SFSafariViewController|ASWebAuthenticationSession|AsyncImage|import WebKit|import SafariServices' $APP --include=*.swift | grep -v '^$ROOM:'"
+LINK=App/Views/LinkCard.swift
+none "No web views but the sealed one, and no remote images" "grep -rnE 'WKWebView|WebPage|ASWebAuthenticationSession|AsyncImage|import WebKit' $APP --include=*.swift | grep -v '^$ROOM:'"
+none "Links open in Apple's browser view, from one file" "grep -rnE 'SFSafari|import SafariServices' $APP --include=*.swift | grep -v '^$LINK:'"
+none "Nothing about a link is fetched or handed over before the tap" "grep -nE 'prewarm|SFSafariViewControllerDataStore|activityButton|LPMetadataProvider|URLSession|[oO]nAppear|\\.task' $LINK"
 for must in 'websiteDataStore = WKWebsiteDataStore(forIdentifier: place)' 'userContentController.add(rules)' '"Content-Security-Policy": PageRules.policy' "'RTCPeerConnection'" '.linkActivated { room?.leave(url)'; do
   grep -qF -- "$must" $ROOM || fail "The page viewer is still sealed" "missing: $must"
 done

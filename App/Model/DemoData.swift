@@ -433,7 +433,7 @@ enum DemoData {
                     [
                         "role": "assistant",
                         "text":
-                            "## Saturday\n\n1. Breakfast in Príncipe Real\n2. Tram 28 to Alfama\n3. Sunset at Miradouro da Graça\n\n## Sunday\n\n- Belém and the riverside\n- Late lunch at the market\n\n> Two restaurants need a booking. Want me to make them?",
+                            "## Saturday\n\n1. Breakfast in Príncipe Real\n2. Tram 28 to Alfama\n3. Sunset at Miradouro da Graça\n\n## Sunday\n\n- Belém and the riverside\n- Late lunch at the market\n\n[Tram 28 times and tickets](https://example.com/tram-28)\n\n> Two restaurants need a booking. Want me to make them?",
                         "row_id": 2,
                     ],
                 ], "info": ["title": "Plan a weekend in Lisbon", "model": "hermes"],

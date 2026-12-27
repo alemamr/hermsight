@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import WebKit
 
-/// Runs a page Hermes made, sealed off. This is the only web view in the app, and the privacy check holds it to that.
+/// Runs a page Hermes made, sealed off. This is the only web view the app runs itself, and the privacy check holds it to that.
 ///
 /// The page's files are fetched from the person's own computer, over the connection the app already has. The engine is
 /// given no other way out: every file carries a policy that names what may load, a second list drops any request that

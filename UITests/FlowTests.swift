@@ -515,6 +515,31 @@ import XCTest
         XCTAssertTrue(a.navigationBars["Made for you"].waitForExistence(timeout: 5))
     }
 
+    /// A link on a line of its own is a button that says where it leads. It opens over the chat, and closing it leads
+    /// back to the same place.
+    func testALinkOpensOverTheChat() throws {
+        let a = launch(demo: true)
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        let row = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan a weekend in Lisbon'")).firstMatch
+        let clear = a.windows.firstMatch.frame.maxY - 260
+        for _ in 0..<6 where !row.exists || row.frame.maxY > clear { a.swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let link = a.buttons["Open Tram 28 times and tickets, on example.com"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "the button names the site")
+        try audit(a, "Chat with a link")
+        shot("link-button")
+        link.tap()
+        let close = a.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "the page opened inside the app")
+        XCTAssertEqual(a.state, .runningForeground)
+        shot("link-open")
+        close.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "back in the chat")
+        XCTAssertTrue(link.isHittable)
+    }
+
     /// Hundreds of random taps, swipes, rotations and trips to the Home Screen. Seeded, so a failure can be repeated:
     /// TEST_RUNNER_SEED=7 tools/uitest.sh FlowTests/testSurvivesCarelessTapping
     func testSurvivesCarelessTapping() {

@@ -11,6 +11,8 @@ public enum MarkdownBlock: Hashable, Sendable {
     case rule
     /// A file on the computer that Hermes wants shown, from a `::preview{file="…"}` line.
     case file(path: String)
+    /// A web address alone on its line. The title is empty when only the address was given.
+    case link(title: String, url: URL)
 }
 
 extension MarkdownBlock {
@@ -43,6 +45,7 @@ extension MarkdownBlock {
             }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+        case .link(let title, _): return title.isEmpty ? "Link." : sentence(title)
         case .code, .rule, .file: return ""
         }
     }
@@ -53,10 +56,22 @@ public enum Markdown {
         var out: [MarkdownBlock] = []
         var para: [Substring] = []
         func flush() {
-            if !para.isEmpty {
-                out.append(.paragraph(para.joined(separator: "\n").trimmingCharacters(in: .whitespaces)))
-                para = []
+            func text(_ lines: ArraySlice<Substring>) {
+                let t = lines.joined(separator: "\n").trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty { out.append(.paragraph(t)) }
             }
+            let links = para.enumerated().compactMap { n, l in link(l).map { (n, $0) } }
+            var from = 0
+            // One or two are something to tap. More are a list of sources, which reads better as text.
+            if links.count <= 2 {
+                for (n, block) in links {
+                    text(para[from..<n])
+                    out.append(block)
+                    from = n + 1
+                }
+            }
+            text(para[from...])
+            para = []
         }
         let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
         var i = 0
@@ -167,6 +182,30 @@ public enum Markdown {
             let m = t.wholeMatch(of: /::(?:preview|file|open)\{(?:file|path|url)="([^"]+)"[^}]*\}/)
         else { return nil }
         return String(m.1)
+    }
+
+    /// `[Title](https://…)`, or only the address, with nothing else on the line.
+    static func link(_ line: Substring) -> MarkdownBlock? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.count < 2000, t.hasSuffix(")") || t.contains("https://"),
+            t.first == "[" || t.first == "<" || t.first == "h"
+        else { return nil }
+        var title = ""
+        var address = t
+        if let m = t.wholeMatch(of: /\[([^\[\]]+)\]\(<?(https:\/\/[^\s()<>]+)>?\)/) {
+            title = String(m.1).replacingOccurrences(of: "[*_`~]", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            address = String(m.2)
+        } else if let m = t.wholeMatch(of: /<?(https:\/\/[^\s()<>\[\]*`]+)>?/) {
+            address = String(m.1)
+        } else {
+            return nil
+        }
+        // The card names the site, so an address made to look like another one is left alone.
+        guard let url = URL(string: address), url.scheme == "https", url.user() == nil, url.password() == nil,
+            let host = url.host(), host.contains(".")
+        else { return nil }
+        return .link(title: title == address ? "" : String(title.prefix(120)), url: url)
     }
 
     static func fence(_ t: String) -> (mark: String, lang: String)? {

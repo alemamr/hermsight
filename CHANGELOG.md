@@ -2,6 +2,7 @@
 
 ## Unreleased (1.0)
 
+- A link Hermes puts on a line of its own is a button that names the site, and it opens over the chat instead of in Safari. A page that needs the microphone can ask for it there
 - Pages and games Hermes makes run in the app. Before, only their words and pictures were shown. A page loads its own files from your computer and nothing from the internet; if it needs a public code library or font, the app names the site and asks. "Words only" and the source are a tap away. A game keeps your progress when you close it, on this iPhone and in its backup, and "Start over" erases it
 - "Made for you", on Today and in Manage Hermes, lists the pages, games, documents, pictures, sound and video Hermes has made, wherever it put them, with a way back to the chat each came from (plugin 1.25.0)
 - Pictures open from any folder on your computer, in chats and in Files. One outside Hermes's own media folders used to say it couldn't be loaded

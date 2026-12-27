@@ -51,6 +51,7 @@ private struct BlockView: View, Equatable {
         case .table(let h, let r): TableBlock(header: h, rows: r)
         case .rule: Divider().padding(.vertical, 2)
         case .file(let path): FileCard(path: path)
+        case .link(let title, let url): LinkCard(title: title, url: url)
         }
     }
 }
