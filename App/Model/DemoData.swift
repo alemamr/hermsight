@@ -52,7 +52,7 @@ enum DemoData {
                 ]
             ]
         }
-        if asksMany {
+        if asksMany || asksOne {
             long.append([
                 "id": "demo-questions", "title": "Plan my week", "preview": "Five things to decide first.",
                 "message_count": 1, "last_active": ago(1), "model": "hermes",
@@ -212,8 +212,36 @@ enum DemoData {
     /// A test can ask for a chat with a long history that arrives after the chat is opened, the way a real one does:
     /// first what the phone remembered, then the same from the computer.
     /// A test can ask for a chat that is waiting on five questions at once, in the words a real model used.
+    /// Or on one that a tap answers, below a link to a page on the tester's own computer when it is given one.
+    static let page = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_PAGE"].flatMap(URL.init(string:))
+    static let asksOne = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_YES"] != nil
     static let asksMany = ProcessInfo.processInfo.environment["HERMSIGHT_DEMO_ASK"] != nil
     static func questions(_ app: AppModel) {
+        if asksOne {
+            app.chat("demo-questions").demo {
+                $0.load([
+                    "display_messages": .array(
+                        [["role": "user", "text": "Call the shop and ask when they close.", "row_id": 1]]
+                            + (page.map {
+                                [["role": "assistant", "text": .string("[Listen to the Call](\($0))"), "row_id": 2]]
+                            } ?? [])),
+                    "running": true, "info": ["title": "Plan my week", "model": "hermes"],
+                ])
+                $0.add(
+                    PendingPrompt(
+                        request: .init(
+                            id: "srq-yes", method: "clarify",
+                            params: [
+                                "questions": [
+                                    [
+                                        "qid": "q1", "choices": ["Call (Recommended)", "Don't Call"],
+                                        "question":
+                                            "Call (216) 555-0123?\nMission: Ask what time they close today\nLanguage: English",
+                                    ]
+                                ]
+                            ])))
+            }
+        }
         guard asksMany else { return }
         let many: JSONValue = [
             [

@@ -45,6 +45,7 @@ public enum CommandExplainer {
     /// One line, for an alert: "List files in jobsearch, then run a short Python script".
     public static func summary(_ command: String) -> String {
         if let s = screen(command) { return s }
+        if isLabel(command) { return "" }
         let steps = explain(command)
         guard let first = steps.first else { return "" }
         var said = [first.text]
@@ -64,6 +65,12 @@ public enum CommandExplainer {
         }
         let more = steps.count > 3 ? ", and \(steps.count - 3) more" : ""
         return said.joined(separator: ", then ") + more
+    }
+
+    /// Hermes writes "<terminal> (plugin approval rule)" where the command would be when a plugin is what asks. It says
+    /// nothing about what would run; the plugin's own words are in the reason.
+    static func isLabel(_ s: String) -> Bool {
+        s.wholeMatch(of: /\s*<[\w.:\-]+> \(plugin approval rule\)\s*/) != nil
     }
 
     /// What Hermes asks to do on the Mac's own screen, from the line its computer_use tool writes for the approval

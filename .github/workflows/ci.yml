@@ -109,7 +109,7 @@ jobs:
             sleep 20
           done
           echo "Still busy after 12 minutes. Going on."
-      - name: One more of everything opens
+      - name: One more of everything opens, and questions and links can be answered
         timeout-minutes: 20
         run: |
           # A test has no time limit unless it is given one. With one, a launch that never returns is ended
@@ -119,7 +119,10 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -maximum-test-execution-time-allowance 300 \
             -retry-tests-on-failure -test-iterations 3 -resultBundlePath build/ui.xcresult \
-            -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack
+            -only-testing:HermsightUITests/FlowTests/testNothingIsHeldBack \
+            -only-testing:HermsightUITests/FlowTests/testSaysYesWithOneTap \
+            -only-testing:HermsightUITests/FlowTests/testAnswersFiveQuestionsOneAtATime \
+            -only-testing:HermsightUITests/FlowTests/testALinkOpensOverTheChat
       - name: Stop the simulator
         # Left running, it slows the tidying up that follows: an hour of it in runs that had failed.
         if: always()

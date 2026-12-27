@@ -444,7 +444,7 @@ public struct Transcript: Sendable, Equatable {
                 id: id, content: .aside(title: "Helpers finished", text: helpersReport(t), symbol: "person.2"),
                 date: date)
         }
-        return nil
+        return BackgroundNote.item(t, id: id, date: date)
     }
 
     static func item(from row: JSONValue, index: Int) -> ChatItem? {

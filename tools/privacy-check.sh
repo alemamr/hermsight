@@ -14,15 +14,22 @@ grep -qE '^enabled = false' relay/wrangler.toml && echo "✓ Relay request loggi
 none "The plugin never logs text or tracebacks" "grep -nE 'exc_info|_LOG\\.[a-z]+\\([^)]*(body|title|answer|command|user_message)' bridge/hermsight-push/*.py"
 none "Nothing to buy: no store code" "grep -rnE 'StoreKit|AppTransaction|SKPayment' $APP --include=*.swift"
 # One web view of its own, for the pages Hermes makes. It gets their files from the person's own computer and nothing
-# else. A link the person taps opens in Apple's browser view, which the app can't see into. One file may show it.
+# else. A link the person taps opens in Apple's browser view, which the app can't see into. One file may show it. A page
+# on the computer the app is connected to fills the screen instead, held to the one address it came from.
 ROOM=HermsightKit/Sources/HermsightKit/PageRoom.swift
 LINK=App/Views/LinkCard.swift
-none "No web views but the sealed one, and no remote images" "grep -rnE 'WKWebView|WebPage|ASWebAuthenticationSession|AsyncImage|import WebKit' $APP --include=*.swift | grep -v '^$ROOM:'"
+OWN=App/Views/OwnPageView.swift
+none "No web views but the two sealed ones, and no remote images" "grep -rnE 'WKWebView|WebPage|ASWebAuthenticationSession|AsyncImage|import WebKit' $APP --include=*.swift | grep -vE '^($ROOM|$OWN):'"
 none "Links open in Apple's browser view, from one file" "grep -rnE 'SFSafari|import SafariServices' $APP --include=*.swift | grep -v '^$LINK:'"
 none "Nothing about a link is fetched or handed over before the tap" "grep -nE 'prewarm|SFSafariViewControllerDataStore|activityButton|LPMetadataProvider|URLSession|[oO]nAppear|\\.task' $LINK"
 for must in 'websiteDataStore = WKWebsiteDataStore(forIdentifier: place)' 'userContentController.add(rules)' '"Content-Security-Policy": PageRules.policy' "'RTCPeerConnection'" '.linkActivated { room?.leave(url)'; do
   grep -qF -- "$must" $ROOM || fail "The page viewer is still sealed" "missing: $must"
 done
+for must in 'websiteDataStore = .nonPersistent()' 'userContentController.add(rules)' 'if OwnPage.stays(to, on: page) { return .allow }' 'guard type == .microphone, f.isMainFrame'; do
+  grep -qF -- "$must" $OWN || fail "The view for the computer's own pages is still sealed" "missing: $must"
+done
+none "And it tells the page nothing" "grep -nE 'evaluateJavaScript|callAsyncJavaScript|WKUserScript|addScriptMessage|setValue\\(|HermesTokens|TokenStore' $OWN"
+grep -qF 'if isOwn {' $LINK || fail "Only the computer's own pages fill the screen"
 grep -qF "\"default-src 'none'\"" HermsightKit/Sources/HermsightKit/PageRules.swift || fail "The page viewer is still sealed" "its policy no longer starts from nothing"
 none "No shared network session, cookies or caches" "grep -rnE 'URLSession\\.shared|URLSessionConfiguration\\.default|HTTPCookieStorage' $APP --include=*.swift"
 for f in $(grep -rlE 'URLSession\(configuration' $APP --include=*.swift); do grep -q 'ConnectionLedger' "$f" || fail "Every connection is listed in the app" "$f"; done

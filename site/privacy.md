@@ -12,7 +12,7 @@ What you write, what Hermes answers, and everything it makes for you travel only
 
 A page or game Hermes made runs on your iPhone closed off from the internet. It can load its own files from your computer. What it saves, such as your progress in a game, stays on your iPhone, where no other page can read it. It is part of your iPhone's backup, so it moves to a new iPhone with you, and it is removed when you sign out or choose *Start over* on the page. Some pages are drawn with public code libraries or fonts. The app names the sites and loads those parts only if you say so, and then those sites see your iPhone's internet address. A link in a page opens in your browser, after the app has shown you where it goes.
 
-A link in a chat can appear as a button that names its site. Nothing is loaded until you tap it. The page then opens inside the app in Apple’s own browser view, which we and the app can’t see into, and that site sees your iPhone’s internet address, as in Safari. If a page there wants the microphone or camera, iOS asks you first.
+A link in a chat can appear as a button that names its site. Nothing is loaded until you tap it. The page then opens inside the app in Apple’s own browser view, which we and the app can’t see into, and that site sees your iPhone’s internet address, as in Safari. If a page there wants the microphone or camera, iOS asks you first. A page on your own computer fills the screen instead. It can reach only the address it came from, nothing it saves is kept, and the app asks you before it may use the microphone.
 
 ## Your AI provider
 

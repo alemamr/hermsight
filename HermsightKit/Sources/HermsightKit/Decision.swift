@@ -44,6 +44,7 @@ public struct Decision: Codable, Hashable, Sendable, Identifiable {
     /// What was asked, in a sentence.
     public var words: String {
         let s = CommandExplainer.summary(command)
+        if s.isEmpty, reason.isEmpty, CommandExplainer.isLabel(command) { return "Something a plugin asks about first" }
         return s.isEmpty ? (reason.isEmpty ? command : reason) : s
     }
 

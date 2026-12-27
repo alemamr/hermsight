@@ -258,6 +258,63 @@ import XCTest
         }
     }
 
+    /// A yes is one tap, and what it is a yes to is on the card.
+    func testSaysYesWithOneTap() throws {
+        let a = launch(demo: true, ["HERMSIGHT_DEMO_YES": "1"])
+        openTheQuestion(a)
+        let call = a.buttons["Call"].firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: 5))
+        XCTAssertTrue(a.staticTexts["Call (216) 555-0123?"].exists)
+        XCTAssertTrue(
+            a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Ask what time they close'")).firstMatch.exists)
+        XCTAssertTrue(a.buttons["Don't Call"].isHittable)
+        try audit(a, "A question one tap answers")
+        shot("yes-button")
+        let field =
+            a.textFields["Or type something else"].firstMatch.exists
+            ? a.textFields["Or type something else"].firstMatch : a.textViews["Or type something else"].firstMatch
+        field.tap()
+        a.typeText("Ask about parking too")
+        XCTAssertTrue(a.buttons["Send"].firstMatch.waitForExistence(timeout: 3), "words can be sent instead")
+        shot("yes-typed")
+        a.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 21))
+        XCTAssertTrue(call.waitForExistence(timeout: 3))
+        call.tap()
+        XCTAssertTrue(call.waitForNonExistence(timeout: 5), "one tap was enough")
+        shot("yes-sent")
+    }
+
+    private func openTheQuestion(_ a: XCUIApplication) {
+        XCTAssertTrue(a.tabBars.buttons["Chats"].waitForExistence(timeout: 15))
+        a.tabBars.buttons["Chats"].tap()
+        XCTAssertTrue(a.staticTexts["Plan my week"].firstMatch.waitForExistence(timeout: 10))
+        a.staticTexts.matching(NSPredicate(format: "label == 'Plan my week'")).allElementsBoundByIndex.last?.tap()
+    }
+
+    /// A page on the person's own computer fills the screen. Needs a real one:
+    /// TEST_RUNNER_PAGE=https://mac.example.ts.net tools/uitest.sh FlowTests/testAPageOnYourComputerFillsTheScreen
+    func testAPageOnYourComputerFillsTheScreen() throws {
+        guard let page = ProcessInfo.processInfo.environment["PAGE"] else { throw XCTSkip("No page to open") }
+        let a = launch(demo: true, ["HERMSIGHT_DEMO_YES": "1", "HERMSIGHT_DEMO_PAGE": page])
+        openTheQuestion(a)
+        let link = a.buttons["Open Listen to the Call, on your computer"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        shot("own-link")
+        link.tap()
+        XCTAssertTrue(a.webViews.staticTexts.firstMatch.waitForExistence(timeout: 20), "the page is there")
+        sleep(3)
+        shot("own-page")
+        let close = a.buttons["Close"].firstMatch
+        XCTAssertTrue(close.isHittable)
+        try audit(a, "A page on your computer")
+        if let then = ProcessInfo.processInfo.environment["PAGE_THEN"] {
+            XCTAssertTrue(a.webViews.staticTexts[then].waitForExistence(timeout: 30), "it follows what happens there")
+            shot("own-page-then")
+        }
+        close.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+    }
+
     /// Five questions at once, as a real model asked them. Before, the card ran off both ends of the screen and
     /// could be neither scrolled nor sent.
     func testAnswersFiveQuestionsOneAtATime() throws {

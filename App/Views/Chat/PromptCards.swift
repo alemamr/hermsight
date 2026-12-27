@@ -59,8 +59,14 @@ private struct PromptCard: View {
                         .buttonStyle(.borderedProminent)
                 }
             case .questions(let qs):
-                QuestionsForm(qs: qs, picks: $picks, typed: $typed) {
-                    go { await store.answer(prompt, answers: answers(qs)) }
+                if qs.count == 1, let q = qs.first, !q.quickAnswers.isEmpty {
+                    QuickQuestion(q: q, typed: $typed[q.id].or("")) { said in
+                        go { await store.answer(prompt, answers: [q.id: .string(said)]) }
+                    }
+                } else {
+                    QuestionsForm(qs: qs, picks: $picks, typed: $typed) {
+                        go { await store.answer(prompt, answers: answers(qs)) }
+                    }
                 }
                 if qs.contains(where: { BrowserHint.fits($0.text) }) { OpenBrowserButton() }
             case .secret(let text, let sudo):
@@ -100,6 +106,60 @@ private struct PromptCard: View {
         Task {
             await work()
             busy = false
+        }
+    }
+}
+
+/// A question with a few short answers, such as whether to place a call: one tap answers it. Typing something else is
+/// still possible, and then the buttons make way for one that sends it.
+private struct QuickQuestion: View {
+    let q: PendingPrompt.Question
+    @Binding var typed: String
+    let send: (String) -> Void
+    @ScaledMetric private var tallest = 220
+
+    private var words: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(q.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
+            if !q.details.isEmpty {
+                ScrollView {
+                    Text(q.details).font(.subheadline).lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicatorsFlash(onAppear: true)
+                .frame(maxHeight: tallest)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            TextField("Or type something else", text: $typed, axis: .vertical).textFieldStyle(.roundedBorder)
+            if words.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { buttons(q.quickAnswers.reversed()) }
+                    VStack(spacing: 10) { buttons(q.quickAnswers) }
+                }
+            } else {
+                Button("Send") { send(words) }.buttonStyle(StepButton(ready: true))
+            }
+        }
+    }
+
+    /// Side by side, the suggested one is at the right, where Allow is.
+    private func buttons(_ all: [QuickAnswer]) -> some View {
+        ForEach(all) { a in
+            Button {
+                send(a.value)
+            } label: {
+                Text(a.label).font(.body.weight(.semibold)).lineLimit(1).fixedSize()
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(a.isMain ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .background(
+                        a.isMain ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.systemGray5)), in: .capsule
+                    )
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
         }
     }
 }
